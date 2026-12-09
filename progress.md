@@ -33,3 +33,4 @@
 - 2026-12-09 업데이트 알림: 웹 서비스 워커 대기 배너(문서 열림 시 저장 후 업데이트), APK 하루 1회 GitHub 릴리즈 조회와 설치 안내, 버전 package.json 1.1.0 한 곳(versionCode 10100), CSP api.github.com 은 APK 빌드만, 개인정보 안내, docs/RELEASE.md. npm test 147/147, 가짜 높은 버전 불량 시험 통과, APK 재서명 release\모두문서.apk(같은 키, verify 통과). 커밋과 푸시 안 함. reports/update_notice.md.
 
 - 2026-12-09 UX 점검 지적 반영(reports/ux_fix.md): 변경 추적과 확인창, 저장 토스트, 한글 준비 중 문구, 저장 주 버튼, PDF 한 줄 도구 막대, 배너 재판단, 첫 화면 개편. 360x800 측정 위반 0, npm test 147/147, APK 재서명 완료. 커밋 안 함.
+- 2026-12-10 v1.1.0 배포: 업데이트 알림 + UX 개선. npm test 147/147, apksigner 통과(versionCode 10100), Pages 배포 성공, 릴리즈 v1.1.0 latest(AllDoc-v1.1.0.apk). 실기기 미확인.
