@@ -39,5 +39,6 @@ export const VIEWERS = {
   // 한글은 rhwp(WASM)라서 한글 파일을 열 때만 내려받는다
   hwpx: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwpx'),
   hwp: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwp'),
+  docx: async (container, ctx) => (await import('../docx/docxview.js')).mountDocx(container, ctx),
   pptx: async (container, ctx) => (await import('../pptx/pptxview.js')).mountPptx(container, ctx),
 };

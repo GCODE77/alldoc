@@ -48,8 +48,8 @@ for (const rel of ['txt/en_ascii.txt', 'txt/ko_utf8.txt', 'txt/ko_long_utf8.txt'
   });
 }
 
-test('지원하지 않는 확장자', () => {
-  const r = validateFile({ name: 'a.docx', size: 10, bytes: new Uint8Array(10) }, MAX);
+test('지원하지 않는 확장자(구형 워드 .doc 포함)', () => {
+  const r = validateFile({ name: 'a.doc', size: 10, bytes: new Uint8Array(10) }, MAX);
   assert.equal(r.ok, false);
   assert.equal(r.code, 'unsupported_ext');
 });
@@ -83,4 +83,13 @@ test('상한과 같은 크기는 통과(내용 검사 단계로 넘어감)', () 
 test('빈 파일은 txt 만 허용', () => {
   assert.equal(detectContentKind(new Uint8Array(0)).kind, 'empty');
   assert.equal(validateFile({ name: 'a.pdf', size: 0, bytes: new Uint8Array(0) }, MAX).ok, false);
+});
+
+test('docx 는 확장자와 내용이 맞으면 열 수 있고, 다른 형식 내용이면 불일치', () => {
+  const ok = validateFile(sample('docx/ko_text.docx'), MAX);
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.equal(ok.format, 'docx');
+  const bad = validateFile({ ...sample('xlsx/formulas.xlsx'), name: 'a.docx' }, MAX);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, 'mismatch');
 });

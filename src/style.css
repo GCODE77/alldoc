@@ -217,6 +217,7 @@ textarea#txt-editor {
 .fmt-pdf { --c: #E5484D; }
 .fmt-xlsx { --c: #30A46C; }
 .fmt-pptx { --c: #F76B15; }
+.fmt-docx { --c: #0F9ED5; }
 .fmt-hwp { --c: #3E63DD; }
 .placeholder-title { font-weight: 700; font-size: 17px; }
 .error button { margin-top: 12px; }
@@ -251,3 +252,12 @@ button.accent { border: 2px solid var(--accent); color: #123a8a; font-weight: 70
 .pm-label { font-size: 14px; color: var(--fg); }
 .pm-foot { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0; background: var(--bg); }
 .pm-foot button { flex: 1; }
+
+/* 워드 뷰어 */
+.dx-root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dx-preview { max-height: 45vh; overflow: auto; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; line-height: 1.6; word-break: break-word; }
+.dx-preview p { margin: 0 0 8px; }
+.dx-preview table { border-collapse: collapse; max-width: 100%; }
+.dx-preview td, .dx-preview th { border: 1px solid #8a93a3; padding: 4px 6px; vertical-align: top; }
+.dx-preview img { max-width: 100%; height: auto; }
+.dx-preview a { color: #123a8a; }

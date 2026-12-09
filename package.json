@@ -1,6 +1,6 @@
 {
   "name": "doc-editor",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "description": "모두문서 AllDoc (PDF, 엑셀, 한글, PPT, 텍스트 문서 편집기)",
@@ -23,6 +23,8 @@
     "preview:pages": "node scripts/pages.mjs preview"
   },
   "devDependencies": {
+    "docx": "^9.16.2",
+    "docx-preview": "^0.4.1",
     "pptxgenjs": "^4.0.1",
     "vite": "^7.0.0",
     "xlsx": "file:vendor/xlsx-0.20.3.tgz"
@@ -37,6 +39,7 @@
     "exceljs": "^4.4.0",
     "fast-formula-parser": "^1.0.19",
     "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "pptxviewjs": "^1.2.0"

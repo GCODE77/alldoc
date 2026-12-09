@@ -18,6 +18,7 @@
 | fast-formula-parser 1.0.19와 의존 5개(bahttext MIT, bessel Apache-2.0, chevrotain Apache-2.0, jstat MIT, regexp-to-ast MIT) | 라이브러리 | MIT, Apache-2.0 | Copyright (c) 2019 Dishu(Lester) Lyu 외 | https://github.com/LesterLyu/fast-formula-parser | src/assets/licenses/formula-parser-bundle.LICENSE (내부 ssf 폴더는 SheetJS SSF Apache-2.0, 폴더에 라이선스 파일이 없어 SheetJS 의 Apache-2.0 원문을 수록) |
 | PptxViewJS 1.2.0, chart.js 4.6.3, @kurkle/color 0.6.6, jszip 3.10.2 (pptx 보기 묶음, 빌드 소스맵 기준 4개) | 라이브러리 | MIT (jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택) | Copyright 2026 gptsci.com (Alex Wong) 외 | https://github.com/gptsci/pptxviewjs (저장소와 MIT 라이선스 표시 확인, npm 메타에는 저장소 주소가 없음) | src/assets/licenses/pptx-bundle.LICENSE |
 | rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, WASM) | 라이브러리 | MIT (엔진 의존 크레이트와 글꼴은 MIT, Apache-2.0, BSD, Unicode, OFL 등, 패키지 동봉 고지문 전체 수록) | Copyright (c) 2025-2026 Edward Kim | https://github.com/edwardkim/rhwp | src/assets/licenses/rhwp.LICENSE |
+| mammoth 1.13.1 와 의존 패키지(@xmldom/xmldom 0.8.15 MIT, xmlbuilder 10.1.1 MIT, base64-js MIT, dingbat-to-unicode BSD-2, lop BSD-2, option BSD-2, underscore MIT, bluebird MIT) (docx 보기) | 라이브러리 | BSD-2-Clause, MIT | Copyright (c) 2013 Michael Williamson 외 | https://github.com/mwilliamson/mammoth.js | src/assets/licenses/mammoth-bundle.LICENSE (번들에 정확히 어떤 의존 패키지가 들어갔는지는 압축된 번들이라 이름으로 확인하지 못해 설치된 의존 목록 전체를 수록) |
 | pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms) | 글꼴과 데이터 | BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 | Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation | pdfjs-dist 6.5.438 패키지 안 파일 | src/assets/licenses/pdfjs-assets.LICENSE (scripts/prepare_assets.mjs 가 생성) |
 | Capacitor 6.2.4 (@capacitor/core는 웹 번들, @capacitor/android는 APK) | 라이브러리 | MIT | Copyright (c) 2017-present Drifty Co. | https://github.com/ionic-team/capacitor | src/assets/licenses/capacitor.LICENSE |
 | 안드로이드 앱 구성요소(APK 안에만): AndroidX 외 Apache Cordova Android 10.1.1, Kotlin 1.9.10, kotlinx-coroutines 1.6.4, JetBrains annotations, Guava listenablefuture | 라이브러리 | Apache-2.0 | The Android Open Source Project, The Apache Software Foundation, JetBrains 외 | https://developer.android.com/jetpack/androidx | src/assets/licenses/android-libs.LICENSE (개별 배포본 라이선스 파일 대조는 미확인) |
@@ -40,6 +41,8 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 ## 상표 고지
 
 "한글", "한컴", "HWP", "HWPX"는 주식회사 한글과컴퓨터의 등록 상표입니다. 이 앱은 한글과컴퓨터와 제휴하거나 승인받은 관계가 없는 독립 프로젝트입니다.
+
+* 개발 의존성(앱 번들에 들어가지 않음): docx 9.16.2(MIT, 샘플 docx 생성), docx-preview 0.4.1(Apache-2.0, docx 보기 후보 비교 시험).
 
 ## 한글과컴퓨터 공개 문서 참고
 

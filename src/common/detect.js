@@ -11,6 +11,7 @@ export const EXT_MAP = {
   pdf: 'pdf',
   xlsx: 'xlsx',
   pptx: 'pptx',
+  docx: 'docx',
   hwpx: 'hwpx',
   hwp: 'hwp',
 };
@@ -122,7 +123,7 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
     const shown = ext ? '.' + ext : '(확장자 없음)';
-    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, pdf, xlsx, pptx, hwpx, hwp 입니다.' };
+    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, pdf, xlsx, pptx, docx, hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;

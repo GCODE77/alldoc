@@ -15,6 +15,7 @@ import lAndroidLibs from '../../assets/licenses/android-libs.LICENSE?raw';
 import lPdfAssets from '../../assets/licenses/pdfjs-assets.LICENSE?raw';
 import lPptx from '../../assets/licenses/pptx-bundle.LICENSE?raw';
 import lRhwp from '../../assets/licenses/rhwp.LICENSE?raw';
+import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
 
 export const NOTICES = [
   {
@@ -63,6 +64,14 @@ export const NOTICES = [
     copyright: 'Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation',
     source: 'https://github.com/mozilla/pdf.js (pdfjs-dist 6.5.438 패키지 안 파일)',
     text: lPdfAssets,
+  },
+  {
+    name: 'mammoth 1.13.1 와 의존 패키지(@xmldom/xmldom, xmlbuilder, base64-js, dingbat-to-unicode, lop, option, underscore, bluebird) (docx 보기)',
+    kind: '라이브러리',
+    license: 'BSD-2-Clause, MIT (아래 원문 수록, jszip 은 위 pptx 묶음과 같이 MIT 선택)',
+    copyright: 'Copyright (c) 2013 Michael Williamson 외 각 패키지 저자',
+    source: 'https://github.com/mwilliamson/mammoth.js',
+    text: lMammoth,
   },
   {
     name: 'rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)',

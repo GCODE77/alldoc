@@ -70,6 +70,7 @@
 | 38 | APK는 Capacitor 6.2.4(@capacitor/core, android, cli)로 dist를 감싼다. 7(7.6.11)과 8(8.6.3)은 소스상 Java 21 필요(VERSION_21), 6.2.4는 Java 17 | 2026-12-09 각 메이저 @capacitor/android 의 capacitor/build.gradle 을 직접 열어 확인. 이 PC는 JDK 17만 있어 새 JDK 설치 없이 되는 6을 선택. 6의 보안 수정 지원 기간은 미확인 | 확정(7 이상 이전은 오너 결정) |
 | 39 | 안드로이드 파일 입출력: 직접 만든 Capacitor 플러그인 DocBridge. 받기는 VIEW, SEND 인텐트의 content 주소를 캐시로 복사(50MB 상한, file 주소 거절)해 웹이 기존 openFile 로 열고, 저장은 MediaStore 다운로드 폴더에 조각 쓰기와 공유 시트 | 저장소 권한 없이 동작하려고 minSdk 29. 웹 share-target 출처 규칙과 별개 경로(앱에서는 서비스 워커 미등록). 실기 실행은 미확인 | 확정(실기 확인 미확인) |
 | 40 | release 서명: 새 키스토어를 프로젝트 밖 _keys\docedit 에 두고 gradle 이 그 폴더의 properties 를 읽는다. 비밀번호는 그 폴더 txt에만. INTERNET 권한은 실기 확인 전까지 유지 | 비밀번호가 저장소와 보고에 남지 않게 함. 권한 제거 가능 여부와 Capacitor 주입 스크립트와 CSP 상호작용은 실기 미확인 | 확정 |
+| 41 | docx 보기는 mammoth 1.13.1(BSD-2-Clause)로 한다. 비교 후보 docx-preview 0.4.1(Apache-2.0)은 채택하지 않고 비교용 개발 의존성으로만 둔다. 편집은 word/document.xml 의 w:t 를 직접 고치고(PPT, HWPX 와 같은 방식) 바뀐 가운데 부분만 건드려 서식 섞인 문단의 안 고친 조각 서식을 보존한다 | 같은 샘플 5개(한글 글꼴과 머리글 바닥글, 표, 이미지, 서식 혼합, 60문단)를 340px 폭에 그려 비교(tests/browser/docx_compare.js). 글자 포함 확인은 docx-preview 머리글 바닥글 포함 5/5, mammoth 3/5(머리글과 바닥글을 변환하지 않음). 표는 docx-preview 가 566px 로 넘쳐 가로 스크롤, mammoth 는 340px 안에 맞음(둘 다 1/1). 이미지 둘 다 1/1. 360 폭 가독성은 docx-preview 가 쪽 여백이 그대로라 본문 열이 좁게 찌그러지고(캡처 확인) mammoth 는 재배치되어 읽기 쉬움. 한글 글꼴은 둘 다 앱 번들 글꼴로 표시. 처리 시간은 둘 다 샘플당 10~35ms. 이 샘플은 docx 라이브러리가 만든 파일이라 실제 워드 파일 호환은 미확인 | 확정(제안). 머리글과 바닥글을 못 보는 한계는 화면에 안내 |
 
 ## 4. 선행 프로젝트에서 가져올 요소
 

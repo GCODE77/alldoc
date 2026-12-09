@@ -6,8 +6,8 @@ import { sample } from './helpers.js';
 
 const gen = (z) => z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 
-test('정상 xlsx, pptx 는 통과', async () => {
-  for (const rel of ['xlsx/formulas.xlsx', 'pptx/text_only.pptx']) {
+test('정상 xlsx, pptx, docx 는 통과', async () => {
+  for (const rel of ['xlsx/formulas.xlsx', 'pptx/text_only.pptx', 'docx/ko_text.docx', 'docx/image.docx']) {
     const r = await assertZipSafe(sample(rel).bytes);
     assert.ok(r.parts > 0 && r.total > 0);
   }
