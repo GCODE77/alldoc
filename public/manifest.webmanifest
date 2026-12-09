@@ -30,7 +30,8 @@
             ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             ".txt", "text/plain",
             ".md", ".markdown", "text/markdown",
-            ".html", ".htm", "text/html"
+            ".html", ".htm", "text/html",
+            ".epub", "application/epub+zip"
           ]
         }
       ]

@@ -1,0 +1,48 @@
+{
+  "nav3_ko.epub": {
+    "version": "3.0",
+    "tocKind": "nav",
+    "chapters": 4,
+    "toc": 5,
+    "firstChapterTitle": "첫째 장: 봄의 시작",
+    "firstParagraphs": [
+      "첫째 장: 봄의 시작",
+      "아침 햇살이 창문을 넘어 들어오자 작은 마을이 천천히 깨어났다.",
+      "골목마다 빨래 널리는 소리와 자전거 종소리가 섞여 퍼졌다.",
+      "이 이야기는 시험용으로 새로 지어 쓴 글입니다."
+    ]
+  },
+  "ncx2_en.epub": {
+    "version": "2.0",
+    "tocKind": "ncx",
+    "chapters": 3,
+    "toc": 4,
+    "firstChapterTitle": "Chapter One: The Lighthouse",
+    "firstParagraphs": [
+      "Chapter One: The Lighthouse",
+      "The lighthouse stood at the end of a long, narrow road.",
+      "Every evening the keeper climbed the stairs and lit the lamp.",
+      "This story is synthetic text written for testing.",
+      "The stairs",
+      "There were one hundred and twelve steps."
+    ]
+  },
+  "image3.epub": {
+    "version": "3.0",
+    "tocKind": "nav",
+    "chapters": 3,
+    "toc": 3,
+    "images": 2,
+    "firstChapterTitle": "표지",
+    "firstParagraphs": [
+      "그림이 있는 시험용 책"
+    ]
+  },
+  "hostile.epub": {
+    "version": "3.0",
+    "tocKind": "nav",
+    "chapters": 2,
+    "toc": 2,
+    "firstChapterTitle": "악성 시험"
+  }
+}

@@ -308,3 +308,29 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .md-body th, .md-body td { border: 1px solid var(--line); padding: 6px 10px; }
 .md-body th { background: #f1f3f6; }
 .md-body img { max-width: 100%; }
+
+/* EPUB 뷰어 (10단계) */
+.ep-root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ep-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ep-nav button { min-height: 44px; min-width: 64px; padding: 0 10px; }
+.ep-nav button.on { background: var(--accent); color: #fff; }
+.ep-pos { flex: 1 1 0; min-width: 0; text-align: center; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-toc { max-height: 40vh; overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.ep-toc[hidden] { display: none; }
+.ep-toc-item { text-align: left; justify-content: flex-start; min-height: 44px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: #fff; padding-right: 12px; }
+.ep-toc-item[aria-current='true'] { background: #e8efff; font-weight: 600; }
+.ep-body { max-height: 55vh; overflow: auto; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; line-height: 1.8; word-break: break-word; font-size: 17px; }
+.ep-body p { margin: 0 0 0.8em; }
+.ep-body img { max-width: 100%; height: auto; }
+.ep-body table { border-collapse: collapse; max-width: 100%; }
+.ep-body td, .ep-body th { border: 1px solid #8a93a3; padding: 4px 6px; vertical-align: top; }
+.ep-body a { color: #123a8a; }
+.ep-body pre { white-space: pre-wrap; background: #f1f3f6; padding: 8px; border-radius: 6px; }
+.ep-body [data-ep] { cursor: pointer; border-radius: 4px; }
+.ep-body [data-ep]:hover { background: #f3f7ff; }
+.ep-body .ep-sel { outline: 2px solid var(--accent); outline-offset: 2px; background: #eef4ff; }
+.ep-noimg { color: var(--muted); font-size: 14px; }
+.ep-edit { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.ep-input { flex: 1 1 0; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; background: #fff; resize: vertical; }
+.ep-edit-btns { display: flex; flex-direction: column; gap: 6px; }
+.ep-edit-btns button { min-height: 44px; padding: 0 10px; }

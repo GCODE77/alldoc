@@ -42,5 +42,6 @@ export const VIEWERS = {
   hwpx: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwpx'),
   hwp: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwp'),
   docx: async (container, ctx) => (await import('../docx/docxview.js')).mountDocx(container, ctx),
+  epub: async (container, ctx) => (await import('../epub/epubview.js')).mountEpub(container, ctx),
   pptx: async (container, ctx) => (await import('../pptx/pptxview.js')).mountPptx(container, ctx),
 };

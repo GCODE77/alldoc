@@ -73,3 +73,16 @@
 | html/simple.html | 간단한 한글 문서 |
 | html/styled_table.html | CRLF, style, 표, data:image 그림 |
 | html/malicious.html | script(head/body/svg), onload/onerror, meta refresh, base, javascript: 링크(엔티티 우회 포함), 폼, iframe, 외부 그림·배경 |
+
+## 10단계 EPUB 샘플 (samples/epub, 생성: `node scripts/make_epub_samples.mjs`, 모두 직접 지어 쓴 합성 파일)
+
+글은 모두 이 저장소를 위해 새로 쓴 한국어/영어 문장이고 그림은 코드로 만든 작은 PNG 다(저작권·출처 문제 없음, 구텐베르크 등 외부 책은 넣지 않음). expected.json 에 장 수, 목차 수, 첫 장 문단이 있다.
+
+| 파일 | 내용 | 시험 |
+|---|---|---|
+| epub/nav3_ko.epub | EPUB3, nav.xhtml, 한글 4장, 목차 5개(2장 아래 하위 항목), 2장은 XHTML 1.1 DOCTYPE 와 &nbsp; &mdash; 엔티티, em, br, 3장은 &amp; &lt; &gt;, 책 CSS 포함 | 열기, 목차, 수정 저장 |
+| epub/ncx2_en.epub | EPUB2, toc.ncx 만(nav 없음), 영어 3장, 목차 4개(중첩), 파일 이름에 공백(href 는 %20) | 열기, 목차, 수정 저장 |
+| epub/image3.epub | EPUB3, 표지 그림과 본문 그림(figure), 3장, 장 사이 링크 | 그림 blob 변환, 수정 저장 |
+| epub/hostile.epub | script, onclick, javascript: 링크, 외부 그림, iframe, svg 안 script, style 속성, head 의 style/link/script, 장 사이 링크(#조각) | 화면에서 실행·외부 요청 0건 |
+
+압축폭탄 epub(0으로 채운 64MB 장, 항목 3500개, 거짓 선언)은 tests/epub.test.js 가 즉석에서 만들어 assertZipSafe 가 거절하는지 본다.
