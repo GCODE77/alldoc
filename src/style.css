@@ -272,3 +272,16 @@ button.accent { border: 2px solid var(--accent); color: #123a8a; font-weight: 70
 
 /* 버튼 아이콘 */
 .btn-ico { display: inline-block; margin-right: .3em; font-size: 1.05em; line-height: 1; vertical-align: -0.08em; }
+
+/* 탭 줄: 열린 문서마다 탭 하나. 좁은 화면(360px)에서는 가로로 스크롤한다 */
+.tabbar { position: relative; display: flex; flex-wrap: nowrap; gap: 4px; padding: 6px 12px 0; overflow-x: auto; overflow-y: hidden; background: #fff; border-bottom: 1px solid var(--line); -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.tabbar[hidden] { display: none; }
+.tab { flex: none; display: flex; align-items: stretch; max-width: 220px; border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: #eef0f4; }
+.tab.active { background: var(--bg); border-color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+.tab button { border: none; border-radius: 0; background: transparent; min-height: 44px; }
+.tab-main { min-width: 72px; max-width: 170px; padding: 0 8px 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.tab.active .tab-main { font-weight: 700; color: #123a8a; }
+.tab.dirty .tab-main { color: #8a1c14; }
+.tab-close { min-width: 44px; padding: 0; color: var(--muted); }
+.tab-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; gap: 10px; }
+.tab-pane[hidden] { display: none; }
