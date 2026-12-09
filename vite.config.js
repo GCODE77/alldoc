@@ -8,11 +8,45 @@ import pkg from './package.json' with { type: 'json' };
 // 형식별 청크(PDF, 엑셀, PPT), 글꼴, wasm, CMap 을 모두 설치 때 캐시하므로 오프라인에서 처음 쓰는 형식도 열린다.
 function swPlugin() {
   let outDir = 'dist';
+  // 12단계: mermaid 전용 조각(mermaid 를 처음 열 때만 필요한 청크와 그 자산)은 미리 캐시에서 뺀다(rhwp 와 같은 방식, 처음 쓸 때 받아 캐시).
+  // 계산: 첫 화면(entry)에서 mermaid 가져오기 연결을 끊고 닿는 청크 = 공용. mermaid 쪽에서만 닿는 청크와 자산 = 지연 전용.
+  let lazyOnly = new Set();
   return {
     name: 'doc-editor-sw',
     apply: 'build',
     configResolved(cfg) {
       outDir = path.resolve(cfg.root, cfg.build.outDir);
+    },
+    generateBundle(_o, bundle) {
+      const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
+      const holder = chunks.find((c) => c.moduleIds.some((m) => /[\/]src[\/]diagram[\/]mermaidrender\.js$/.test(m)));
+      if (!holder) return;
+      const roots = new Set(holder.dynamicImports.filter((f) => chunks.some((c) => c.fileName === f && c.moduleIds.some((m) => /node_modules[\/]mermaid[\/]/.test(m)))));
+      const byName = new Map(chunks.map((c) => [c.fileName, c]));
+      const reach = (starts, blocked) => {
+        const seen = new Set();
+        const st = [...starts];
+        while (st.length) {
+          const f = st.pop();
+          if (seen.has(f) || (blocked && blocked.has(f)) || !byName.has(f)) continue;
+          seen.add(f);
+          const c = byName.get(f);
+          for (const x of [...c.imports, ...c.dynamicImports]) st.push(x);
+        }
+        return seen;
+      };
+      const shared = reach(chunks.filter((c) => c.isEntry).map((c) => c.fileName), roots);
+      const lazy = reach([...roots]);
+      lazyOnly = new Set([...lazy].filter((f) => !shared.has(f)));
+      const usedByShared = new Set();
+      for (const f of shared) {
+        const m = byName.get(f).viteMetadata;
+        for (const a of [...(m ? m.importedAssets : []), ...(m ? m.importedCss : [])]) usedByShared.add(a);
+      }
+      for (const f of lazy) {
+        const m = byName.get(f).viteMetadata;
+        for (const a of [...(m ? m.importedAssets : []), ...(m ? m.importedCss : [])]) if (!usedByShared.has(a)) lazyOnly.add(a);
+      }
     },
     closeBundle() {
       const list = [];
@@ -25,16 +59,18 @@ function swPlugin() {
       };
       walk(outDir);
       // rhwp wasm(약 29MB)은 한글 파일을 처음 열 때 받아 캐시한다(서비스 워커 fetch 에서 저장). 설치 때 받는 양을 늘리지 않는다.
-      const files = list.filter((f) => f !== 'sw.js' && !f.startsWith('_t/') && !/(^|\/)rhwp_bg[^/]*\.wasm$/.test(f)).sort();
+      const files = list.filter((f) => f !== 'sw.js' && !f.startsWith('_t/') && !/(^|\/)rhwp_bg[^/]*\.wasm$/.test(f) && !lazyOnly.has(f)).sort();
       const h = crypto.createHash('sha256');
       for (const f of files) h.update(f + ':' + fs.statSync(path.join(outDir, f)).size + ';');
       const tpl = fs.readFileSync(path.resolve('pwa/sw.template.js'), 'utf8');
       h.update(tpl);
       const version = h.digest('hex').slice(0, 12);
       const urls = ['./', ...files.map((f) => './' + f.split('/').map(encodeURIComponent).join('/'))];
-      fs.writeFileSync(path.join(outDir, 'sw.js'), tpl.replaceAll('__VERSION__', version).replaceAll('__PRECACHE__', JSON.stringify(urls)));
+      const lazyUrls = [...lazyOnly].sort().map((f) => './' + f.split('/').map(encodeURIComponent).join('/'));
+      fs.writeFileSync(path.join(outDir, 'sw.js'), tpl.replaceAll('__VERSION__', version).replaceAll('__PRECACHE__', JSON.stringify(urls)).replaceAll('__LAZY__', JSON.stringify(lazyUrls)));
       const total = files.reduce((a, f) => a + fs.statSync(path.join(outDir, f)).size, 0);
-      console.log('[sw] 미리 캐시 ' + files.length + '개, ' + total + ' 바이트, 버전 ' + version);
+      const lazyBytes = [...lazyOnly].reduce((a, f) => a + (fs.existsSync(path.join(outDir, f)) ? fs.statSync(path.join(outDir, f)).size : 0), 0);
+      console.log('[sw] 미리 캐시 ' + files.length + '개, ' + total + ' 바이트, 버전 ' + version + ' / 지연 전용(mermaid) ' + lazyOnly.size + '개, ' + lazyBytes + ' 바이트');
     },
   };
 }

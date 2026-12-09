@@ -104,3 +104,20 @@ expected.json 에 형식, 가지 수, 시트별 수, 루트 글, 최대 깊이, 
 | mindmap/feeds_en.opml | BOM, CRLF, 작은따옴표, type=rss, xmlUrl, htmlUrl | 열기, 수정 저장, BOM·CRLF 유지 |
 
 DOCTYPE/ENTITY 가 든 파일, 알 수 없는 엔티티, 너무 깊은 중첩, UTF-8 이 아닌 바이트는 tests/mindmap.test.js 가 즉석에서 만들어 거절을 확인한다.
+
+## 12단계 다이어그램 샘플 (samples/diagram, 생성: `node scripts/make_diagram_samples.mjs`, 모두 직접 지어 쓴 합성 파일)
+
+expected.json 에 형식, drawio 는 셀 수(도형 vertex + 선 edge, 루트·레이어 제외, 페이지 합계), 페이지별 수, 페이지별 압축 여부, 대표 셀 글이 있고 Mermaid 는 종류가 있다.
+
+| 파일 | 내용 | 시험 |
+|---|---|---|
+| diagram/flow_compressed.drawio | 압축(base64 + raw deflate + URL 부호화) 1페이지, 도형 8 + 선 5, 타원·마름모·둥근 사각형·글·모르는 도형(cylinder, swimlane)·부모 안의 자식·html 라벨(br, b)·꺾은선 waypoints·점선 | 열기, 글 고치기 후 압축 유지, 다른 셀 XML 동일 |
+| diagram/org_uncompressed.drawio | 비압축 mxGraphModel, CRLF·들여쓰기, object 래퍼(label, tooltip, 모르는 속성) | 수정 후 되돌리면 원문과 바이트 동일, 모르는 속성 보존 |
+| diagram/multipage_mixed.drawio | 3페이지: 압축, 비압축, 압축 | 페이지 선택, 고친 페이지만 변경, 고치지 않은 압축 페이지는 바이트 동일 |
+| diagram/hostile.drawio | html 라벨의 script·onerror·onmouseover, 색의 url(javascript:), 스타일의 image=javascript:, object link=javascript:, foreignObject 글 | 화면에 script, on*, url(, javascript: 0개 |
+| diagram/flowchart_ko.mmd | Mermaid flowchart(한글) | 미리보기 |
+| diagram/sequence_en.mmd | Mermaid sequenceDiagram | 미리보기 |
+| diagram/syntax_error.mmd | 문법 오류 | 오류 문구 표시 후 앱이 살아 있음 |
+| diagram/hostile.mmd | %%{init}%% 지시문(securityLevel, themeCSS), script·img onerror 라벨, click callback·href javascript: | 스크립트 실행 0, 지시문 제거 |
+
+루트가 mxfile 이 아닌 .xml, mxGraphModel 루트 파일, 압축 폭탄, DOCTYPE, 손상된 압축, 악성 SVG 문자열(Mermaid 출력 흉내)은 tests/diagram.test.js 가 즉석에서 만든다.

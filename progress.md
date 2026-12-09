@@ -58,3 +58,7 @@
 ## 2026-12-10 v1.9.0
 * 11단계 마인드맵(xmind/mm/opml) 완료 [Sonnet · high]. 리드 재검증: npm test 290/290, mm·xmind 탭 열기와 그림 확인, 서명 동일. 남은 점: 실제 XMind/FreeMind 파일·폰 미확인, 가지 끌어 옮기기 없음.
 * 다음: 12단계 다이어그램.
+
+## 2026-12-10 v1.10.0
+* 12단계 다이어그램(drawio, Mermaid 11.13.0 고정) 완료 [Sonnet · high]. 리드 재검증: npm test 316/316, drawio·Mermaid 탭 화면 확인, 서명 동일. 라이선스 예외 추가 khroma(MIT 파일 있음), robust-predicates(Unlicense) 리드 수용.
+* 다음: 13단계 화이트보드.

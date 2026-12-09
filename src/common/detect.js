@@ -21,6 +21,10 @@ export const EXT_MAP = {
   xmind: 'xmind',
   mm: 'mm',
   opml: 'opml',
+  drawio: 'drawio',
+  xml: 'drawio', // 루트가 mxfile 인 .xml 만(validateFile 에서 내용 확인)
+  mmd: 'mermaid',
+  mermaid: 'mermaid',
 };
 
 export const KIND_LABEL = {
@@ -36,6 +40,8 @@ export const KIND_LABEL = {
   docx: '워드(docx)',
   epub: '전자책(epub)',
   xmind: '마인드맵(xmind)',
+  drawio: 'drawio 도형',
+  mermaid: 'Mermaid 다이어그램',
   zip: '알 수 없는 zip 압축 파일',
   binary: '바이너리(글자 아닌 데이터)',
   empty: '빈 파일',
@@ -128,6 +134,18 @@ export function detectContentKind(bytes) {
   return { kind: 'txt' };
 }
 
+// 글 파일의 첫 요소 이름(BOM, xml 선언, 주석, 공백 건너뜀). 앞 64KB 만 본다.
+export function drawioRoot(bytes) {
+  let head = '';
+  try {
+    head = new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.length, 65536)));
+  } catch {
+    return '';
+  }
+  const m = /^﻿?(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*<([A-Za-z_][\w:.-]*)/.exec(head);
+  return m ? m[1] : '';
+}
+
 // 앱이 열어도 되는지 판정한다.
 // 결과: { ok:true, format, ext, contentKind } 또는 { ok:false, code, message }
 export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
@@ -138,11 +156,19 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
     const shown = ext ? '.' + ext : '(확장자 없음)';
-    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
+    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
-  if (extFormat === 'txt' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml') match = kind === 'txt' || kind === 'empty';
+  if (extFormat === 'txt' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml' || extFormat === 'mermaid') match = kind === 'txt' || kind === 'empty';
+  else if (extFormat === 'drawio') {
+    // drawio: 글 파일이면서 첫 요소가 mxfile(.xml 은 mxfile 만, .drawio 는 mxGraphModel 도 허용)
+    const root = kind === 'txt' ? drawioRoot(bytes) : '';
+    match = root === 'mxfile' || (ext !== 'xml' && root === 'mxGraphModel');
+    if (!match && kind === 'txt') {
+      return { ok: false, code: 'mismatch', ext, contentKind: kind, message: ext === 'xml' ? '이 XML 파일은 drawio 파일(루트가 mxfile)이 아니라 열 수 없습니다. 지원하는 XML 은 drawio 뿐입니다.' : '확장자(.' + ext + ')와 파일 내용이 서로 다릅니다. drawio 파일이 아닙니다.' };
+    }
+  }
   else if (extFormat === 'hwp') match = kind === 'ole';
   else match = kind === extFormat;
   if (!match) {

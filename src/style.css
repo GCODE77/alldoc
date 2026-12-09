@@ -351,3 +351,8 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .mm-edit-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .mm-edit-btns button { flex: 1 1 0; min-height: 44px; min-width: 76px; padding: 0 10px; }
 .mm-edit-btns button:disabled { opacity: 0.5; }
+
+/* 12단계 다이어그램: Mermaid 미리보기(drawio 는 마인드맵 화면 클래스를 함께 씀) */
+.mmd-preview { overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-height: 120px; }
+.mmd-preview svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mmd-preview .notice.err { color: #b91c1c; }

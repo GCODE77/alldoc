@@ -17,6 +17,7 @@ import lPptx from '../../assets/licenses/pptx-bundle.LICENSE?raw';
 import lRhwp from '../../assets/licenses/rhwp.LICENSE?raw';
 import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
 import lMarkdown from '../../assets/licenses/markdown-it-bundle.LICENSE?raw';
+import lMermaid from '../../assets/licenses/mermaid-bundle.LICENSE?raw';
 
 export const NOTICES = [
   {
@@ -81,6 +82,14 @@ export const NOTICES = [
     copyright: 'Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin 외 각 패키지 저자',
     source: 'https://github.com/markdown-it/markdown-it',
     text: lMarkdown,
+  },
+  {
+    name: 'Mermaid 11.13.0 와 번들 의존 패키지 55개(d3 계열, cytoscape, katex, dagre-d3-es, dompurify, langium, chevrotain 등) (Mermaid 다이어그램 미리보기)',
+    kind: '라이브러리',
+    license: 'MIT, ISC, BSD-3-Clause, Apache-2.0 (dompurify 는 MPL-2.0 OR Apache-2.0 중 Apache-2.0 선택). 12.x 가 의존하는 EPL/GPL 레이아웃 엔진은 포함하지 않음',
+    copyright: 'Copyright (c) 2014-2022 Knut Sveidqvist 외 Mermaid 기여자, 원문 아래 수록',
+    source: 'https://github.com/mermaid-js/mermaid',
+    text: lMermaid,
   },
   {
     name: 'rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)',

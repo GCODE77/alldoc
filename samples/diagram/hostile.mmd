@@ -1,0 +1,9 @@
+%%{init: {"securityLevel":"loose","themeCSS":"body{background:red}","themeVariables":{"fontFamily":"x}</style><script>window.__pwn=1</script>"}}}%%
+flowchart LR
+  A["<script>window.__pwn=2</script>"] --> B["<img src=x onerror=window.__pwn=3>"]
+  B --> C[</text><script>window.__pwn=4</script>]
+  click A callback "window.__pwn=5"
+  click B href "javascript:window.__pwn=6"
+  classDef bad fill:#f00,stroke:red,color:#fff;
+  class C bad
+  style A fill:#ff0,stroke:#333

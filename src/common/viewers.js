@@ -46,5 +46,7 @@ export const VIEWERS = {
   xmind: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   mm: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   opml: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
+  drawio: async (container, ctx) => (await import('../diagram/drawioview.js')).mountDrawio(container, ctx),
+  mermaid: async (container, ctx) => (await import('../diagram/mermaidview.js')).mountMermaid(container, ctx),
   pptx: async (container, ctx) => (await import('../pptx/pptxview.js')).mountPptx(container, ctx),
 };

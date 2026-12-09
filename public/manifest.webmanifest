@@ -34,7 +34,9 @@
             ".epub", "application/epub+zip",
             ".xmind", "application/vnd.xmind.workbook",
             ".mm", "application/x-freemind",
-            ".opml", "text/x-opml"
+            ".opml", "text/x-opml",
+            ".drawio", "application/vnd.jgraph.mxfile", "application/x-drawio",
+            ".mmd", ".mermaid"
           ]
         }
       ]

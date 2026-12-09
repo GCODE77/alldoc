@@ -22,6 +22,8 @@ export const OVERRIDES = {
   'graceful-fs@4.2.12': { license: 'MIT', why: '표기 BlueOak-1.0.0(관대한 허가형): Node 파일 도구, 브라우저 번들 아님. 오너 확인 필요' },
   'path-scurry@1.11.1': { license: 'MIT', why: '표기 BlueOak-1.0.0(관대한 허가형): @capacitor/cli 빌드 도구 전용, 앱에 포함되지 않음. 오너 확인 필요' },
   'chainsaw@0.1.0': { license: 'MIT', why: '표기 MIT/X11 는 MIT 와 같은 문구(X11 변형). exceljs unzipper 사용' },
+  'khroma@2.1.0': { license: 'MIT', why: 'package.json 에 license 필드 없음. 패키지 안 license 파일이 MIT(Fabio Spampinato, Andrew Maney)임을 확인함. mermaid 11 이 사용. 오너 확인 필요' },
+  'robust-predicates@3.0.3': { license: 'MIT', why: '표기 Unlicense(퍼블릭 도메인 헌정): d3-delaunay 의 delaunator 가 사용하고 mermaid 11 의 d3 묶음에 포함. 오너 확인 필요' },
   'buffers@0.1.1': { license: 'MIT', why: 'package.json 에 license 필드 없음. 저장소 표기 MIT/X11(substack/node-buffers). exceljs unzipper 사용. 오너 확인 필요' },
 };
 

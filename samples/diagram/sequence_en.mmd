@@ -1,0 +1,7 @@
+sequenceDiagram
+  participant U as User
+  participant S as Server
+  U->>S: Request file
+  S-->>U: Send bytes
+  Note over U,S: Done in one trip
+  U->>U: Open document

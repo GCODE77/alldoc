@@ -1,0 +1,79 @@
+{
+  "flow_compressed.drawio": {
+    "format": "drawio",
+    "cells": 13,
+    "pages": [
+      13
+    ],
+    "compressed": [
+      true
+    ],
+    "sample": {
+      "id": "check",
+      "text": "재고가 있나요?"
+    },
+    "htmlCell": {
+      "id": "ship",
+      "text": "발송 준비\n(포장)"
+    }
+  },
+  "org_uncompressed.drawio": {
+    "format": "drawio",
+    "cells": 9,
+    "pages": [
+      9
+    ],
+    "compressed": [
+      false
+    ],
+    "sample": {
+      "id": "dev",
+      "text": "개발팀"
+    }
+  },
+  "multipage_mixed.drawio": {
+    "format": "drawio",
+    "cells": 9,
+    "pages": [
+      3,
+      5,
+      1
+    ],
+    "compressed": [
+      true,
+      false,
+      true
+    ],
+    "sample": {
+      "page": 1,
+      "id": "q",
+      "text": "Question"
+    }
+  },
+  "hostile.drawio": {
+    "format": "drawio",
+    "cells": 6,
+    "pages": [
+      6
+    ],
+    "compressed": [
+      false
+    ]
+  },
+  "flowchart_ko.mmd": {
+    "format": "mermaid",
+    "type": "flowchart"
+  },
+  "sequence_en.mmd": {
+    "format": "mermaid",
+    "type": "sequenceDiagram"
+  },
+  "syntax_error.mmd": {
+    "format": "mermaid",
+    "type": "error"
+  },
+  "hostile.mmd": {
+    "format": "mermaid",
+    "type": "flowchart"
+  }
+}

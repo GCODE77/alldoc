@@ -5,6 +5,8 @@ const VERSION = '__VERSION__';
 const CACHE = 'doc-editor-' + VERSION;
 const SHARE_CACHE = 'doc-editor-share';
 const PRECACHE = __PRECACHE__;
+// 설치 때 받지 않고 처음 쓸 때 받아 저장하는 파일(mermaid 조각). 상대 경로 목록.
+const LAZY = new Set(__LAZY__);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -78,8 +80,9 @@ self.addEventListener('fetch', (event) => {
     caches.match(req, { ignoreVary: true }).then((r) => {
       if (r) return r;
       return fetch(req).then((res) => {
-        // 설치 때 받지 않은 큰 한글 엔진(rhwp wasm)은 처음 쓸 때 저장해 두고, 이후에는 오프라인에서도 쓴다
-        if (res.ok && /\/rhwp_bg[^/]*\.wasm$/.test(url.pathname)) {
+        // 설치 때 받지 않은 큰 한글 엔진(rhwp wasm)과 mermaid 조각은 처음 쓸 때 저장해 두고, 이후에는 오프라인에서도 쓴다
+        const rel = './' + url.pathname.slice(new URL(self.registration.scope).pathname.length);
+        if (res.ok && (/\/rhwp_bg[^/]*\.wasm$/.test(url.pathname) || LAZY.has(rel))) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
         }
