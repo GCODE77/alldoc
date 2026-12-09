@@ -1,9 +1,9 @@
-{
+﻿{
   "name": "doc-editor",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "type": "module",
-  "description": "모두문서 AllDoc (PDF, 엑셀, 한글, PPT, 텍스트 문서 편집기)",
+  "description": "紐⑤몢臾몄꽌 AllDoc (PDF, ?묒?, ?쒓?, PPT, ?띿뒪??臾몄꽌 ?몄쭛湲?",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

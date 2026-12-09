@@ -7,6 +7,8 @@ import { assertZipSafe } from './common/zipgate.js';
 import { initIncoming, isNative, nativeOpenExternal, nativeSave, nativeShare } from './common/native.js';
 import { APP_VERSION, runNativeUpdateCheck, watchWebUpdate } from './common/update_ui.js';
 import { NOTICES, PLANNED_NOTES, PRIVACY_NOTICE, TRADEMARK_NOTICE } from './common/licenses/index.js';
+import { initButtonIcons } from './common/btnicons.js';
+initButtonIcons();
 
 const view = document.getElementById('view');
 const input = document.getElementById('file-input');

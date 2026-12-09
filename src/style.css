@@ -269,3 +269,6 @@ button.accent { border: 2px solid var(--accent); color: #123a8a; font-weight: 70
 .dx-preview td, .dx-preview th { border: 1px solid #8a93a3; padding: 4px 6px; vertical-align: top; }
 .dx-preview img { max-width: 100%; height: auto; }
 .dx-preview a { color: #123a8a; }
+
+/* 버튼 아이콘 */
+.btn-ico { display: inline-block; margin-right: .3em; font-size: 1.05em; line-height: 1; vertical-align: -0.08em; }
