@@ -43,5 +43,8 @@ export const VIEWERS = {
   hwp: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwp'),
   docx: async (container, ctx) => (await import('../docx/docxview.js')).mountDocx(container, ctx),
   epub: async (container, ctx) => (await import('../epub/epubview.js')).mountEpub(container, ctx),
+  xmind: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
+  mm: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
+  opml: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   pptx: async (container, ctx) => (await import('../pptx/pptxview.js')).mountPptx(container, ctx),
 };

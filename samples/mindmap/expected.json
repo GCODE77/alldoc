@@ -1,0 +1,115 @@
+{
+  "basic_ko.xmind": {
+    "format": "xmind",
+    "nodes": 22,
+    "sheets": [
+      22
+    ],
+    "rootTitles": [
+      "여행 계획"
+    ],
+    "maxDepth": 3,
+    "readOnly": false
+  },
+  "multi_sheet.xmind": {
+    "format": "xmind",
+    "nodes": 23,
+    "sheets": [
+      9,
+      9,
+      5
+    ],
+    "rootTitles": [
+      "Project Alpha 중심",
+      "공부 계획 중심",
+      "Reading list 중심"
+    ],
+    "maxDepth": 3,
+    "readOnly": false
+  },
+  "hostile.xmind": {
+    "format": "xmind",
+    "nodes": 6,
+    "sheets": [
+      6
+    ],
+    "rootTitles": [
+      "</text><script>window.__pwn=1</script>"
+    ],
+    "maxDepth": 1,
+    "readOnly": false
+  },
+  "legacy_xml.xmind": {
+    "format": "xmind",
+    "nodes": 5,
+    "sheets": [
+      5
+    ],
+    "rootTitles": [
+      "오래된 지도"
+    ],
+    "maxDepth": 2,
+    "readOnly": true
+  },
+  "freemind_ko.mm": {
+    "format": "mm",
+    "nodes": 11,
+    "sheets": [
+      11
+    ],
+    "rootTitles": [
+      "프로젝트 & 일정"
+    ],
+    "maxDepth": 3,
+    "readOnly": false,
+    "richcontentNodes": 1
+  },
+  "freeplane_en.mm": {
+    "format": "mm",
+    "nodes": 7,
+    "sheets": [
+      7
+    ],
+    "rootTitles": [
+      "Release plan"
+    ],
+    "maxDepth": 2,
+    "readOnly": false
+  },
+  "hostile.mm": {
+    "format": "mm",
+    "nodes": 4,
+    "sheets": [
+      4
+    ],
+    "rootTitles": [
+      "</text><script>window.__pwn=1</script>"
+    ],
+    "maxDepth": 1,
+    "readOnly": false
+  },
+  "outline_ko.opml": {
+    "format": "opml",
+    "nodes": 9,
+    "sheets": [
+      9
+    ],
+    "rootTitles": [
+      "할 일 개요"
+    ],
+    "maxDepth": 3,
+    "readOnly": false
+  },
+  "feeds_en.opml": {
+    "format": "opml",
+    "nodes": 5,
+    "sheets": [
+      5
+    ],
+    "rootTitles": [
+      "Reading feeds"
+    ],
+    "maxDepth": 2,
+    "readOnly": false
+  }
+}

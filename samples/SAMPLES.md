@@ -86,3 +86,21 @@
 | epub/hostile.epub | script, onclick, javascript: 링크, 외부 그림, iframe, svg 안 script, style 속성, head 의 style/link/script, 장 사이 링크(#조각) | 화면에서 실행·외부 요청 0건 |
 
 압축폭탄 epub(0으로 채운 64MB 장, 항목 3500개, 거짓 선언)은 tests/epub.test.js 가 즉석에서 만들어 assertZipSafe 가 거절하는지 본다.
+
+## 11단계 마인드맵 샘플 (samples/mindmap, 생성: `node scripts/make_mindmap_samples.mjs`, 모두 직접 지어 쓴 합성 파일)
+
+expected.json 에 형식, 가지 수, 시트별 수, 루트 글, 최대 깊이, 읽기 전용 여부가 있다. 가지 수 정의: xmind = rootTopic + attached 하위 전부 + detached(떠 있는 주제)와 그 하위(summary 는 세지 않음), mm = node 요소 전부(richcontent 노드 포함), opml = outline 요소 전부(화면의 가상 루트 제외).
+
+| 파일 | 내용 | 시험 |
+|---|---|---|
+| mindmap/basic_ko.xmind | content.json, 한글 22개 가지, 접힌 가지(branch=folded), 떠 있는 주제, 노트·마커·라벨·관계선·확장 등 모르는 필드, 썸네일(무압축 항목) | 열기, 수정 저장, 모르는 필드와 다른 zip 항목 보존 |
+| mindmap/multi_sheet.xmind | 시트 3개(영어, 한글), 압축/무압축 항목 섞음, 들여쓰기 JSON | 시트 선택, 수정 저장, 항목 바이트 동일 |
+| mindmap/legacy_xml.xmind | 구형 content.xml 만(attached 와 detached) | 보기만 + 안내 문구 |
+| mindmap/hostile.xmind | 제목에 `</text><script>`, `"onload=`, `<img onerror>`, 색에 `url(javascript:)`, `red;background:url(x)`, 매우 긴 글 | SVG 에 script, on*, url( 0개 |
+| mindmap/freemind_ko.mm | FreeMind 1.0.1, 주석, font/icon/edge, FOLDED, COLOR, richcontent(NODE: 서식 글, NOTE), 문자 참조 줄바꿈, POSITION left/right | 열기, 수정 저장, 서식 노드는 글 수정 잠금 |
+| mindmap/freeplane_en.mm | Freeplane, 작은따옴표 속성, CRLF, hook, attribute, LINK | 열기, 수정 저장, CRLF 유지 |
+| mindmap/hostile.mm | TEXT 에 script/onload/svg 글, COLOR·BACKGROUND_COLOR 에 url(...) | SVG 정화 |
+| mindmap/outline_ko.opml | OPML 2.0, head title, _note, type, 중첩 3단, 엔티티 | 열기, 수정 저장, _note 보존 |
+| mindmap/feeds_en.opml | BOM, CRLF, 작은따옴표, type=rss, xmlUrl, htmlUrl | 열기, 수정 저장, BOM·CRLF 유지 |
+
+DOCTYPE/ENTITY 가 든 파일, 알 수 없는 엔티티, 너무 깊은 중첩, UTF-8 이 아닌 바이트는 tests/mindmap.test.js 가 즉석에서 만들어 거절을 확인한다.

@@ -159,7 +159,7 @@ function showEmpty() {
   const first = document.createElement('p');
   first.textContent = '한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB).';
   const hint = document.createElement('p');
-  hint.textContent = '워드(docx)는 글자 수정까지, 텍스트(txt), 마크다운(md), HTML 파일도 열 수 있습니다(HTML 은 안전하게 미리보기만, 스크립트는 실행하지 않음), 전자책(epub)은 장별 읽기와 글자 수정을 지원합니다(그림·서식은 바꾸지 않음). 한글은 HWP 보기와 HWPX 보기·글자 수정(본문과 표 칸)을 지원하며 HWPX 수정은 시험 중입니다.';
+  hint.textContent = '워드(docx)는 글자 수정까지, 텍스트(txt), 마크다운(md), HTML 파일도 열 수 있습니다(HTML 은 안전하게 미리보기만, 스크립트는 실행하지 않음), 전자책(epub)은 장별 읽기와 글자 수정을 지원합니다(그림·서식은 바꾸지 않음), 마인드맵(xmind, mm, opml)은 가지 그림 보기와 글 고치기·가지 추가·삭제를 지원합니다. 한글은 HWP 보기와 HWPX 보기·글자 수정(본문과 표 칸)을 지원하며 HWPX 수정은 시험 중입니다.';
   const multi = document.createElement('p');
   multi.textContent = '여러 문서를 탭으로 함께 열 수 있습니다(최대 6개).';
   const priv = document.createElement('p');
@@ -273,7 +273,7 @@ async function openFile(file) {
     return;
   }
   // zip 계열(xlsx, pptx, docx, hwpx)은 풀기 전에 폭탄 검사를 한다
-  if (r.format === 'xlsx' || r.format === 'pptx' || r.format === 'docx' || r.format === 'epub' || r.format === 'hwpx') {
+  if (r.format === 'xlsx' || r.format === 'pptx' || r.format === 'docx' || r.format === 'epub' || r.format === 'xmind' || r.format === 'hwpx') {
     try {
       await assertZipSafe(bytes);
     } catch (e) {

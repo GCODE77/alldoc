@@ -31,7 +31,10 @@
             ".txt", "text/plain",
             ".md", ".markdown", "text/markdown",
             ".html", ".htm", "text/html",
-            ".epub", "application/epub+zip"
+            ".epub", "application/epub+zip",
+            ".xmind", "application/vnd.xmind.workbook",
+            ".mm", "application/x-freemind",
+            ".opml", "text/x-opml"
           ]
         }
       ]

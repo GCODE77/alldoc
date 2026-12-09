@@ -51,3 +51,26 @@ export function askUnsaved(message = '저장하지 않은 변경이 있습니다
     save.focus();
   });
 }
+
+// 삭제 등 되돌리기 어려운 동작 전에 묻는다. 확인하면 true, 취소하면 false 로 풀린다.
+export function askConfirm(message, { okLabel = '확인', cancelLabel = '취소', title = '확인' } = {}) {
+  return new Promise((resolve) => {
+    document.getElementById('confirm-dialog')?.remove();
+    const ov = el('div', { id: 'confirm-dialog', className: 'overlay', role: 'alertdialog' });
+    ov.setAttribute('aria-label', title);
+    const sheet = el('section', { className: 'sheet update-sheet' });
+    sheet.append(el('h2', {}, title), el('p', {}, message));
+    const row = el('div', { className: 'update-actions' });
+    const done = (v) => { ov.remove(); resolve(v); };
+    const ok = el('button', { type: 'button', id: 'confirm-ok', className: 'primary' }, okLabel);
+    const cancel = el('button', { type: 'button', id: 'confirm-cancel' }, cancelLabel);
+    ok.addEventListener('click', () => done(true));
+    cancel.addEventListener('click', () => done(false));
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(false); });
+    row.append(ok, cancel);
+    sheet.appendChild(row);
+    ov.appendChild(sheet);
+    document.body.appendChild(ov);
+    cancel.focus();
+  });
+}

@@ -1,0 +1,8 @@
+﻿<?xml version='1.0' encoding='UTF-8'?>
+<opml version='1.0'><head><title>Reading feeds</title></head><body>
+<outline text='News' title='News'>
+<outline type='rss' text='Example feed one' title='Example feed one' xmlUrl='https://example.invalid/one.xml' htmlUrl='https://example.invalid/'/>
+<outline type='rss' text='Example feed two' xmlUrl='https://example.invalid/two.xml'/>
+</outline>
+<outline text='Blogs'><outline text='Tech &amp; Science'/></outline>
+</body></opml>

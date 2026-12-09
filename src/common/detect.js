@@ -18,6 +18,9 @@ export const EXT_MAP = {
   hwpx: 'hwpx',
   hwp: 'hwp',
   epub: 'epub',
+  xmind: 'xmind',
+  mm: 'mm',
+  opml: 'opml',
 };
 
 export const KIND_LABEL = {
@@ -32,6 +35,7 @@ export const KIND_LABEL = {
   ole: 'OLE 복합 문서(구형 오피스, HWP 포함)',
   docx: '워드(docx)',
   epub: '전자책(epub)',
+  xmind: '마인드맵(xmind)',
   zip: '알 수 없는 zip 압축 파일',
   binary: '바이너리(글자 아닌 데이터)',
   empty: '빈 파일',
@@ -113,6 +117,9 @@ export function detectContentKind(bytes) {
       return { kind: 'hwpx' };
     }
     if (set.has('mimetype') && set.has('META-INF/container.xml')) return { kind: 'epub' };
+    // XMind: 새 형식은 content.json, XMind 8 이하는 content.xml(mimetype 없음, odt 와 구분)
+    if (set.has('content.json') && (set.has('metadata.json') || set.has('manifest.json') || set.has('META-INF/manifest.xml'))) return { kind: 'xmind' };
+    if (set.has('content.xml') && set.has('META-INF/manifest.xml') && !set.has('mimetype')) return { kind: 'xmind' };
     return { kind: 'zip', detail: 'zip 항목 ' + names.length + '개' };
   }
   if (startsWith(bytes, OLE_SIG)) return { kind: 'ole' };
@@ -131,11 +138,11 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
     const shown = ext ? '.' + ext : '(확장자 없음)';
-    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
+    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
-  if (extFormat === 'txt' || extFormat === 'md' || extFormat === 'html') match = kind === 'txt' || kind === 'empty';
+  if (extFormat === 'txt' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml') match = kind === 'txt' || kind === 'empty';
   else if (extFormat === 'hwp') match = kind === 'ole';
   else match = kind === extFormat;
   if (!match) {

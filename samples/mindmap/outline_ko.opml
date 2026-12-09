@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>할 일 개요</title>
+    <dateCreated>Mon, 01 Jan 2026 00:00:00 GMT</dateCreated>
+  </head>
+  <body>
+    <outline text="집안일" _note="주말에 몰아서 한다">
+      <outline text="청소">
+        <outline text="거실"/>
+        <outline text="주방 &amp; 욕실"/>
+      </outline>
+      <outline text="빨래"/>
+    </outline>
+    <outline text="공부" type="note">
+      <outline text="영어 단어 30개"/>
+      <outline text="수학 문제 &quot;5번&quot;"/>
+    </outline>
+    <outline text="장보기"/>
+  </body>
+</opml>
