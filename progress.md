@@ -37,3 +37,4 @@
 - 2026-12-10 3단계 한글(reports/stage3.md): 샘플 HWP 1/3, HWPX 1/3로 구현과 시험(rhwp 채택 잠정, wasm 29MB는 처음 열 때 캐시, APK 21.5MB). 판정은 샘플 부족으로 최종 통과 보류. 개인 샘플은 samples_private 에만 있음. npm test 152/152, 360x800 측정 위반 0. 커밋 안 함.
 - 2026-12-10 3단계 후속: 저장 HWPX 의 rhwp 추가 zip 항목 제거(원본과 항목 구성 같음), 처음 한 번 인터넷 필요 안내, 버전 1.2.0(versionCode 10200)으로 APK 재빌드와 서명(release\모두문서.apk). npm test 154/154. 커밋 안 함, 3단계 최종 통과는 보류.
 - 2026-12-10 v1.2.0 배포: 한글(HWP 보기, HWPX 편집 저장, 시험 중). npm test 154/154, apksigner 통과(versionCode 10200), 커밋 대상 개인정보 0, Pages 배포 성공, 릴리즈 latest v1.2.0. 3단계 최종 판정은 샘플 HWP 1/3, HWPX 1/3로 보류.
+- 2026-12-10 이음 참고 1차(reports/ieum_phase1.md, v1.3.0): 한컴 고지문 3곳, zip 폭탄 방지 관문(자체 작성, 폭탄 3종 거절), PDF 쪽 관리(병합, 분할, 추출, 회전, 삭제, 순서). npm test 169/169, 360x800 측정 위반 0, APK 재서명(versionCode 10300). 커밋 안 함.

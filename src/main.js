@@ -3,6 +3,7 @@ import { validateFile } from './common/detect.js';
 import { DEFAULT_MAX_BYTES, formatSize, isTooLarge, makeEditedName, readFileBytes, saveBytes } from './common/fileio.js';
 import { VIEWERS } from './common/viewers.js';
 import { askUnsaved, showToast } from './common/ui.js';
+import { assertZipSafe } from './common/zipgate.js';
 import { initIncoming, isNative, nativeOpenExternal, nativeSave, nativeShare } from './common/native.js';
 import { APP_VERSION, runNativeUpdateCheck, watchWebUpdate } from './common/update_ui.js';
 import { NOTICES, PLANNED_NOTES, PRIVACY_NOTICE, TRADEMARK_NOTICE } from './common/licenses/index.js';
@@ -106,6 +107,31 @@ function showError(title, message) {
   refreshState();
 }
 
+// 뷰어가 쓰는 공통 기능(PDF 쪽 관리의 파일 내보내기, 오류 알림, 새 PDF 로 화면 교체)
+const viewerHooks = {
+  exportFile: async (name, bytes, mime) => {
+    try {
+      await deliver(name, bytes, mime);
+    } catch (e) {
+      showToast('저장하지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류'), { kind: 'error' });
+    }
+  },
+  toast: (m, isError) => showToast(m, { kind: isError ? 'error' : 'ok' }),
+  // 쪽 관리에서 "적용": 새 PDF 로 화면을 다시 만든다. 아직 저장하지 않았으면 변경 있음 상태로 둔다.
+  remount: async (newBytes, unsaved) => {
+    const name = current.name;
+    clearView();
+    try {
+      const viewer = await VIEWERS.pdf(view, { name, bytes: newBytes, setSaveEnabled: (v) => setDirty(v), startedAt: performance.now(), ...viewerHooks });
+      current = { name, viewer };
+      dirty = false;
+      setDirty(!!unsaved);
+    } catch (e) {
+      showError('파일을 열 수 없습니다', (e && e.userMessage) || '화면을 만드는 중 오류가 났습니다.');
+    }
+  },
+};
+
 async function openFile(file) {
   const startedAt = performance.now();
   const maxBytes = DEFAULT_MAX_BYTES;
@@ -127,11 +153,20 @@ async function openFile(file) {
     showError('파일을 열 수 없습니다', r.message);
     return;
   }
+  // zip 계열(xlsx, pptx, hwpx)은 풀기 전에 폭탄 검사를 한다
+  if (r.format === 'xlsx' || r.format === 'pptx' || r.format === 'hwpx') {
+    try {
+      await assertZipSafe(bytes);
+    } catch (e) {
+      showError('파일을 열 수 없습니다', (e && e.userMessage) || '파일 구조를 확인하지 못했습니다.');
+      return;
+    }
+  }
   clearView();
   try {
     dirty = false;
     const setSaveEnabled = (v) => setDirty(v);
-    const viewer = await VIEWERS[r.format](view, { name: file.name, bytes, setSaveEnabled, startedAt });
+    const viewer = await VIEWERS[r.format](view, { name: file.name, bytes, setSaveEnabled, startedAt, ...viewerHooks });
     current = { name: file.name, viewer };
     dirty = false; // 연 직후에는 변경 없음
     refreshState();
@@ -201,20 +236,23 @@ window.addEventListener('popstate', async () => {
 
 // 저장 실행(저장 버튼, "저장 후 업데이트", 확인창의 "저장" 이 함께 쓴다). 성공하면 변경 없음 상태가 되고 토스트로 알린다. 실패하면 오류 토스트를 띄우고 던진다.
 let saving = false;
+// 파일 하나를 기기에 내보내고 결과를 토스트로 알린다(저장, 쪽 추출, 분할이 함께 쓴다)
+async function deliver(outName, bytes, mime) {
+  if (isNative) {
+    const r = await nativeSave(outName, bytes, mime);
+    showToast('저장됨: ' + (r.name || outName) + ' (다운로드 폴더)', { action: { label: '공유', onClick: () => nativeShare(r.uri, mime).catch(() => {}) } });
+  } else {
+    saveBytes(outName, bytes, mime);
+    showToast('저장됨: ' + outName + ' (다운로드 폴더)');
+  }
+}
 async function doSave() {
   if (!current || !dirty || saving || !current.viewer.getSave) return;
   saving = true;
   btnSave.disabled = true;
   try {
     const { bytes, mime } = await current.viewer.getSave();
-    const outName = makeEditedName(current.name);
-    if (isNative) {
-      const r = await nativeSave(outName, bytes, mime);
-      showToast('저장됨: ' + (r.name || outName) + ' (다운로드 폴더)', { action: { label: '공유', onClick: () => nativeShare(r.uri, mime).catch(() => {}) } });
-    } else {
-      saveBytes(outName, bytes, mime);
-      showToast('저장됨: ' + outName + ' (다운로드 폴더)');
-    }
+    await deliver(makeEditedName(current.name), bytes, mime);
     dirty = false;
   } catch (e) {
     showToast('저장하지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류'), { kind: 'error' });

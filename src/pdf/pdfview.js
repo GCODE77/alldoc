@@ -67,18 +67,20 @@ function askText({ title, initial = '', withSize = false, readOnly = false }) {
   });
 }
 
-export async function mountPdf(container, { name, bytes, setSaveEnabled, startedAt }) {
+export async function mountPdf(container, { name, bytes, setSaveEnabled, startedAt, exportFile, remount, toast }) {
   const t0 = startedAt || performance.now();
   // 글꼴 자산(CMap, 표준 글꼴, wasm)은 같은 출처의 public/pdfjs 에서 읽는다(오프라인 동작, 외부 요청 0건)
   const assetBase = new URL(import.meta.env.BASE_URL + 'pdfjs/', document.baseURI).href;
-  const task = pdfjsLib.getDocument({
-    data: bytes.slice(),
-    verbosity: 0,
-    cMapUrl: assetBase + 'cmaps/',
-    cMapPacked: true,
-    standardFontDataUrl: assetBase + 'standard_fonts/',
-    wasmUrl: assetBase + 'wasm/',
-  });
+  const openTask = (data) =>
+    pdfjsLib.getDocument({
+      data: data.slice(),
+      verbosity: 0,
+      cMapUrl: assetBase + 'cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: assetBase + 'standard_fonts/',
+      wasmUrl: assetBase + 'wasm/',
+    });
+  const task = openTask(bytes);
   let pdf;
   try {
     pdf = await task.promise;
@@ -134,7 +136,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const bPrev = el('button', { type: 'button', id: 'page-prev', 'aria-label': '이전 쪽' }, '이전');
   const bNext = el('button', { type: 'button', id: 'page-next', 'aria-label': '다음 쪽' }, '다음');
   const pageLabel = el('span', { id: 'page-label', class: 'page-label' }, '1 / ' + pdf.numPages);
-  toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext);
+  const bPages = el('button', { type: 'button', id: 'pdf-pages-btn' }, '쪽 관리');
+  toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext, bPages);
   wrap.appendChild(toolbar);
   const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, '도구를 고르면 사용법이 여기에 나옵니다');
   wrap.appendChild(hint);
@@ -321,8 +324,47 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   };
 
   function changed() {
-    setSaveEnabled(items.length > 0);
+    setSaveEnabled(items.length > 0 || !!(mgr && mgr.changed()));
   }
+
+  // ----- 쪽 관리(병합, 분할, 추출, 회전, 삭제, 순서) -----
+  let mgr = null;
+  bPages.addEventListener('click', async () => {
+    if (items.length > 0) {
+      hint.textContent = '글자나 형광펜 등 편집한 내용이 있습니다. 먼저 저장한 뒤 쪽 관리를 쓰세요.';
+      if (toast) toast(hint.textContent, true);
+      return;
+    }
+    const { openPageManager } = await import('./pagemgr.js');
+    wrap.style.display = 'none';
+    mgr = openPageManager(container, {
+      name,
+      bytes,
+      pdfDoc: pdf,
+      openPdfjs: async (b) => {
+        try {
+          return await openTask(b).promise;
+        } catch (e) {
+          const err = new Error('open');
+          err.userMessage = e && e.name === 'PasswordException' ? '암호가 걸린 PDF는 붙일 수 없습니다.' : '이 PDF를 읽지 못했습니다.';
+          throw err;
+        }
+      },
+      askText,
+      exportFile,
+      fail: (m) => toast && toast(m, true),
+      onChange: () => changed(),
+      onApply: (out, unsaved) => {
+        mgr = null;
+        remount(out, unsaved);
+      },
+      onClose: () => {
+        mgr = null;
+        wrap.style.display = '';
+        changed();
+      },
+    });
+  });
 
   function renderItems(i) {
     const ov = pageEls[i].querySelector('.pdf-overlay');
@@ -467,6 +509,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     canSave: false,
     dynamicSave: true,
     async getSave() {
+      if (mgr && mgr.changed()) return { bytes: await mgr.build(), mime: 'application/pdf' };
       const fontBytes = await getFontBytes();
       const model = items.map((it) => {
         const { id, dataUrl, ...rest } = it;

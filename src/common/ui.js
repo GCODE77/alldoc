@@ -29,7 +29,7 @@ export function showToast(message, { kind = 'ok', action = null, id = null } = {
 }
 
 // 저장하지 않은 변경이 있을 때 묻는다. 'save' | 'discard' | 'cancel' 로 풀린다.
-export function askUnsaved(message = '저장하지 않은 변경이 있습니다.') {
+export function askUnsaved(message = '저장하지 않은 변경이 있습니다.', { saveLabel = '저장', discardLabel = '버리기' } = {}) {
   return new Promise((resolve) => {
     document.getElementById('unsaved-dialog')?.remove();
     const ov = el('div', { id: 'unsaved-dialog', className: 'overlay', role: 'alertdialog' });
@@ -38,8 +38,8 @@ export function askUnsaved(message = '저장하지 않은 변경이 있습니다
     sheet.append(el('h2', {}, '저장하지 않은 변경'), el('p', {}, message + ' 어떻게 할까요?'));
     const row = el('div', { className: 'update-actions' });
     const done = (v) => { ov.remove(); resolve(v); };
-    const save = el('button', { type: 'button', id: 'unsaved-save', className: 'primary' }, '저장');
-    const discard = el('button', { type: 'button', id: 'unsaved-discard' }, '버리기');
+    const save = el('button', { type: 'button', id: 'unsaved-save', className: 'primary' }, saveLabel);
+    const discard = el('button', { type: 'button', id: 'unsaved-discard' }, discardLabel);
     const cancel = el('button', { type: 'button', id: 'unsaved-cancel' }, '취소');
     save.addEventListener('click', () => done('save'));
     discard.addEventListener('click', () => done('discard'));
