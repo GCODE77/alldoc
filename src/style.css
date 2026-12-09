@@ -236,6 +236,14 @@ button.accent { border: 2px solid var(--accent); color: #123a8a; font-weight: 70
 .hw-stage { overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; max-height: 70vh; touch-action: pan-x pan-y; }
 .hw-page { display: block; width: 100%; height: auto; }
 .hw-stage.zoomed .hw-page { width: 220%; max-width: none; }
+.hw-modes, .hw-tabs, .hw-tblbar, .hw-fmtbar { display: flex; gap: 6px; flex-wrap: wrap; }
+.hw-tblbar { flex-wrap: nowrap; overflow-x: auto; }
+.hw-modes button[aria-pressed='true'], .hw-tab[aria-selected='true'], .hw-tbl[aria-pressed='true'], .hw-fmtbar button[aria-pressed='true'] { border: 2px solid var(--accent); color: #123a8a; font-weight: 700; }
+.hw-flow { max-height: 70vh; overflow: auto; padding: 10px; background: #fff; color: #111; border: 1px solid var(--line); border-radius: 8px; line-height: 1.6; word-break: break-word; font-size: 16px; }
+.hw-flow p { margin: 0 0 8px; }
+.hw-flow table { border-collapse: collapse; max-width: 100%; display: block; overflow-x: auto; }
+.hw-flow td, .hw-flow th { border: 1px solid #8a93a3; padding: 4px 6px; vertical-align: top; }
+.hw-flow[hidden], .hw-stage[hidden], .pp-nav[hidden] { display: none; }
 
 /* PDF 쪽 관리 */
 .pm-root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

@@ -2,7 +2,7 @@
 // 형식은 이 파일을 열 때만 동적으로 내려받는다.
 import mammoth from 'mammoth';
 import { openDocx, setParagraph, saveDocx } from './docxmodel.js';
-import { sanitizeHtml } from './sanitize.js';
+import { sanitizeHtml } from '../common/sanitize.js';
 import { formatSize } from '../common/fileio.js';
 
 function el(tag, attrs = {}, text) {

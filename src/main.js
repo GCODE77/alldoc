@@ -71,7 +71,7 @@ function showEmpty() {
   const first = document.createElement('p');
   first.textContent = '한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB).';
   const hint = document.createElement('p');
-  hint.textContent = '워드(docx)는 글자 수정까지, 텍스트(txt) 파일도 열 수 있습니다. 한글은 HWP 보기, HWPX 보기와 글자 수정을 지원하며 HWPX 수정은 시험 중입니다.';
+  hint.textContent = '워드(docx)는 글자 수정까지, 텍스트(txt) 파일도 열 수 있습니다. 한글은 HWP 보기와 HWPX 보기·글자 수정(본문과 표 칸)을 지원하며 HWPX 수정은 시험 중입니다.';
   const priv = document.createElement('p');
   priv.textContent = '문서는 이 기기 안에서만 처리되고 밖으로 나가지 않습니다.';
   box.append(big, icons, hint, first, priv);

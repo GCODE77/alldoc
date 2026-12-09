@@ -39,3 +39,4 @@
 - 2026-12-10 v1.2.0 배포: 한글(HWP 보기, HWPX 편집 저장, 시험 중). npm test 154/154, apksigner 통과(versionCode 10200), 커밋 대상 개인정보 0, Pages 배포 성공, 릴리즈 latest v1.2.0. 3단계 최종 판정은 샘플 HWP 1/3, HWPX 1/3로 보류.
 - 2026-12-10 이음 참고 1차(reports/ieum_phase1.md, v1.3.0): 한컴 고지문 3곳, zip 폭탄 방지 관문(자체 작성, 폭탄 3종 거절), PDF 쪽 관리(병합, 분할, 추출, 회전, 삭제, 순서). npm test 169/169, 360x800 측정 위반 0, APK 재서명(versionCode 10300). 커밋 안 함.
 - 2026-12-10 2차 묶음 워드 docx(reports/ieum_phase2.md, v1.4.0): 보기 mammoth 채택(docx-preview 비교), document.xml 글자 직접 수정과 저장(서식 혼합 문단 조각 보존, 표 칸 포함), detect와 zip 관문과 공유 받기와 인텐트 필터와 첫 화면 아이콘 추가. npm test 182/182, 360x800 측정 위반 0, APK 재서명(versionCode 10400). 커밋 안 함.
+- 2026-12-10 3차 묶음 한글(reports/ieum_phase3.md, v1.5.0): HWPX 표 칸 글자 수정과 굵게, 기울임, 한글 흐름 보기(rhwp HTML + 공용 sanitize 이동), HWP 저장은 확인만(미구현, 한컴 열림 미확인). 재열기 대조 칸 107/107, 바뀐 칸 1개. npm test 186/186, 360x800 측정 위반 0, APK 재서명(versionCode 10500). 커밋 전.

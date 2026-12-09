@@ -1,9 +1,30 @@
-// mammoth 가 만든 HTML 을 화면에 넣기 전에 걸러낸다(문서 내용은 믿지 않는다). 허용한 태그와 속성만 남긴다.
+// 문서 변환기(mammoth, rhwp)가 만든 HTML 을 화면에 넣기 전에 걸러낸다(문서 내용은 믿지 않는다). 허용한 태그와 속성만 남긴다.
+// docx 보기와 한글 흐름 보기가 함께 쓴다. { style: true } 이면 안전한 글자 모양 속성(굵게, 기울임, 밑줄, 정렬. 색은 대비를 해칠 수 있어 버린다)만 style 로 남긴다.
 // 반환: DocumentFragment. 링크는 http, https, mailto 만 남기고 새 창으로 열게 한다. 그림은 data:image 만 허용한다.
 const ALLOWED = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'STRONG', 'EM', 'B', 'I', 'U', 'S', 'SUB', 'SUP', 'BR', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'A', 'IMG', 'BLOCKQUOTE', 'SPAN', 'DIV']);
 const KEEP_ATTR = { A: ['href'], IMG: ['src', 'alt'], TD: ['colspan', 'rowspan'], TH: ['colspan', 'rowspan'] };
 
-export function sanitizeHtml(html) {
+const STYLE_RULES = {
+  'font-weight': /^(normal|bold|[1-9]00)$/i,
+  'font-style': /^(normal|italic)$/i,
+  'text-decoration': /^(none|underline|line-through|underline line-through|line-through underline)$/i,
+  'text-align': /^(left|right|center|justify)$/i,
+  'vertical-align': /^(top|middle|bottom)$/i,
+};
+export function cleanStyle(v) {
+  const out = [];
+  for (const decl of String(v || '').split(';')) {
+    const i = decl.indexOf(':');
+    if (i < 0) continue;
+    const k = decl.slice(0, i).trim().toLowerCase();
+    const val = decl.slice(i + 1).trim();
+    const rule = STYLE_RULES[k];
+    if (rule && rule.test(val)) out.push(k + ':' + val);
+  }
+  return out.join(';');
+}
+
+export function sanitizeHtml(html, { style = false } = {}) {
   const doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
   const out = document.createDocumentFragment();
   const walk = (src, dst) => {
@@ -18,6 +39,10 @@ export function sanitizeHtml(html) {
           continue;
         }
         const c = document.createElement(tag.toLowerCase());
+        if (style) {
+          const cs = cleanStyle(n.getAttribute('style'));
+          if (cs) c.setAttribute('style', cs);
+        }
         for (const a of KEEP_ATTR[tag] || []) {
           const v = n.getAttribute(a);
           if (v == null) continue;
