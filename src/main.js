@@ -9,6 +9,7 @@ import { APP_VERSION, runNativeUpdateCheck, watchWebUpdate } from './common/upda
 import { NOTICES, PLANNED_NOTES, PRIVACY_NOTICE, TRADEMARK_NOTICE } from './common/licenses/index.js';
 import { initButtonIcons } from './common/btnicons.js';
 import { activeTab, addTab, anyDirty, canOpen, createTabState, dirtyTabs, getTab, neighborId, removeTab, setActive, setDirty as setTabDirtyState, tabLabel } from './common/tabs.js';
+import { initAi } from './ai/aiui.js';
 initButtonIcons();
 
 const view = document.getElementById('view');
@@ -163,7 +164,7 @@ function showEmpty() {
   const multi = document.createElement('p');
   multi.textContent = '여러 문서를 탭으로 함께 열 수 있습니다(최대 6개).';
   const priv = document.createElement('p');
-  priv.textContent = '문서는 이 기기 안에서만 처리되고 밖으로 나가지 않습니다.';
+  priv.textContent = '문서는 이 기기 안에서만 처리되고 밖으로 나가지 않습니다. (선택 기능인 AI 도우미를 켜고 확인한 경우만 예외)';
   box.append(big, icons, hint, multi, first, priv);
   if (isNative) {
     const u = document.createElement('p');
@@ -491,6 +492,8 @@ document.getElementById('btn-license-close').addEventListener('click', () => {
 
 showEmpty();
 refreshState();
+// 16단계: 선택 기능 AI 도우미(기본 꺼짐). 글자 문서 탭에서만 켜진다.
+initAi({ getViewer: () => { const a = activeTab(T); return a ? a.viewer : null; } });
 
 // 공유로 열기(Web Share Target): 서비스 워커가 받아 둔 파일을 꺼내 연다. 꺼낸 뒤에는 보관분을 지운다.
 async function consumeShared() {

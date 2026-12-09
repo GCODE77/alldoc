@@ -59,6 +59,14 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled }, { pr
 
   return {
     canSave: true,
+    // 16단계 AI 도우미용 선택 계약: 원본 글 읽기와 바꾸기(미리보기 중이면 다시 그린다)
+    getText: () => area.value,
+    setText(t) {
+      area.value = String(t);
+      setSaveEnabled && setSaveEnabled(area.value !== base);
+      const m = mode;
+      if (m === 'preview') { mode = ''; show(m); }
+    },
     getSave() {
       base = area.value;
       return { bytes: encodeText(area.value, info.eol), mime };

@@ -24,6 +24,12 @@ function mountTxt(container, { name, bytes, setSaveEnabled }) {
   container.appendChild(area);
   return {
     canSave: true,
+    // 16단계 AI 도우미용 선택 계약: 전체 글 읽기와 바꾸기(바꾼 뒤 변경 여부를 다시 계산한다)
+    getText: () => area.value,
+    setText(t) {
+      area.value = String(t);
+      setSaveEnabled && setSaveEnabled(area.value !== base);
+    },
     getSave() {
       base = area.value;
       return { bytes: encodeText(area.value, info.eol), mime: 'text/plain;charset=utf-8' };

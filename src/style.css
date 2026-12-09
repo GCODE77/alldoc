@@ -365,3 +365,30 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .wb-scroll.wb-pen [data-kind] { cursor: crosshair; }
 .wb-scroll svg { user-select: none; -webkit-user-select: none; }
 .mm-bar button[aria-pressed='true'] { outline: 2px solid #1d4ed8; }
+
+/* ---- 16단계 AI 도우미 ---- */
+.ai-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.ai-check input { width: 22px; height: 22px; }
+.sheet label[for] { display: block; margin-top: 10px; font-weight: 600; }
+.sheet input[type='password'], .sheet select { width: 100%; min-height: 44px; font: inherit; box-sizing: border-box; padding: 0 8px; }
+.ai-panel { position: fixed; left: 0; right: 0; bottom: 0; max-height: 75vh; overflow-y: auto; z-index: 9; background: #fff; border-top: 2px solid var(--accent); border-radius: 12px 12px 0 0; padding: 12px; box-shadow: 0 -4px 16px rgba(0,0,0,.2); }
+.ai-panel[hidden] { display: none; }
+.ai-panel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-panel h2 { margin: 0; font-size: 18px; }
+.ai-panel textarea { width: 100%; box-sizing: border-box; font: inherit; margin-top: 8px; }
+.ai-skills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ai-skill { display: inline-flex; }
+.ai-skill-del { min-width: 44px; padding: 0 6px; }
+.ai-slash { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
+.ai-slash[hidden] { display: none; }
+.ai-slash-item { text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ai-error { color: #b91c1c; }
+.ai-diff { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; font-family: ui-monospace, monospace; font-size: 13px; margin-top: 8px; }
+.ai-diff div { white-space: pre-wrap; word-break: break-word; padding: 1px 6px; }
+.ai-d-add { background: #dcfce7; }
+.ai-d-del { background: #fee2e2; text-decoration: line-through; }
+@media (min-width: 900px) {
+  .ai-panel { left: auto; top: 0; width: 380px; max-height: none; border-radius: 0; border-top: 0; border-left: 2px solid var(--accent); box-shadow: -4px 0 16px rgba(0,0,0,.15); }
+  body.ai-open #app { margin-right: 380px; }
+}
