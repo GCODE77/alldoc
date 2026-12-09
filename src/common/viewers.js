@@ -48,5 +48,6 @@ export const VIEWERS = {
   opml: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   drawio: async (container, ctx) => (await import('../diagram/drawioview.js')).mountDrawio(container, ctx),
   mermaid: async (container, ctx) => (await import('../diagram/mermaidview.js')).mountMermaid(container, ctx),
+  excalidraw: async (container, ctx) => (await import('../whiteboard/wbview.js')).mountWhiteboard(container, ctx),
   pptx: async (container, ctx) => (await import('../pptx/pptxview.js')).mountPptx(container, ctx),
 };

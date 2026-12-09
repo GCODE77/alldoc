@@ -25,6 +25,7 @@ export const EXT_MAP = {
   xml: 'drawio', // 루트가 mxfile 인 .xml 만(validateFile 에서 내용 확인)
   mmd: 'mermaid',
   mermaid: 'mermaid',
+  excalidraw: 'excalidraw', // .excalidraw 와 .excalidraw.json(extOf 가 따로 처리)
 };
 
 export const KIND_LABEL = {
@@ -41,6 +42,7 @@ export const KIND_LABEL = {
   epub: '전자책(epub)',
   xmind: '마인드맵(xmind)',
   drawio: 'drawio 도형',
+  excalidraw: '화이트보드(excalidraw)',
   mermaid: 'Mermaid 다이어그램',
   zip: '알 수 없는 zip 압축 파일',
   binary: '바이너리(글자 아닌 데이터)',
@@ -48,6 +50,7 @@ export const KIND_LABEL = {
 };
 
 export function extOf(name) {
+  if (/\.excalidraw\.json$/i.test(String(name || ''))) return 'excalidraw';
   const m = /\.([^./\\]+)$/.exec(String(name || ''));
   return m ? m[1].toLowerCase() : '';
 }
@@ -156,7 +159,7 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
     const shown = ext ? '.' + ext : '(확장자 없음)';
-    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
+    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), excalidraw(화이트보드), hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
@@ -168,6 +171,12 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
     if (!match && kind === 'txt') {
       return { ok: false, code: 'mismatch', ext, contentKind: kind, message: ext === 'xml' ? '이 XML 파일은 drawio 파일(루트가 mxfile)이 아니라 열 수 없습니다. 지원하는 XML 은 drawio 뿐입니다.' : '확장자(.' + ext + ')와 파일 내용이 서로 다릅니다. drawio 파일이 아닙니다.' };
     }
+  }
+  else if (extFormat === 'excalidraw') {
+    // 화이트보드: 글 파일이면서 첫 글자가 { (BOM, 공백 허용). 내용 검사(type)는 열 때 한다.
+    const head = kind === 'txt' ? new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.length, 64))) : '';
+    match = /^﻿?\s*\{/.test(head);
+    if (!match) return { ok: false, code: 'mismatch', ext, contentKind: kind, message: '확장자(.' + ext + ')와 파일 내용이 서로 다릅니다. Excalidraw 파일(JSON)이 아닙니다.' };
   }
   else if (extFormat === 'hwp') match = kind === 'ole';
   else match = kind === extFormat;

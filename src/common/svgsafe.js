@@ -74,3 +74,23 @@ export function setSvgAttr(e, name, value) {
   e.setAttribute(name, v);
   return true;
 }
+
+// 그림(image) 요소: 일반 svgEl 로는 만들 수 없다. 오직 이 함수만, data:image/(png|jpeg|webp|gif);base64 한 가지 형태일 때만 만든다
+// (외부 URL, svg, 그 밖의 data: 는 null). 크기와 위치 속성은 숫자만 받는다.
+const IMG_DATA = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+export const MAX_IMAGE_DATA = 8 * 1024 * 1024;
+export function safeImageData(value) {
+  return typeof value === 'string' && value.length <= MAX_IMAGE_DATA && IMG_DATA.test(value) ? value : null;
+}
+export function svgImage(dataUrl, { x = 0, y = 0, width = 0, height = 0 } = {}, doc = globalThis.document) {
+  const href = safeImageData(dataUrl);
+  if (!href) return null;
+  const e = doc.createElementNS(SVG_NS, 'image');
+  e.setAttribute('x', String(safeNum(x)));
+  e.setAttribute('y', String(safeNum(y)));
+  e.setAttribute('width', String(safeNum(width)));
+  e.setAttribute('height', String(safeNum(height)));
+  e.setAttribute('preserveAspectRatio', 'none');
+  e.setAttribute('href', href);
+  return e;
+}

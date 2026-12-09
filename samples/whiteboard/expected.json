@@ -1,0 +1,78 @@
+{
+  "basic_shapes.excalidraw": {
+    "elements": 7,
+    "deleted": 2,
+    "types": {
+      "rectangle": 1,
+      "ellipse": 1,
+      "diamond": 1,
+      "line": 1,
+      "arrow": 1,
+      "text": 2
+    },
+    "sample": {
+      "id": "t1",
+      "text": "첫째 줄: 안녕하세요\n둘째 줄: Whiteboard test\n셋째 줄: 가나다 123"
+    }
+  },
+  "bound_arrows.excalidraw": {
+    "elements": 11,
+    "deleted": 0,
+    "types": {
+      "rectangle": 2,
+      "ellipse": 2,
+      "diamond": 1,
+      "arrow": 1,
+      "text": 5
+    },
+    "sample": {
+      "id": "boxA",
+      "text": "시작 단계"
+    },
+    "bound": {
+      "boxA": "txtA",
+      "boxB": "txtB",
+      "boxC": "txtC",
+      "arr1": "txtArr"
+    }
+  },
+  "freedraw.excalidraw.json": {
+    "elements": 4,
+    "deleted": 0,
+    "types": {
+      "freedraw": 3,
+      "text": 1
+    }
+  },
+  "unknown_elements.excalidraw": {
+    "elements": 7,
+    "deleted": 0,
+    "types": {
+      "image": 2,
+      "frame": 1,
+      "embeddable": 1,
+      "iframe": 1,
+      "futuristic-shape": 1,
+      "rectangle": 1
+    },
+    "placeholders": [
+      "img2",
+      "fr1",
+      "emb1",
+      "ifr1",
+      "unk1"
+    ]
+  },
+  "hostile.excalidraw": {
+    "elements": 13,
+    "deleted": 0,
+    "types": {
+      "text": 4,
+      "rectangle": 3,
+      "ellipse": 1,
+      "image": 3,
+      "arrow": 1,
+      "freedraw": 1
+    }
+  }
+}

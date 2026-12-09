@@ -41,6 +41,7 @@
                 <data android:mimeType="text/x-opml" />
                 <data android:mimeType="application/vnd.jgraph.mxfile" />
                 <data android:mimeType="application/x-drawio" />
+                <data android:mimeType="application/vnd.excalidraw+json" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -57,6 +58,7 @@
                 <data android:mimeType="text/x-opml" />
                 <data android:mimeType="application/vnd.jgraph.mxfile" />
                 <data android:mimeType="application/x-drawio" />
+                <data android:mimeType="application/vnd.excalidraw+json" />
             </intent-filter>
 
         </activity>

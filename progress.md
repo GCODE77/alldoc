@@ -62,3 +62,7 @@
 ## 2026-12-10 v1.10.0
 * 12단계 다이어그램(drawio, Mermaid 11.13.0 고정) 완료 [Sonnet · high]. 리드 재검증: npm test 316/316, drawio·Mermaid 탭 화면 확인, 서명 동일. 라이선스 예외 추가 khroma(MIT 파일 있음), robust-predicates(Unlicense) 리드 수용.
 * 다음: 13단계 화이트보드.
+
+## 2026-12-10 v1.11.0
+* 13단계 화이트보드(.excalidraw) 완료 [Sonnet · high]. 리드 재검증: npm test 346/346, 화면 확인, 서명 동일. 남은 점: 실제 Excalidraw 파일·폰 터치 미확인, 손가락 두 개 확대 없음.
+* 다음: 15단계 PDF→HWPX 변환.

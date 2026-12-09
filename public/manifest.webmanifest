@@ -36,7 +36,8 @@
             ".mm", "application/x-freemind",
             ".opml", "text/x-opml",
             ".drawio", "application/vnd.jgraph.mxfile", "application/x-drawio",
-            ".mmd", ".mermaid"
+            ".mmd", ".mermaid",
+            ".excalidraw", "application/vnd.excalidraw+json"
           ]
         }
       ]

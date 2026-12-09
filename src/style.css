@@ -356,3 +356,10 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .mmd-preview { overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-height: 120px; }
 .mmd-preview svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .mmd-preview .notice.err { color: #b91c1c; }
+
+/* 13단계 화이트보드: 마인드맵 화면 클래스를 함께 씀. 요소 위에서는 끌기, 빈 곳은 스크롤, 펜 모드는 어디서나 그리기 */
+.wb-scroll [data-kind='el'] { touch-action: none; }
+.wb-scroll.wb-pen { touch-action: none; cursor: crosshair; }
+.wb-scroll.wb-pen [data-kind] { cursor: crosshair; }
+.wb-scroll svg { user-select: none; -webkit-user-select: none; }
+.mm-bar button[aria-pressed='true'] { outline: 2px solid #1d4ed8; }

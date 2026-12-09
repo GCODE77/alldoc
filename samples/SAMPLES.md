@@ -121,3 +121,15 @@ expected.json 에 형식, drawio 는 셀 수(도형 vertex + 선 edge, 루트·�
 | diagram/hostile.mmd | %%{init}%% 지시문(securityLevel, themeCSS), script·img onerror 라벨, click callback·href javascript: | 스크립트 실행 0, 지시문 제거 |
 
 루트가 mxfile 이 아닌 .xml, mxGraphModel 루트 파일, 압축 폭탄, DOCTYPE, 손상된 압축, 악성 SVG 문자열(Mermaid 출력 흉내)은 tests/diagram.test.js 가 즉석에서 만든다.
+
+## 13단계 화이트보드 샘플 (samples/whiteboard, 생성: `node scripts/make_whiteboard_samples.mjs`, 모두 직접 지어 쓴 합성 파일)
+
+요소 수 정의: elements 배열에서 isDeleted 가 true 가 아닌 요소 전부(글, 도형 안 글, 모르는 종류 포함). expected.json 에 elements(살아 있는 수), deleted(지운 수), types(종류별 살아 있는 수)가 있다.
+
+| 파일 | 내용 | 시험 |
+|---|---|---|
+| whiteboard/basic_shapes.excalidraw | 사각형(둥근), 타원, 마름모(점선), 꺾은선, 화살표, 여러 줄 글, 가운데 정렬 글, 지운 사각형과 지운 글(isDeleted) | 요소 수 7(지운 2 제외), 글 고치기, 이동, 지운 요소 보존 |
+| whiteboard/bound_arrows.excalidraw | 도형 안 글(containerId, boundElements), 화살표 startBinding/endBinding, 화살표 글, 같은 groupIds 두 도형, customData 와 최상위 모르는 필드 | 안 글 고치기, 도형 이동 시 글·화살표 끝점 따라감, 그룹 이동, 삭제 시 안 글 함께 삭제 |
+| whiteboard/freedraw.excalidraw.json | 한 줄로 압축된 JSON(들여쓰기 없음), 손그림 3개(점 하나짜리 포함), 이름이 .excalidraw.json | 확장자 판별, 펜 추가 후 저장·다시 열기 |
+| whiteboard/unknown_elements.excalidraw | data png 그림(files 맵), 파일 없는 그림, frame, embeddable, iframe, 모르는 종류(futuristic-shape) | 회색 상자(그림은 표시), 저장 시 그대로 |
+| whiteboard/hostile.excalidraw | 글에 `</text><script>`, `"onload=`, img onerror, 색에 `url(javascript:)`·`red;background:url(...)`·`expression()`, 그림 주소가 https·svg·javascript:, link=javascript:, 1e300 좌표·글자 크기, 이상한 points | SVG 에 script, on*, href, url( 0개, 큰 숫자도 안전 |
