@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>2단계 엑셀 브라우저 점검</title>
+    <style>
+      body { font-family: sans-serif; font-size: 13px; margin: 8px; }
+      iframe { width: 360px; height: 800px; border: 1px solid #888; }
+      pre { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <p>개발 서버에서만 쓰는 점검 페이지입니다. 앱을 360x800 iframe 에 띄우고 손가락 입력과 같은 이벤트로 시험합니다. 시작: <code>window.runStage2()</code>, 결과는 <code>window.__r</code></p>
+    <iframe id="app" src="/"></iframe>
+    <pre id="out"></pre>
+    <script type="module" src="./stage2.js"></script>
+  </body>
+</html>

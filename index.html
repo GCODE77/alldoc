@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>통합 문서 편집기</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <meta name="theme-color" content="#1f5fd1" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <h1>통합 문서 편집기</h1>
+        <div class="actions">
+          <button id="btn-open" class="primary" type="button">열기</button>
+          <button id="btn-save" type="button" disabled>저장</button>
+          <button id="btn-license" type="button">라이선스</button>
+        </div>
+        <input id="file-input" type="file" hidden accept=".txt,.text,.md,.csv,.log,.pdf,.xlsx,.pptx,.hwpx,.hwp" />
+      </header>
+      <main id="view" aria-live="polite"></main>
+    </div>
+    <div id="license-overlay" class="overlay" hidden>
+      <section class="sheet" role="dialog" aria-label="오픈소스 라이선스">
+        <header>
+          <h2>오픈소스 라이선스</h2>
+          <button id="btn-license-close" type="button">닫기</button>
+        </header>
+        <div id="license-body"></div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+tmp/
+
+# 7단계 안드로이드와 서명 키
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/capacitor-cordova-android-plugins/build/
+_keys/
+../_keys/
+*.jks
+*.keystore
+keystore.properties
+비밀번호_보관.txt
+
+release/

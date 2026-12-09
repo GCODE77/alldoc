@@ -1,0 +1,143 @@
+// 형식 판별 모듈. DOM에 의존하지 않아 Node 단위 시험에서도 그대로 쓴다.
+// 확장자와 파일 내용(시그니처)을 함께 보고, 서로 다르면 열지 않고 오류를 돌려준다.
+
+// 확장자 -> 앱이 다루는 형식
+export const EXT_MAP = {
+  txt: 'txt',
+  text: 'txt',
+  md: 'txt',
+  csv: 'txt',
+  log: 'txt',
+  pdf: 'pdf',
+  xlsx: 'xlsx',
+  pptx: 'pptx',
+  hwpx: 'hwpx',
+  hwp: 'hwp',
+};
+
+export const KIND_LABEL = {
+  txt: '텍스트',
+  pdf: 'PDF',
+  xlsx: '엑셀(xlsx)',
+  pptx: '파워포인트(pptx)',
+  hwpx: '한글(HWPX)',
+  hwp: '한글(HWP)',
+  ole: 'OLE 복합 문서(구형 오피스, HWP 포함)',
+  docx: '워드(docx)',
+  zip: '알 수 없는 zip 압축 파일',
+  binary: '바이너리(글자 아닌 데이터)',
+  empty: '빈 파일',
+};
+
+export function extOf(name) {
+  const m = /\.([^./\\]+)$/.exec(String(name || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+const OLE_SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+function startsWith(bytes, sig, offset = 0) {
+  if (bytes.length < offset + sig.length) return false;
+  for (let i = 0; i < sig.length; i++) if (bytes[offset + i] !== sig[i]) return false;
+  return true;
+}
+
+// zip 중앙 디렉터리에서 항목 이름만 읽는다(압축 해제 없음). 읽을 수 없으면 null.
+export function listZipEntries(bytes) {
+  if (bytes.length < 22) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const minPos = Math.max(0, bytes.length - 22 - 0xffff);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= minPos; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const count = view.getUint16(eocd + 10, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (count === 0xffff || cdOffset === 0xffffffff) return null; // zip64는 0단계 범위 밖
+  const names = [];
+  let pos = cdOffset;
+  const decoder = new TextDecoder('utf-8');
+  for (let n = 0; n < count; n++) {
+    if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) return null;
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    if (pos + 46 + nameLen > bytes.length) return null;
+    names.push(decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen)));
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
+}
+
+function looksBinary(bytes) {
+  const n = Math.min(bytes.length, 8192);
+  let control = 0;
+  for (let i = 0; i < n; i++) {
+    const b = bytes[i];
+    if (b === 0) return true;
+    // 탭(9), 줄바꿈(10), 캐리지리턴(13), ESC(27) 외의 제어 문자
+    if (b < 32 && b !== 9 && b !== 10 && b !== 13 && b !== 27) control++;
+  }
+  return n > 0 && control / n > 0.1;
+}
+
+// 내용만 보고 종류를 돌려준다.
+export function detectContentKind(bytes) {
+  if (bytes.length === 0) return { kind: 'empty' };
+  const head = bytes.subarray(0, Math.min(bytes.length, 1024));
+  for (let i = 0; i + 4 <= head.length; i++) {
+    if (head[i] === 0x25 && head[i + 1] === 0x50 && head[i + 2] === 0x44 && head[i + 3] === 0x46) {
+      return { kind: 'pdf' };
+    }
+  }
+  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]) || startsWith(bytes, [0x50, 0x4b, 0x05, 0x06])) {
+    const names = listZipEntries(bytes);
+    if (!names) return { kind: 'zip', detail: 'zip 목록을 읽지 못함' };
+    const set = new Set(names);
+    if (set.has('xl/workbook.xml')) return { kind: 'xlsx' };
+    if (set.has('ppt/presentation.xml')) return { kind: 'pptx' };
+    if (set.has('word/document.xml')) return { kind: 'docx' };
+    if (set.has('Contents/header.xml') || set.has('Contents/content.hpf') || (set.has('mimetype') && set.has('Contents/section0.xml'))) {
+      return { kind: 'hwpx' };
+    }
+    return { kind: 'zip', detail: 'zip 항목 ' + names.length + '개' };
+  }
+  if (startsWith(bytes, OLE_SIG)) return { kind: 'ole' };
+  if (startsWith(bytes, [0xff, 0xfe]) || startsWith(bytes, [0xfe, 0xff])) return { kind: 'txt', detail: 'UTF-16' };
+  if (looksBinary(bytes)) return { kind: 'binary' };
+  return { kind: 'txt' };
+}
+
+// 앱이 열어도 되는지 판정한다.
+// 결과: { ok:true, format, ext, contentKind } 또는 { ok:false, code, message }
+export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
+  const ext = extOf(name);
+  if (typeof maxBytes === 'number' && size > maxBytes) {
+    return { ok: false, code: 'too_large', ext, message: '파일이 너무 큽니다. 열 수 있는 최대 크기를 넘었습니다.' };
+  }
+  const extFormat = EXT_MAP[ext];
+  if (!extFormat) {
+    const shown = ext ? '.' + ext : '(확장자 없음)';
+    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, pdf, xlsx, pptx, hwpx, hwp 입니다.' };
+  }
+  const { kind } = detectContentKind(bytes);
+  let match = false;
+  if (extFormat === 'txt') match = kind === 'txt' || kind === 'empty';
+  else if (extFormat === 'hwp') match = kind === 'ole';
+  else match = kind === extFormat;
+  if (!match) {
+    const label = KIND_LABEL[kind] || kind;
+    return {
+      ok: false,
+      code: 'mismatch',
+      ext,
+      contentKind: kind,
+      message: '확장자(.' + ext + ')와 파일 내용(' + label + ')이 서로 다릅니다. 파일 이름의 확장자를 확인해 주세요.',
+    };
+  }
+  return { ok: true, format: extFormat, ext, contentKind: kind };
+}

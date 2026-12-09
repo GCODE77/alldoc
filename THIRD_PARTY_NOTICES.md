@@ -1,0 +1,43 @@
+# THIRD_PARTY_NOTICES (초안, 2단계 갱신)
+
+앱에 번들되는 제3자 구성요소와 라이선스 고지. 새 구성요소를 번들에 넣을 때 이 파일과 앱 안 라이선스 화면(src/common/licenses/index.js)을 함께 갱신한다. 6단계에서 번들 패키지 수 대비 누락 0건을 기계 검사한다.
+
+## 현재 번들 포함 항목 (14건: 폰트 1, 라이브러리 10, pdf.js 오프라인 자산 묶음 1, 안드로이드 앱 2)
+
+| 구성요소 | 구분 | 라이선스 | 저작권 | 출처 | 원문 위치 |
+|---|---|---|---|---|---|
+| NanumGothic Regular (나눔고딕) | 폰트 | SIL Open Font License 1.1 | Copyright (c) 2010, NHN Corporation | https://github.com/google/fonts/tree/main/ofl/nanumgothic | src/assets/fonts/OFL-NanumGothic.txt |
+| pdfjs-dist 6.5.438 (pdf.js) | 라이브러리 | Apache-2.0 | Mozilla Foundation 외 | https://github.com/mozilla/pdf.js | src/assets/licenses/pdfjs-dist.LICENSE |
+| pdf-lib 1.17.1 | 라이브러리 | MIT | Copyright (c) 2019 Andrew Dillon | https://github.com/Hopding/pdf-lib | src/assets/licenses/pdf-lib.LICENSE |
+| @pdf-lib/standard-fonts 1.0.0 | 라이브러리 | MIT | Copyright (c) 2018 Andrew Dillon | https://github.com/Hopding/standard-fonts | src/assets/licenses/pdf-lib-standard-fonts.LICENSE |
+| @pdf-lib/upng 1.0.1 | 라이브러리 | MIT | Copyright (c) 2017 Photopea | https://github.com/Hopding/upng | src/assets/licenses/pdf-lib-upng.LICENSE |
+| @pdf-lib/fontkit 1.1.1 | 라이브러리 | MIT (package.json 표기) | Copyright (c) 2014-present Devon Govett (원본 foliojs/fontkit) | https://github.com/Hopding/fontkit | src/assets/licenses/fontkit.LICENSE (포크 패키지에 라이선스 파일이 없어 원본 저장소 LICENSE 원문을 수록) |
+| pako 1.0.11 | 라이브러리 | (MIT AND Zlib) | Copyright (C) 2014-2017 Vitaly Puzrin, Andrei Tuputcyn | https://github.com/nodeca/pako | src/assets/licenses/pako.LICENSE |
+| tslib 1.14.1 | 라이브러리 | 0BSD | Microsoft Corp. | https://github.com/Microsoft/tslib | src/assets/licenses/tslib.LICENSE |
+| ExcelJS 4.4.0 브라우저 번들과 포함 패키지 66개 | 라이브러리 | MIT (번들 안 패키지는 MIT, ISC, BSD-3-Clause 등, jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택) | Copyright (c) 2014-2019 Guyon Roche 외 | https://github.com/exceljs/exceljs | src/assets/licenses/exceljs-bundle.LICENSE (67개 원문 모음, 목록은 번들 소스맵 기준. 설치되지 않은 번들 도구 패키지 42개는 조회 시점 최신 배포본의 라이선스 파일이며 번들에 쓰인 정확한 버전은 미확인) |
+| fast-formula-parser 1.0.19와 의존 5개(bahttext MIT, bessel Apache-2.0, chevrotain Apache-2.0, jstat MIT, regexp-to-ast MIT) | 라이브러리 | MIT, Apache-2.0 | Copyright (c) 2019 Dishu(Lester) Lyu 외 | https://github.com/LesterLyu/fast-formula-parser | src/assets/licenses/formula-parser-bundle.LICENSE (내부 ssf 폴더는 SheetJS SSF Apache-2.0, 폴더에 라이선스 파일이 없어 SheetJS 의 Apache-2.0 원문을 수록) |
+| PptxViewJS 1.2.0, chart.js 4.6.3, @kurkle/color 0.6.6, jszip 3.10.2 (pptx 보기 묶음, 빌드 소스맵 기준 4개) | 라이브러리 | MIT (jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택) | Copyright 2026 gptsci.com (Alex Wong) 외 | https://github.com/gptsci/pptxviewjs (저장소와 MIT 라이선스 표시 확인, npm 메타에는 저장소 주소가 없음) | src/assets/licenses/pptx-bundle.LICENSE |
+| pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms) | 글꼴과 데이터 | BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 | Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation | pdfjs-dist 6.5.438 패키지 안 파일 | src/assets/licenses/pdfjs-assets.LICENSE (scripts/prepare_assets.mjs 가 생성) |
+
+Liberation 글꼴 4개(GPL-2.0 + 글꼴 예외)는 정책(GPL은 오너 승인 전 불가)에 따라 번들하지 않았다. quickjs(PDF 스크립트)와 nowasm 대체 스크립트도 쓰지 않아 제외했다. 1단계 미해결(pdf.js 글꼴 자산 라이선스 미확인)은 이 결정으로 종결한다.
+
+폰트 파일(NanumGothic-Regular.ttf, 2054744 바이트, SHA-256 76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31)은 수정하지 않고 그대로 사용한다. OFL의 Reserved Font Name 조항 때문에 수정 후 재배포(서브셋 파일 별도 배포 등)를 하게 되면 이름 사용 조건을 다시 확인한다.
+
+## 개발 도구 (번들에 코드가 들어가지 않는 것으로 취급, 확인 필요)
+
+| 도구 | 라이선스 |
+|---|---|
+| Vite 7.3.8 | MIT (npm 메타 기준, 이번 단계에서 LICENSE 파일 원문은 열어보지 않음) |
+| pptxgenjs 4.0.1 | MIT. pptx 샘플 생성에만 쓰며 앱 번들에는 없음 |
+| xlsx (SheetJS CE) 0.20.3, vendor\xlsx-0.20.3.tgz 에서 설치 | Apache-2.0. 서식 보존 비교 시험과 대용량 샘플 생성에만 쓰며 앱 번들에는 없음 |
+| jszip 3.10.2 | MIT 선택(MIT OR GPL-3.0-or-later). 시험의 xlsx 독립 해석과 샘플 생성에만 직접 쓴다(앱에는 ExcelJS 번들 안에 포함) |
+
+Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지는 확인하지 않았다(미확인). 번들 파일은 dist/assets 의 js, css, ttf, pdf.js 작업 스크립트(pdf.worker.min mjs) 4개다.
+
+## 상표 고지
+
+"한글", "한컴", "HWP", "HWPX"는 주식회사 한글과컴퓨터의 등록 상표입니다. 이 앱은 한글과컴퓨터와 제휴하거나 승인받은 관계가 없는 독립 프로젝트입니다.
+
+## 예정 항목 (아직 번들에 없음)
+
+* rhwp 등은 해당 단계에서 도입할 때 추가한다.

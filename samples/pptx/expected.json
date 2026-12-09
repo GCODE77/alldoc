@@ -1,0 +1,299 @@
+{
+ "text_only.pptx": {
+  "slides": 3,
+  "media": 0,
+  "texts": [
+   [
+    "분기 보고",
+    "Quarterly report"
+   ],
+   [
+    "First point",
+    "Second point",
+    "Third point"
+   ],
+   [
+    "Plain closing text."
+   ]
+  ],
+  "edits": [
+   {
+    "slide": 0,
+    "para": 1,
+    "text": "Q4 report & outlook <final>"
+   },
+   {
+    "slide": 1,
+    "para": 2,
+    "text": "세 번째 항목 수정"
+   }
+  ],
+  "after": [
+   [
+    "분기 보고",
+    "Q4 report & outlook <final>"
+   ],
+   [
+    "First point",
+    "Second point",
+    "세 번째 항목 수정"
+   ],
+   [
+    "Plain closing text."
+   ]
+  ]
+ },
+ "with_images.pptx": {
+  "slides": 2,
+  "media": 3,
+  "texts": [
+   [
+    "Images"
+   ],
+   [
+    "Picture caption"
+   ]
+  ],
+  "edits": [
+   {
+    "slide": 1,
+    "para": 0,
+    "text": "Edited caption"
+   }
+  ],
+  "after": [
+   [
+    "Images"
+   ],
+   [
+    "Edited caption"
+   ]
+  ]
+ },
+ "with_table.pptx": {
+  "slides": 2,
+  "media": 0,
+  "texts": [
+   [
+    "Sales table",
+    "Region",
+    "Q1",
+    "Q2",
+    "East",
+    "120",
+    "150",
+    "West",
+    "90",
+    "110"
+   ],
+   [
+    "Notes"
+   ]
+  ],
+  "edits": [
+   {
+    "slide": 0,
+    "para": 4,
+    "text": "North"
+   },
+   {
+    "slide": 0,
+    "para": 6,
+    "text": "175"
+   }
+  ],
+  "after": [
+   [
+    "Sales table",
+    "Region",
+    "Q1",
+    "Q2",
+    "North",
+    "120",
+    "175",
+    "West",
+    "90",
+    "110"
+   ],
+   [
+    "Notes"
+   ]
+  ]
+ },
+ "korean_many.pptx": {
+  "slides": 5,
+  "media": 0,
+  "texts": [
+   [
+    "2026년 사업 계획",
+    "통합 문서 편집기 개발 일정"
+   ],
+   [
+    "가나다라마바사 아자차카타파하",
+    "대한민국 서울특별시 종로구",
+    "읽기와 편집, 저장을 한 앱에서"
+   ],
+   [
+    "첫째, 문서는 기기 안에서만 처리한다",
+    "둘째, 서버 없이 동작한다",
+    "셋째, 오프라인에서도 열린다"
+   ],
+   [
+    "한글 긴 문장 시험: 이 문장은 슬라이드 폭을 넘어 줄바꿈이 일어나는지 확인하기 위해 일부러 길게 쓴 한글 문장입니다."
+   ],
+   [
+    "감사합니다"
+   ]
+  ],
+  "edits": [
+   {
+    "slide": 0,
+    "para": 0,
+    "text": "2027년 사업 계획 (수정)"
+   },
+   {
+    "slide": 4,
+    "para": 0,
+    "text": "고맙습니다 & 감사"
+   }
+  ],
+  "after": [
+   [
+    "2027년 사업 계획 (수정)",
+    "통합 문서 편집기 개발 일정"
+   ],
+   [
+    "가나다라마바사 아자차카타파하",
+    "대한민국 서울특별시 종로구",
+    "읽기와 편집, 저장을 한 앱에서"
+   ],
+   [
+    "첫째, 문서는 기기 안에서만 처리한다",
+    "둘째, 서버 없이 동작한다",
+    "셋째, 오프라인에서도 열린다"
+   ],
+   [
+    "한글 긴 문장 시험: 이 문장은 슬라이드 폭을 넘어 줄바꿈이 일어나는지 확인하기 위해 일부러 길게 쓴 한글 문장입니다."
+   ],
+   [
+    "고맙습니다 & 감사"
+   ]
+  ]
+ },
+ "slides12.pptx": {
+  "slides": 12,
+  "media": 0,
+  "texts": [
+   [
+    "Slide 1",
+    "Body text of slide 1"
+   ],
+   [
+    "Slide 2",
+    "Body text of slide 2"
+   ],
+   [
+    "Slide 3",
+    "Body text of slide 3"
+   ],
+   [
+    "Slide 4",
+    "Body text of slide 4"
+   ],
+   [
+    "Slide 5",
+    "Body text of slide 5"
+   ],
+   [
+    "Slide 6",
+    "Body text of slide 6"
+   ],
+   [
+    "Slide 7",
+    "Body text of slide 7"
+   ],
+   [
+    "Slide 8",
+    "Body text of slide 8"
+   ],
+   [
+    "Slide 9",
+    "Body text of slide 9"
+   ],
+   [
+    "Slide 10",
+    "Body text of slide 10"
+   ],
+   [
+    "Slide 11",
+    "Body text of slide 11"
+   ],
+   [
+    "Slide 12",
+    "Body text of slide 12"
+   ]
+  ],
+  "edits": [
+   {
+    "slide": 0,
+    "para": 1,
+    "text": "Edited first body"
+   },
+   {
+    "slide": 11,
+    "para": 0,
+    "text": "Last slide edited"
+   }
+  ],
+  "after": [
+   [
+    "Slide 1",
+    "Edited first body"
+   ],
+   [
+    "Slide 2",
+    "Body text of slide 2"
+   ],
+   [
+    "Slide 3",
+    "Body text of slide 3"
+   ],
+   [
+    "Slide 4",
+    "Body text of slide 4"
+   ],
+   [
+    "Slide 5",
+    "Body text of slide 5"
+   ],
+   [
+    "Slide 6",
+    "Body text of slide 6"
+   ],
+   [
+    "Slide 7",
+    "Body text of slide 7"
+   ],
+   [
+    "Slide 8",
+    "Body text of slide 8"
+   ],
+   [
+    "Slide 9",
+    "Body text of slide 9"
+   ],
+   [
+    "Slide 10",
+    "Body text of slide 10"
+   ],
+   [
+    "Slide 11",
+    "Body text of slide 11"
+   ],
+   [
+    "Last slide edited",
+    "Body text of slide 12"
+   ]
+  ]
+ }
+}

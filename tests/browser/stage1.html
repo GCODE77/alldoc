@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>1단계 PDF 브라우저 점검</title>
+    <style>
+      body { font-family: sans-serif; font-size: 13px; margin: 8px; }
+      iframe { width: 360px; height: 800px; border: 1px solid #888; }
+      pre { white-space: pre-wrap; }
+      .caps canvas { border: 1px solid #aaa; margin: 4px; }
+    </style>
+  </head>
+  <body>
+    <p>개발 서버에서만 쓰는 점검 페이지입니다. 앱을 360x800 iframe 에 띄우고 실제 화면 조작 이벤트로 시험합니다. 시작: <code>window.runStage1()</code></p>
+    <iframe id="app" src="/"></iframe>
+    <pre id="out"></pre>
+    <div class="caps" id="caps"></div>
+    <script type="module" src="./stage1.js"></script>
+  </body>
+</html>

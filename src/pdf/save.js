@@ -1,0 +1,81 @@
+// PDF 편집 항목을 pdf-lib 로 PDF 에 기록한다. DOM 에 의존하지 않아 Node 시험에서도 쓴다.
+// 좌표는 모두 PDF 사용자 공간(포인트, 원점 왼쪽 아래)이며, y 는 항목의 "위쪽 가장자리"다.
+//
+// 편집 항목 모델
+//   { type:'text',      page, x, yTop, size, text }                   글자 (페이지 내용으로 기록, 나눔고딕 임베딩)
+//   { type:'highlight', page, rect:[x1,y1,x2,y2] }                    형광펜 (Highlight 주석 + 외형 스트림)
+//   { type:'memo',      page, x, yTop, text }                         메모 (Text 주석 + 외형 스트림, 내용은 UTF-16)
+//   { type:'signature', page, x, yTop, width, height, png:Uint8Array }  손글씨 서명 (PNG 이미지 삽입)
+//
+// page 는 0부터 시작한다.
+import { PDFDocument, PDFHexString, rgb } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+
+export const MEMO_ICON = 20; // 메모 아이콘 한 변(포인트)
+export const TEXT_LINE_HEIGHT = 1.3;
+
+function addAnnot(doc, page, dict) {
+  const ref = doc.context.register(doc.context.obj(dict));
+  page.node.addAnnot(ref);
+  return ref;
+}
+
+function addHighlight(doc, page, [ax, ay, bx, by]) {
+  const x1 = Math.min(ax, bx), x2 = Math.max(ax, bx), y1 = Math.min(ay, by), y2 = Math.max(ay, by);
+  const gs = doc.context.obj({ Type: 'ExtGState', ca: 0.4, CA: 0.4, BM: 'Multiply' });
+  const ap = doc.context.stream(`/GS0 gs 1 1 0 rg ${x1} ${y1} ${x2 - x1} ${y2 - y1} re f`, {
+    Type: 'XObject', Subtype: 'Form', BBox: [x1, y1, x2, y2], Resources: { ExtGState: { GS0: gs } },
+  });
+  addAnnot(doc, page, {
+    Type: 'Annot', Subtype: 'Highlight', Rect: [x1, y1, x2, y2],
+    QuadPoints: [x1, y2, x2, y2, x1, y1, x2, y1], C: [1, 1, 0], CA: 0.4, F: 4,
+    AP: { N: doc.context.register(ap) },
+  });
+}
+
+function addMemo(doc, page, x, yTop, text) {
+  const s = MEMO_ICON;
+  const x1 = x, x2 = x + s, y2 = yTop, y1 = yTop - s;
+  const ap = doc.context.stream(
+    `1 0.9 0.2 rg 0 0 0 RG 1 w ${x1 + 0.5} ${y1 + 0.5} ${s - 1} ${s - 1} re B ` +
+      `${x1 + 4} ${y1 + 13} m ${x2 - 4} ${y1 + 13} l S ${x1 + 4} ${y1 + 9} m ${x2 - 4} ${y1 + 9} l S ${x1 + 4} ${y1 + 5} m ${x2 - 9} ${y1 + 5} l S`,
+    { Type: 'XObject', Subtype: 'Form', BBox: [x1, y1, x2, y2] },
+  );
+  addAnnot(doc, page, {
+    Type: 'Annot', Subtype: 'Text', Rect: [x1, y1, x2, y2], Contents: PDFHexString.fromText(text),
+    Name: 'Note', C: [1, 0.9, 0.2], F: 28, Open: false, AP: { N: doc.context.register(ap) },
+  });
+}
+
+// 반환: 저장한 PDF 바이트
+// subset 기본값 false: pdf-lib 의 글꼴 서브셋(subset:true)은 나눔고딕에서 일부 글자 모양을 빠뜨린다
+// (2026-12-09 렌더링 캡처로 확인. 글자 추출은 정상이어서 추출 시험만으로는 걸러지지 않는다). 시험용 음성 대조에서만 true 로 쓴다.
+export async function applyEdits(pdfBytes, items, { fontBytes, subset = false }) {
+  const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: false });
+  doc.registerFontkit(fontkit);
+  const pages = doc.getPages();
+  let font = null;
+  for (const it of items) {
+    const page = pages[it.page];
+    if (!page) throw new Error('없는 페이지입니다: ' + (it.page + 1));
+    if (it.type === 'text') {
+      if (!font) font = await doc.embedFont(fontBytes, { subset });
+      const lines = String(it.text).split('\n');
+      const asc = font.heightAtSize(it.size, { descender: false });
+      lines.forEach((line, i) => {
+        if (!line) return;
+        page.drawText(line, { x: it.x, y: it.yTop - asc - i * it.size * TEXT_LINE_HEIGHT, size: it.size, font, color: rgb(0, 0, 0) });
+      });
+    } else if (it.type === 'highlight') {
+      addHighlight(doc, page, it.rect);
+    } else if (it.type === 'memo') {
+      addMemo(doc, page, it.x, it.yTop, it.text);
+    } else if (it.type === 'signature') {
+      const img = await doc.embedPng(it.png);
+      page.drawImage(img, { x: it.x, y: it.yTop - it.height, width: it.width, height: it.height });
+    } else {
+      throw new Error('알 수 없는 편집 항목: ' + it.type);
+    }
+  }
+  return await doc.save();
+}

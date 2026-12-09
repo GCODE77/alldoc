@@ -1,0 +1,75 @@
+// 앱 안 "오픈소스 라이선스" 화면 데이터. 번들에 들어가는 항목을 여기에 모두 적는다.
+// 새 패키지를 번들에 넣을 때 이 목록과 THIRD_PARTY_NOTICES.md 를 함께 갱신한다(6단계에서 누락 0건 기계 검사).
+import ofl from '../../assets/fonts/OFL-NanumGothic.txt?raw';
+import lPdfjs from '../../assets/licenses/pdfjs-dist.LICENSE?raw';
+import lPdfLib from '../../assets/licenses/pdf-lib.LICENSE?raw';
+import lStd from '../../assets/licenses/pdf-lib-standard-fonts.LICENSE?raw';
+import lUpng from '../../assets/licenses/pdf-lib-upng.LICENSE?raw';
+import lFontkit from '../../assets/licenses/fontkit.LICENSE?raw';
+import lPako from '../../assets/licenses/pako.LICENSE?raw';
+import lTslib from '../../assets/licenses/tslib.LICENSE?raw';
+import lExcel from '../../assets/licenses/exceljs-bundle.LICENSE?raw';
+import lFormula from '../../assets/licenses/formula-parser-bundle.LICENSE?raw';
+import lCapacitor from '../../assets/licenses/capacitor.LICENSE?raw';
+import lAndroidLibs from '../../assets/licenses/android-libs.LICENSE?raw';
+import lPdfAssets from '../../assets/licenses/pdfjs-assets.LICENSE?raw';
+import lPptx from '../../assets/licenses/pptx-bundle.LICENSE?raw';
+
+export const NOTICES = [
+  {
+    name: 'NanumGothic Regular (나눔고딕)',
+    kind: '폰트',
+    license: 'SIL Open Font License 1.1',
+    copyright: 'Copyright (c) 2010, NHN Corporation',
+    source: 'https://github.com/google/fonts/tree/main/ofl/nanumgothic',
+    text: ofl,
+  },
+  { name: 'pdfjs-dist 6.5.438 (pdf.js)', kind: '라이브러리', license: 'Apache-2.0', copyright: 'Mozilla Foundation 외 pdf.js 기여자', source: 'https://github.com/mozilla/pdf.js', text: lPdfjs },
+  { name: 'pdf-lib 1.17.1', kind: '라이브러리', license: 'MIT', copyright: 'Copyright (c) 2019 Andrew Dillon', source: 'https://github.com/Hopding/pdf-lib', text: lPdfLib },
+  { name: '@pdf-lib/standard-fonts 1.0.0', kind: '라이브러리', license: 'MIT', copyright: 'Copyright (c) 2018 Andrew Dillon', source: 'https://github.com/Hopding/standard-fonts', text: lStd },
+  { name: '@pdf-lib/upng 1.0.1', kind: '라이브러리', license: 'MIT', copyright: 'Copyright (c) 2017 Photopea', source: 'https://github.com/Hopding/upng', text: lUpng },
+  { name: '@pdf-lib/fontkit 1.1.1', kind: '라이브러리', license: 'MIT (package.json 표기, 원본 foliojs/fontkit 의 LICENSE 를 아래에 수록)', copyright: 'Copyright (c) 2014-present Devon Govett', source: 'https://github.com/Hopding/fontkit', text: lFontkit },
+  { name: 'pako 1.0.11', kind: '라이브러리', license: '(MIT AND Zlib)', copyright: 'Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn', source: 'https://github.com/nodeca/pako', text: lPako },
+  { name: 'tslib 1.14.1', kind: '라이브러리', license: '0BSD', copyright: 'Microsoft Corp.', source: 'https://github.com/Microsoft/tslib', text: lTslib },
+  {
+    name: 'ExcelJS 4.4.0 (브라우저 번들)와 그 안에 포함된 패키지 66개',
+    kind: '라이브러리',
+    license: 'MIT (번들 안 패키지는 MIT, ISC, BSD-3-Clause 등, 아래 원문 모음 참고. jszip 은 MIT 선택)',
+    copyright: 'Copyright (c) 2014-2019 Guyon Roche 외',
+    source: 'https://github.com/exceljs/exceljs',
+    text: lExcel,
+  },
+  {
+    name: 'fast-formula-parser 1.0.19와 의존 패키지 5개(bahttext, bessel, chevrotain, jstat, regexp-to-ast)',
+    kind: '라이브러리',
+    license: 'MIT, Apache-2.0 혼합 (아래 원문 모음 참고)',
+    copyright: 'Copyright (c) 2019 Dishu(Lester) Lyu 외',
+    source: 'https://github.com/LesterLyu/fast-formula-parser',
+    text: lFormula,
+  },
+  {
+    name: 'PptxViewJS 1.2.0, chart.js 4.6.3, @kurkle/color, jszip 3.10.2 (pptx 보기 묶음)',
+    kind: '라이브러리',
+    license: 'MIT (jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택)',
+    copyright: 'Copyright 2026 gptsci.com (Alex Wong) 외, 원문 아래 수록',
+    source: 'https://github.com/gptsci/pptxviewjs',
+    text: lPptx,
+  },
+  {
+    name: 'pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms)',
+    kind: '글꼴과 데이터',
+    license: 'BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 (아래 원문 수록)',
+    copyright: 'Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation',
+    source: 'https://github.com/mozilla/pdf.js (pdfjs-dist 6.5.438 패키지 안 파일)',
+    text: lPdfAssets,
+  },
+];
+
+// JSZip 은 ExcelJS 번들 안에 포함되어 있고 MIT 와 GPL-3.0-or-later 이중 라이선스 중 MIT 를 선택한다(위 ExcelJS 항목에 원문 수록).
+export const PLANNED_NOTES = [
+  'LiberationSans 글꼴(GPL-2.0 + 글꼴 예외)은 정책상 번들하지 않았다. 글꼴이 들어 있지 않은 PDF의 Helvetica, Arial 글자는 기기 기본 글꼴로 보인다.',
+  'SheetJS(xlsx 0.20.3, Apache-2.0)는 서식 보존 비교 시험에만 쓴 개발 도구이며 앱 번들에 포함되지 않는다.',
+];
+
+export const TRADEMARK_NOTICE =
+  '"한글", "한컴", "HWP", "HWPX"는 주식회사 한글과컴퓨터의 등록 상표입니다. 이 앱은 한글과컴퓨터와 제휴하거나 승인받은 관계가 없는 독립 프로젝트입니다.';
