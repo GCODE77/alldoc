@@ -128,6 +128,8 @@ textarea#txt-editor {
 .pdf-toolbar button[aria-pressed='true'] { background: #e8f0ff; border: 2px solid var(--accent); color: #123a8a; font-weight: 700; }
 .pdf-toolbar button { flex: none; padding: 0 10px; }
 .pdf-toolbar .page-label { flex: none; }
+#pdf-conv-box.err { color: #b91c1c; background: #fdecec; border-color: #f2b8b8; }
+#pdf-conv-box button { margin-inline-start: 8px; }
 .pdf-hint { min-height: 20px; font-size: 14px; color: var(--muted); }
 .page-label { min-width: 56px; text-align: center; font-size: 14px; color: var(--muted); }
 .pdf-pages { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; touch-action: pan-x pan-y; overflow-x: auto; }

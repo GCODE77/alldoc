@@ -213,6 +213,8 @@ function makeHooks(getTab) {
       }
     },
     toast: (m, isError) => showToast(m, { kind: isError ? 'error' : 'ok' }),
+    // 변환 결과 등 새 문서를 새 탭으로 연다(PDF -> 한글 변환)
+    openAsTab: (name, bytes, mime) => requestOpen(new File([bytes], name, { type: mime || '' })),
     // 쪽 관리에서 "적용": 이 탭의 문서를 새 PDF 로 다시 만든다. 아직 저장하지 않았으면 변경 있음 상태로 둔다.
     remount: async (newBytes, unsaved) => {
       const tab = getTab();

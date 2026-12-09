@@ -6,6 +6,7 @@ import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
 import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT } from './save.js';
 import { openSignaturePad } from './signpad.js';
 import { formatSize } from '../common/fileio.js';
+import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -67,7 +68,7 @@ function askText({ title, initial = '', withSize = false, readOnly = false }) {
   });
 }
 
-export async function mountPdf(container, { name, bytes, setSaveEnabled, startedAt, exportFile, remount, toast }) {
+export async function mountPdf(container, { name, bytes, setSaveEnabled, startedAt, exportFile, remount, toast, openAsTab }) {
   const t0 = startedAt || performance.now();
   // 글꼴 자산(CMap, 표준 글꼴, wasm)은 같은 출처의 public/pdfjs 에서 읽는다(오프라인 동작, 외부 요청 0건)
   const assetBase = new URL(import.meta.env.BASE_URL + 'pdfjs/', document.baseURI).href;
@@ -137,7 +138,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const bNext = el('button', { type: 'button', id: 'page-next', 'aria-label': '다음 쪽' }, '다음');
   const pageLabel = el('span', { id: 'page-label', class: 'page-label' }, '1 / ' + pdf.numPages);
   const bPages = el('button', { type: 'button', id: 'pdf-pages-btn' }, '쪽 관리');
-  toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext, bPages);
+  const bConv = el('button', { type: 'button', id: 'pdf-to-hwpx-btn' }, '한글로 변환');
+  toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext, bPages, bConv);
   wrap.appendChild(toolbar);
   const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, '도구를 고르면 사용법이 여기에 나옵니다');
   wrap.appendChild(hint);
@@ -146,6 +148,32 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   wrap.appendChild(info);
   const rotated = pageInfos.filter((p) => p.rotate !== 0).length;
   if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, '회전된 쪽이 ' + rotated + '개 있습니다. 회전된 쪽은 보기만 되고 편집할 수 없습니다.'));
+  // PDF -> 한글(HWPX) 변환: 글자만 옮긴다. 결과는 새 탭으로 열고, 저장 단추를 보여 준다.
+  const convBox = el('div', { id: 'pdf-conv-box', class: 'notice', role: 'status', 'aria-live': 'polite' });
+  convBox.hidden = true;
+  wrap.appendChild(convBox);
+  bConv.addEventListener('click', async () => {
+    if (bConv.disabled) return;
+    bConv.disabled = true;
+    convBox.hidden = false;
+    convBox.classList.remove('err');
+    convBox.replaceChildren(document.createTextNode('변환하는 중입니다... ' + NOTICE_MESSAGE + '.'));
+    try {
+      const r = await convertPdfToHwpx(pdf, name, (i, n) => {
+        convBox.textContent = '변환하는 중입니다... ' + i + ' / ' + n + '쪽';
+      });
+      convBox.replaceChildren(document.createTextNode(r.name + ' 을(를) 새 탭에서 열었습니다. ' + NOTICE_MESSAGE + '. '));
+      const save = el('button', { type: 'button', id: 'pdf-conv-save' }, '변환 파일 저장');
+      save.addEventListener('click', () => exportFile(r.name, r.bytes, 'application/hwp+zip'));
+      convBox.appendChild(save);
+      if (openAsTab) await openAsTab(r.name, r.bytes, 'application/hwp+zip');
+    } catch (e) {
+      convBox.classList.add('err');
+      convBox.textContent = (e && e.userMessage) || '변환하지 못했습니다. 다시 시도해 주세요.';
+    } finally {
+      bConv.disabled = false;
+    }
+  });
   const pagesEl = el('div', { id: 'pdf-pages', class: 'pdf-pages' });
   wrap.appendChild(pagesEl);
   container.appendChild(wrap);
