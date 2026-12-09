@@ -67,6 +67,9 @@
 | 35 | PWA 구성: manifest(share_target 포함), 직접 만든 서비스 워커(pwa/sw.template.js, 빌드 때 vite 플러그인이 dist/sw.js 생성), 설치 때 dist 전체(203개, 9.25MB)를 미리 캐시, 새 라이브러리 없음. 오프라인 첫 화면과 형식별 청크 모두 설치 때 받는다 | 지연 캐시는 오프라인에서 처음 쓰는 형식이 안 열리는 위험이 있어 전량 미리 캐시를 택함(P5 용량 9.25MB 기록). 시험 중 실제 결함 발견: 캐시 일치 때 Vary 헤더 때문에 JS, CSS가 안 불러짐, ignoreVary 로 수정 후 재시험 통과(reports/stage5.md) | 확정 |
 | 36 | 공유로 열기(Web Share Target) 포함: manifest share_target(POST, multipart, pdf, xlsx, pptx, txt), 서비스 워커가 받아 캐시에 임시 보관 후 앱이 꺼내 열고 지운다. 브라우저에서 같은 형식의 POST를 보내는 시험은 통과(오프라인 포함). 안드로이드 공유 시트에서 실제로 뜨는지는 미확인(폰 수동 확인 필요) | 결정 23 종결. hwp, hwpx 는 3단계 보류라 accept 에 넣지 않음 | 확정(폰 확인 미확인) |
 | 37 | pdf.js 글꼴 자산 번들: CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms)를 public/pdfjs 에 복사(scripts/prepare_assets.mjs). Liberation 글꼴 4개(GPL-2.0 + 글꼴 예외)는 GPL 정책상 제외, quickjs 와 nowasm 대체 스크립트는 쓰지 않아 제외. 라이선스 원문 직접 읽음(Adobe CMap BSD 계열, Foxit/PDFium BSD 3조항, openjpeg BSD 2조항, jbig2 Apache-2.0 및 PDFium BSD, qcms MIT, Mozilla 래퍼 Apache-2.0, BSD, MIT) | 1단계 미해결 4번 종결. Liberation 제외 결과: 글꼴 없는 PDF의 Arial 글자는 기기 기본 글꼴로 보임(Foxit이 Helvetica 계열 담당) | 확정 |
+| 38 | APK는 Capacitor 6.2.4(@capacitor/core, android, cli)로 dist를 감싼다. 7(7.6.11)과 8(8.6.3)은 소스상 Java 21 필요(VERSION_21), 6.2.4는 Java 17 | 2026-12-09 각 메이저 @capacitor/android 의 capacitor/build.gradle 을 직접 열어 확인. 이 PC는 JDK 17만 있어 새 JDK 설치 없이 되는 6을 선택. 6의 보안 수정 지원 기간은 미확인 | 확정(7 이상 이전은 오너 결정) |
+| 39 | 안드로이드 파일 입출력: 직접 만든 Capacitor 플러그인 DocBridge. 받기는 VIEW, SEND 인텐트의 content 주소를 캐시로 복사(50MB 상한, file 주소 거절)해 웹이 기존 openFile 로 열고, 저장은 MediaStore 다운로드 폴더에 조각 쓰기와 공유 시트 | 저장소 권한 없이 동작하려고 minSdk 29. 웹 share-target 출처 규칙과 별개 경로(앱에서는 서비스 워커 미등록). 실기 실행은 미확인 | 확정(실기 확인 미확인) |
+| 40 | release 서명: 새 키스토어를 프로젝트 밖 _keys\docedit 에 두고 gradle 이 그 폴더의 properties 를 읽는다. 비밀번호는 그 폴더 txt에만. INTERNET 권한은 실기 확인 전까지 유지 | 비밀번호가 저장소와 보고에 남지 않게 함. 권한 제거 가능 여부와 Capacitor 주입 스크립트와 CSP 상호작용은 실기 미확인 | 확정 |
 
 ## 4. 선행 프로젝트에서 가져올 요소
 

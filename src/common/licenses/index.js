@@ -63,6 +63,22 @@ export const NOTICES = [
     source: 'https://github.com/mozilla/pdf.js (pdfjs-dist 6.5.438 패키지 안 파일)',
     text: lPdfAssets,
   },
+  {
+    name: 'Capacitor 6.2.4 (@capacitor/core, @capacitor/android)',
+    kind: '라이브러리',
+    license: 'MIT',
+    copyright: 'Copyright (c) 2017-present Drifty Co.',
+    source: 'https://github.com/ionic-team/capacitor',
+    text: lCapacitor,
+  },
+  {
+    name: '안드로이드 앱 구성요소: AndroidX, Apache Cordova Android, Kotlin, kotlinx-coroutines 외',
+    kind: '라이브러리',
+    license: 'Apache-2.0',
+    copyright: 'The Android Open Source Project, The Apache Software Foundation, JetBrains s.r.o. 외',
+    source: 'https://developer.android.com/jetpack/androidx (APK 안에만 포함)',
+    text: lAndroidLibs,
+  },
 ];
 
 // JSZip 은 ExcelJS 번들 안에 포함되어 있고 MIT 와 GPL-3.0-or-later 이중 라이선스 중 MIT 를 선택한다(위 ExcelJS 항목에 원문 수록).

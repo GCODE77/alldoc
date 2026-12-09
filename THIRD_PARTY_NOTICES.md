@@ -18,6 +18,8 @@
 | fast-formula-parser 1.0.19와 의존 5개(bahttext MIT, bessel Apache-2.0, chevrotain Apache-2.0, jstat MIT, regexp-to-ast MIT) | 라이브러리 | MIT, Apache-2.0 | Copyright (c) 2019 Dishu(Lester) Lyu 외 | https://github.com/LesterLyu/fast-formula-parser | src/assets/licenses/formula-parser-bundle.LICENSE (내부 ssf 폴더는 SheetJS SSF Apache-2.0, 폴더에 라이선스 파일이 없어 SheetJS 의 Apache-2.0 원문을 수록) |
 | PptxViewJS 1.2.0, chart.js 4.6.3, @kurkle/color 0.6.6, jszip 3.10.2 (pptx 보기 묶음, 빌드 소스맵 기준 4개) | 라이브러리 | MIT (jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택) | Copyright 2026 gptsci.com (Alex Wong) 외 | https://github.com/gptsci/pptxviewjs (저장소와 MIT 라이선스 표시 확인, npm 메타에는 저장소 주소가 없음) | src/assets/licenses/pptx-bundle.LICENSE |
 | pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms) | 글꼴과 데이터 | BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 | Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation | pdfjs-dist 6.5.438 패키지 안 파일 | src/assets/licenses/pdfjs-assets.LICENSE (scripts/prepare_assets.mjs 가 생성) |
+| Capacitor 6.2.4 (@capacitor/core는 웹 번들, @capacitor/android는 APK) | 라이브러리 | MIT | Copyright (c) 2017-present Drifty Co. | https://github.com/ionic-team/capacitor | src/assets/licenses/capacitor.LICENSE |
+| 안드로이드 앱 구성요소(APK 안에만): AndroidX 외 Apache Cordova Android 10.1.1, Kotlin 1.9.10, kotlinx-coroutines 1.6.4, JetBrains annotations, Guava listenablefuture | 라이브러리 | Apache-2.0 | The Android Open Source Project, The Apache Software Foundation, JetBrains 외 | https://developer.android.com/jetpack/androidx | src/assets/licenses/android-libs.LICENSE (개별 배포본 라이선스 파일 대조는 미확인) |
 
 Liberation 글꼴 4개(GPL-2.0 + 글꼴 예외)는 정책(GPL은 오너 승인 전 불가)에 따라 번들하지 않았다. quickjs(PDF 스크립트)와 nowasm 대체 스크립트도 쓰지 않아 제외했다. 1단계 미해결(pdf.js 글꼴 자산 라이선스 미확인)은 이 결정으로 종결한다.
 

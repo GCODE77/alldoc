@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>AllDoc 모두문서 아이콘</title>
+  <!-- data-layer: bg 는 배경, art 는 문서 그림. 생성 스크립트(scripts/make_icons.mjs)가 층별로 그려 PWA와 안드로이드 아이콘을 만든다.
+       이 파일은 rect 와 polygon 만 쓴다(스크립트의 단순 래스터라이저가 읽는 범위). 글자 없음. -->
+  <rect data-layer="bg" x="0" y="0" width="512" height="512" rx="112" fill="#1E3A8A"/>
+  <!-- 흰 문서(오른쪽 위 모서리가 접힌 모양) -->
+  <polygon data-layer="art" points="136,76 306,76 376,146 376,436 136,436" fill="#FFFFFF"/>
+  <!-- 접힌 모서리 -->
+  <polygon data-layer="art" points="306,76 376,146 306,146" fill="#B6C4E4"/>
+  <!-- 본문을 뜻하는 가는 막대 두 줄 -->
+  <rect data-layer="art" x="168" y="186" width="124" height="14" rx="7" fill="#C9D3EA"/>
+  <rect data-layer="art" x="168" y="222" width="168" height="14" rx="7" fill="#C9D3EA"/>
+  <!-- 아래쪽 4색 띠: PDF 빨강, 엑셀 초록, PPT 주황, 한글 파랑 -->
+  <rect data-layer="art" x="136" y="324" width="60" height="112" fill="#E5484D"/>
+  <rect data-layer="art" x="196" y="324" width="60" height="112" fill="#30A46C"/>
+  <rect data-layer="art" x="256" y="324" width="60" height="112" fill="#F76B15"/>
+  <rect data-layer="art" x="316" y="324" width="60" height="112" fill="#3E63DD"/>
+</svg>

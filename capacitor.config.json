@@ -1,6 +1,6 @@
 {
   "appId": "kr.docedit.app",
-  "appName": "통합 문서 편집기",
+  "appName": "모두문서",
   "webDir": "dist",
   "server": { "androidScheme": "https" },
   "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }

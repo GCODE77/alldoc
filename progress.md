@@ -2,11 +2,11 @@
 
 | 항목 | 내용 |
 |---|---|
-| 현재 상태 | 6단계 독립 검증 지적 수정 완료, 팀장 검증 대기 (2026-12-09). 3단계 HWPX/HWP 는 한글 샘플 미확보로 보류. 0, 1, 2, 4, 5단계는 팀장 검증 통과 |
-| 담당 | 김순자(sonnet): 5단계 완료 / 최종 검토(opus): 미실시 |
-| 작업 수치 | 5단계: 서버 종료 상태 오프라인 열기와 저장 4형식 4/4(샘플 5건 5/5), 외부 도메인 요청 0건, 설치 점검 누락 0, 캐시 204개 9,255,762 B(P5 기록), 공유로 열기 브라우저 시험 통과, 의도적 불량 2건 오류 화면 통과, npm test 140/140 |
-| 열린 문제 | 1) 폰 실기(홈 화면 설치, 설치 후 오프라인, 공유 시트 노출) 미확인, plan.md 7절 2) P5 캐시 용량 합격선 오너 결정 대기 3) Liberation 글꼴 미번들(GPL 정책)로 일부 글꼴 없는 PDF 글자는 기기 기본 글꼴 4) 3단계 한글 샘플 대기 5) 기존 미확인 항목(실제 PowerPoint 샘플, ExcelJS 번들 42개 버전 등) |
-| 다음 작업 | 팀장 재검증(npm test, 빌드, share-target cross-site 거절, CSP) 후 다음 지시 대기. 폰에서 OS 공유 시트 POST의 Origin 유무 확인 필요 |
+| 현재 상태 | 이름 변경(모두문서 AllDoc), 새 아이콘, GitHub Pages 배포 경로 반영 완료, 팀장 확인 대기 (2026-12-09). 7단계 APK 팀장 확인 중. 3단계 HWPX/HWP 는 한글 샘플 미확보로 보류 |
+| 담당 | 김순자(sonnet): 7단계 완료 / 최종 검토(opus): 미실시 |
+| 작업 수치 | 7단계: release APK 10,460,641 B 생성, apksigner verify 통과(v2, 서명자 1), aapt 패키지 kr.docedit.app 권한 2개(INTERNET 포함), VIEW와 SEND 필터 확인, npm test 140/140, dist 4형식 열기 저장 4/4. 에뮬레이터와 실기기 실행 미확인 |
+| 열린 문제 | 1) APK 실기 설치 실행과 공유로 열기 다운로드 저장 미확인(에뮬레이터, 기기 없음), Capacitor 주입 스크립트와 CSP 상호작용 미확인 2) 오너 결정 대기: 대상 폰 기종과 minSdk, 50MB 상한, P2, P5, Capacitor 7 이상 이전(JDK 21) 3) 3단계 한글 샘플 대기 4) 안드로이드 공유 시트 POST Origin 유무 미확인 5) 키스토어 백업은 오너 |
+| 다음 작업 | 팀장 검증(apksigner, aapt, npm test, build) 후 지시 대기. 이어받는 세션은 HANDOFF.md 부터 읽는다 |
 
 ## 기록
 - 2026-12-09 plan.md 오너 승인.
@@ -26,3 +26,5 @@
 - 2026-12-09 팀장 재검증(5단계): npm test 140/140, 빌드 성공, dist에 sw.js·manifest 존재. 자체 검증. 5단계 통과. 6단계 독립 통합 검증 착수(박말순, opus).
 - 2026-12-09 6단계 지적 수정: share-target 출처 검사(서비스 워커에서 Sec-Fetch-Site 가 안 보여 Origin과 referrer 로 대체, cross-site 403 실측), 50MB와 1개 제한, 만료 공유 항목 정리, 형광펜 수평 끌기 최소 높이, PPT 확인 첫 클릭 원인 미확인(재현 안 됨, 방어 수정만), CSP 메타(dist). 재확인 4형식 4/4, npm test 140/140. reports/stage6_fix.md.
 - 2026-12-09 팀장 재검증(6단계 수정): npm test 140/140, 빌드 성공. 6단계 통과(독립 검증: 박말순 opus, 치명 0 중요 1 해결). 7단계 APK 착수(오너 일괄 진행 지시). 빌드 환경: JDK 17, Android SDK %LOCALAPPDATA%\Android\Sdk 존재.
+- 2026-12-09 7단계 APK 구현 완료: Capacitor 6.2.4, DocBridge 플러그인, release 서명(키는 프로젝트 밖 _keys\docedit), 연결 프로그램과 공유 인텐트, 라이선스 고지 추가, release\통합문서편집기.apk. 실기 실행 미확인. reports\stage7.md, HANDOFF.md.
+- 2026-12-09 오너 지시 3건: 앱 이름 모두문서(AllDoc), 아이콘(src/assets/icon/alldoc.svg 에서 scripts/make_icons.mjs 로 PWA와 안드로이드 생성, reports/icon_preview.png), GitHub Pages 하위 경로 빌드(BASE_PATH, OUT_DIR, .github/workflows/pages.yml). 하위 경로 preview 온라인과 오프라인 4형식 4/4, APK 재서명 release\모두문서.apk(verify 통과), npm test 140/140. 커밋과 푸시는 하지 않음. reports/rename_icon_pages.md.

@@ -59,11 +59,15 @@ function cspPlugin() {
   };
 }
 
+// 7단계 이후 배포 경로 분리: 환경 변수 BASE_PATH 가 없으면 './'(APK, 로컬 빌드), 있으면 그 경로(GitHub Pages 는 /unified-doc-editor/).
+// OUT_DIR 로 출력 폴더도 바꿀 수 있다(Pages 시험 빌드가 APK 용 dist 를 덮지 않게).
 // 0단계: 정적 산출물만 만든다. base './' 는 PWA, Capacitor 이식을 쉽게 하기 위함이다.
+let BASE = process.env.BASE_PATH || './';
+if (BASE !== './' && !BASE.endsWith('/')) BASE += '/';
 export default defineConfig({
-  base: './',
+  base: BASE,
   plugins: [cspPlugin(), swPlugin()],
   server: { host: '127.0.0.1', port: Number(process.env.PORT) || 5180, strictPort: true },
   preview: { host: '127.0.0.1', port: 5181, strictPort: true },
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: { outDir: process.env.OUT_DIR || 'dist', emptyOutDir: true },
 });

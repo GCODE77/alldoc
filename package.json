@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "통합 문서 편집기 (PDF, 엑셀, 한글, PPT, 텍스트) 0단계 뼈대",
+  "description": "모두문서 AllDoc (PDF, 엑셀, 한글, PPT, 텍스트 문서 편집기)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -16,7 +16,11 @@
     "prepare:assets": "node scripts/prepare_assets.mjs",
     "predev": "npm run prepare:assets",
     "prebuild": "npm run prepare:assets",
-    "samples:pdfcjk": "node samples/make_pdf_cjk.mjs"
+    "samples:pdfcjk": "node samples/make_pdf_cjk.mjs",
+    "android:sync": "npm run build && cap sync android",
+    "icons": "node scripts/make_icons.mjs",
+    "build:pages": "node scripts/pages.mjs build",
+    "preview:pages": "node scripts/pages.mjs preview"
   },
   "devDependencies": {
     "pptxgenjs": "^4.0.1",
