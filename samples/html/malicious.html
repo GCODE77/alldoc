@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="refresh" content="0;url=https://example.invalid/redirect">
+<base href="https://example.invalid/">
+<title>악성 HTML 시험</title>
+<script>document.title = 'XSS-HEAD'; window.__pwned = 1;</script>
+</head>
+<body onload="document.title='XSS-ONLOAD'">
+<h1 id="h">악성 HTML 시험(보이면 정상: 이 제목)</h1>
+<script>document.getElementById('h').textContent = 'SCRIPT RAN';</script>
+<img src="x" onerror="document.getElementById('h').textContent='ONERROR RAN'">
+<img src="https://example.invalid/tracker.png" alt="외부 그림">
+<a href="javascript:document.getElementById('h').textContent='JSURL RAN'">자바스크립트 링크</a>
+<a href="java&#x73;cript:alert(1)">엔티티로 숨긴 링크</a>
+<form action="https://example.invalid/submit" method="post"><input name="q"><button>보내기</button></form>
+<iframe src="https://example.invalid/frame"></iframe>
+<svg onload="alert(1)"><script>alert(2)</script></svg>
+<p style="background:url(https://example.invalid/bg.png)">외부 배경</p>
+</body>
+</html>

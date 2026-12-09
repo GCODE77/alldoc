@@ -1,6 +1,6 @@
 {
   "name": "doc-editor",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "description": "紐⑤몢臾몄꽌 AllDoc (PDF, ?묒?, ?쒓?, PPT, ?띿뒪??臾몄꽌 ?몄쭛湲?",
@@ -41,6 +41,7 @@
     "fast-formula-parser": "^1.0.19",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
+    "markdown-it": "15.0.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "pptxviewjs": "^1.2.0"

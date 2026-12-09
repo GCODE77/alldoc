@@ -1,0 +1,70 @@
+// 마크다운, HTML 뷰어가 함께 쓰는 틀: 정보 줄 + [미리보기 | 편집] 분할 버튼 + 편집 글상자 + 미리보기 영역.
+// 저장은 txt 뷰어와 같다(원본 인코딩 해석, 줄바꿈 유지, UTF-8 로 저장).
+import { decodeText, encodeText } from '../txt/txt.js';
+import { formatSize } from './fileio.js';
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// renderPreview(text, previewBox) 가 미리보기 영역을 채운다. 반환값(선택)은 정리 함수.
+export function mountSourceView(container, { name, bytes, setSaveEnabled }, { prefix, mime, label, renderPreview }) {
+  const info = decodeText(bytes);
+  const line = el('div', { class: 'fileinfo', id: prefix + '-info' });
+  const eolLabel = info.eol === '\r\n' ? 'CRLF' : 'LF';
+  line.textContent = name + ' | ' + label + ' | 인코딩 ' + info.encoding.toUpperCase() + ' | 줄바꿈 ' + eolLabel + ' | ' + formatSize(bytes.length);
+  container.appendChild(line);
+  if (info.note) container.appendChild(el('div', { class: 'notice', id: prefix + '-note' }, info.note));
+
+  const seg = el('div', { class: 'segmented', role: 'tablist', 'aria-label': '보기 방식' });
+  const bPrev = el('button', { type: 'button', role: 'tab', id: prefix + '-btn-preview', class: 'seg-btn' }, '미리보기');
+  const bEdit = el('button', { type: 'button', role: 'tab', id: prefix + '-btn-edit', class: 'seg-btn' }, '편집');
+  seg.append(bPrev, bEdit);
+  container.appendChild(seg);
+
+  const area = el('textarea', { id: prefix + '-editor', class: 'src-editor', 'aria-label': label + ' 원본 편집', spellcheck: 'false' });
+  area.value = info.text;
+  const preview = el('div', { class: 'src-preview', id: prefix + '-preview' });
+  container.append(area, preview);
+
+  let base = info.text; // 마지막으로 저장했거나 연 시점의 내용
+  let cleanup = null;
+  let mode = '';
+  function show(next) {
+    if (next === mode) return;
+    mode = next;
+    const isPrev = next === 'preview';
+    bPrev.setAttribute('aria-selected', String(isPrev));
+    bEdit.setAttribute('aria-selected', String(!isPrev));
+    bPrev.classList.toggle('on', isPrev);
+    bEdit.classList.toggle('on', !isPrev);
+    area.hidden = isPrev;
+    preview.hidden = !isPrev;
+    if (isPrev) {
+      if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
+      preview.textContent = '';
+      cleanup = renderPreview(area.value, preview) || null;
+    } else {
+      if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
+      preview.textContent = ''; // 편집 중에는 미리보기를 비워 둔다(HTML 은 iframe 도 제거)
+    }
+  }
+  bPrev.addEventListener('click', () => show('preview'));
+  bEdit.addEventListener('click', () => show('edit'));
+  area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));
+  show('preview');
+
+  return {
+    canSave: true,
+    getSave() {
+      base = area.value;
+      return { bytes: encodeText(area.value, info.eol), mime };
+    },
+    dispose() {
+      if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
+    },
+  };
+}

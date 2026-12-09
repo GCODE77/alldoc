@@ -5,7 +5,10 @@
 export const EXT_MAP = {
   txt: 'txt',
   text: 'txt',
-  md: 'txt',
+  md: 'md',
+  markdown: 'md',
+  html: 'html',
+  htm: 'html',
   csv: 'txt',
   log: 'txt',
   pdf: 'pdf',
@@ -18,6 +21,8 @@ export const EXT_MAP = {
 
 export const KIND_LABEL = {
   txt: '텍스트',
+  md: '마크다운',
+  html: 'HTML',
   pdf: 'PDF',
   xlsx: '엑셀(xlsx)',
   pptx: '파워포인트(pptx)',
@@ -123,11 +128,11 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
     const shown = ext ? '.' + ext : '(확장자 없음)';
-    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, pdf, xlsx, pptx, docx, hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
+    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
-  if (extFormat === 'txt') match = kind === 'txt' || kind === 'empty';
+  if (extFormat === 'txt' || extFormat === 'md' || extFormat === 'html') match = kind === 'txt' || kind === 'empty';
   else if (extFormat === 'hwp') match = kind === 'ole';
   else match = kind === extFormat;
   if (!match) {

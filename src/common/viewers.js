@@ -34,6 +34,8 @@ function mountTxt(container, { name, bytes, setSaveEnabled }) {
 export const VIEWERS = {
   txt: mountTxt,
   // 형식별 동적 import: 엑셀 화면에서 PDF 코드를 내려받지 않고, 그 반대도 마찬가지다
+  md: async (container, ctx) => (await import('../md/mdview.js')).mountMd(container, ctx),
+  html: async (container, ctx) => (await import('../html/htmlview.js')).mountHtml(container, ctx),
   pdf: async (container, ctx) => (await import('../pdf/pdfview.js')).mountPdf(container, ctx),
   xlsx: async (container, ctx) => (await import('../xlsx/xlsxview.js')).mountXlsx(container, ctx),
   // 한글은 rhwp(WASM)라서 한글 파일을 열 때만 내려받는다

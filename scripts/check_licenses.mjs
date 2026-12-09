@@ -17,7 +17,7 @@ const ALIAS = {
 // 키는 name@version. 버전이 바뀌면 예외가 사라져 다시 검사된다.
 export const OVERRIDES = {
   'pako@1.0.11': { license: 'MIT', why: '표기 (MIT AND Zlib): Zlib 는 관대한 허가형. pdf-lib, jszip, fontkit 이 사용. 오너 확인 필요' },
-  'argparse@3.0.4': { license: 'MIT', why: '표기 PSF-2.0: mammoth 의 CLI 전용 의존성이라 번들(dist)에 없음을 확인함(dist 검색 0건). 오너 확인 필요' },
+  'argparse@3.0.4': { license: 'MIT', why: '표기 PSF-2.0: mammoth 와 markdown-it 의 CLI(bin) 전용 의존성이라 번들(dist)에 없음을 확인함(dist 검색 0건). 오너 확인 필요' },
   'big-integer@1.6.52': { license: 'MIT', why: '표기 Unlicense(퍼블릭 도메인 헌정): exceljs 의 unzipper 와 capacitor CLI 가 사용. 오너 확인 필요' },
   'graceful-fs@4.2.12': { license: 'MIT', why: '표기 BlueOak-1.0.0(관대한 허가형): Node 파일 도구, 브라우저 번들 아님. 오너 확인 필요' },
   'path-scurry@1.11.1': { license: 'MIT', why: '표기 BlueOak-1.0.0(관대한 허가형): @capacitor/cli 빌드 도구 전용, 앱에 포함되지 않음. 오너 확인 필요' },

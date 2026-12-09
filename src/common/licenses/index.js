@@ -16,6 +16,7 @@ import lPdfAssets from '../../assets/licenses/pdfjs-assets.LICENSE?raw';
 import lPptx from '../../assets/licenses/pptx-bundle.LICENSE?raw';
 import lRhwp from '../../assets/licenses/rhwp.LICENSE?raw';
 import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
+import lMarkdown from '../../assets/licenses/markdown-it-bundle.LICENSE?raw';
 
 export const NOTICES = [
   {
@@ -72,6 +73,14 @@ export const NOTICES = [
     copyright: 'Copyright (c) 2013 Michael Williamson 외 각 패키지 저자',
     source: 'https://github.com/mwilliamson/mammoth.js',
     text: lMammoth,
+  },
+  {
+    name: 'markdown-it 15.0.3 와 의존 패키지(mdurl 2.1.0 MIT, entities 8.1.0 BSD-2-Clause, uc.micro 3.0.0 MIT, linkify-it 6.1.0 MIT, punycode.js 2.3.1 MIT) (마크다운 보기). argparse 는 설치되나 명령줄 도구 전용이라 번들에 포함되지 않음',
+    kind: '라이브러리',
+    license: 'MIT, BSD-2-Clause (아래 원문 수록)',
+    copyright: 'Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin 외 각 패키지 저자',
+    source: 'https://github.com/markdown-it/markdown-it',
+    text: lMarkdown,
   },
   {
     name: 'rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)',

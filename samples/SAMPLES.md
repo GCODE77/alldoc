@@ -62,3 +62,14 @@
 | slides12.pptx | 12장 | 1장 본문, 12장 제목 |
 
 깨진 pptx(잘림, 난수, 시트 없는 구조, 구조 없는 zip)는 시험 코드가 즉석에서 만든다.
+
+## 9단계 마크다운·HTML 샘플 (samples/md, samples/html, 손으로 만든 합성 파일)
+
+| 파일 | 내용 |
+|---|---|
+| md/basic.md | 제목, 목록, 코드 블록, 표(정렬), 인용, 수평선, 링크 |
+| md/korean_crlf.md | 한글, CRLF, 표 |
+| md/malicious.md | 원시 script/onerror, javascript: 링크, data:text/html 링크, 외부·상대 그림, data:image 그림 |
+| html/simple.html | 간단한 한글 문서 |
+| html/styled_table.html | CRLF, style, 표, data:image 그림 |
+| html/malicious.html | script(head/body/svg), onload/onerror, meta refresh, base, javascript: 링크(엔티티 우회 포함), 폼, iframe, 외부 그림·배경 |

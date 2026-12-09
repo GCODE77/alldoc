@@ -46,3 +46,7 @@
 * 라이선스 예외 7건(pako MIT AND Zlib, big-integer Unlicense, argparse/graceful-fs/path-scurry 도구 전용, chainsaw MIT/X11, buffers 라이선스 표기 없음) 리드 수용. buffers는 출처 확인 필요(열린 문제).
 * v1.5.1 결함: package.json BOM 때문에 웹 빌드 실패, Pages 배포 실패, APK에 아이콘 미포함. v1.6.0에서 해결.
 * 다음: 9단계 마크다운·HTML.
+
+## 2026-12-10 v1.7.0
+* 9단계 마크다운·HTML 완료 [Sonnet · medium]. 리드 재검증: npm test 224/224, 악성 HTML 미리보기에서 스크립트 실행 0, 외부 요청 0, 서명 동일. 남은 점: e2e 자동화 미구축, 실기기 WebView 미확인.
+* 다음: 10단계 EPUB.
