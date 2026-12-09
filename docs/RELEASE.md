@@ -10,7 +10,7 @@
 * versionCode 는 `major*10000 + minor*100 + patch` 이므로 minor 와 patch 는 99 까지만 쓴다. versionCode 는 올라가기만 해야 한다.
 
 ## 1. 버전 올리기
-1. package.json 의 `version` 을 새 값으로 바꾼다(예: 1.1.0 -> 1.2.0). (package-lock.json 의 최상위 version 도 같이 맞추면 좋다.)
+1. package.json 의 `version` 을 새 값으로 바꾼다(예: 1.2.0 -> 1.3.0). (package-lock.json 의 최상위 version 도 같이 맞추면 좋다.)
 2. `npm test` 로 시험을 통과시킨다.
 
 ## 2. 웹(Pages) 배포

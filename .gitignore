@@ -21,3 +21,5 @@ keystore.properties
 release/
 dist-pages/
 dist-pages/
+
+samples_private/

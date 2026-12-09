@@ -74,5 +74,17 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(new URL('./index.html', self.registration.scope).href, { ignoreVary: true }).then((r) => r || fetch(req)));
     return;
   }
-  event.respondWith(caches.match(req, { ignoreVary: true }).then((r) => r || fetch(req)));
+  event.respondWith(
+    caches.match(req, { ignoreVary: true }).then((r) => {
+      if (r) return r;
+      return fetch(req).then((res) => {
+        // 설치 때 받지 않은 큰 한글 엔진(rhwp wasm)은 처음 쓸 때 저장해 두고, 이후에는 오프라인에서도 쓴다
+        if (res.ok && /\/rhwp_bg[^/]*\.wasm$/.test(url.pathname)) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      });
+    }),
+  );
 });

@@ -14,6 +14,7 @@ import lCapacitor from '../../assets/licenses/capacitor.LICENSE?raw';
 import lAndroidLibs from '../../assets/licenses/android-libs.LICENSE?raw';
 import lPdfAssets from '../../assets/licenses/pdfjs-assets.LICENSE?raw';
 import lPptx from '../../assets/licenses/pptx-bundle.LICENSE?raw';
+import lRhwp from '../../assets/licenses/rhwp.LICENSE?raw';
 
 export const NOTICES = [
   {
@@ -62,6 +63,14 @@ export const NOTICES = [
     copyright: 'Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation',
     source: 'https://github.com/mozilla/pdf.js (pdfjs-dist 6.5.438 패키지 안 파일)',
     text: lPdfAssets,
+  },
+  {
+    name: 'rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)',
+    kind: '라이브러리',
+    license: 'MIT (엔진이 쓰는 Rust 크레이트와 글꼴 등 서드파티 고지는 아래 원문 뒤에 수록)',
+    copyright: 'Copyright (c) 2025-2026 Edward Kim 외 rhwp 기여자',
+    source: 'https://github.com/edwardkim/rhwp',
+    text: lRhwp,
   },
   {
     name: 'Capacitor 6.2.4 (@capacitor/core, @capacitor/android)',

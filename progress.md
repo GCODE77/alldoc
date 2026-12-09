@@ -34,3 +34,5 @@
 
 - 2026-12-09 UX 점검 지적 반영(reports/ux_fix.md): 변경 추적과 확인창, 저장 토스트, 한글 준비 중 문구, 저장 주 버튼, PDF 한 줄 도구 막대, 배너 재판단, 첫 화면 개편. 360x800 측정 위반 0, npm test 147/147, APK 재서명 완료. 커밋 안 함.
 - 2026-12-10 v1.1.0 배포: 업데이트 알림 + UX 개선. npm test 147/147, apksigner 통과(versionCode 10100), Pages 배포 성공, 릴리즈 v1.1.0 latest(AllDoc-v1.1.0.apk). 실기기 미확인.
+- 2026-12-10 3단계 한글(reports/stage3.md): 샘플 HWP 1/3, HWPX 1/3로 구현과 시험(rhwp 채택 잠정, wasm 29MB는 처음 열 때 캐시, APK 21.5MB). 판정은 샘플 부족으로 최종 통과 보류. 개인 샘플은 samples_private 에만 있음. npm test 152/152, 360x800 측정 위반 0. 커밋 안 함.
+- 2026-12-10 3단계 후속: 저장 HWPX 의 rhwp 추가 zip 항목 제거(원본과 항목 구성 같음), 처음 한 번 인터넷 필요 안내, 버전 1.2.0(versionCode 10200)으로 APK 재빌드와 서명(release\모두문서.apk). npm test 154/154. 커밋 안 함, 3단계 최종 통과는 보류.

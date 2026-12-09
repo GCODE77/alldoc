@@ -24,7 +24,8 @@ function swPlugin() {
         }
       };
       walk(outDir);
-      const files = list.filter((f) => f !== 'sw.js' && !f.startsWith('_t/')).sort();
+      // rhwp wasm(약 29MB)은 한글 파일을 처음 열 때 받아 캐시한다(서비스 워커 fetch 에서 저장). 설치 때 받는 양을 늘리지 않는다.
+      const files = list.filter((f) => f !== 'sw.js' && !f.startsWith('_t/') && !/(^|\/)rhwp_bg[^/]*\.wasm$/.test(f)).sort();
       const h = crypto.createHash('sha256');
       for (const f of files) h.update(f + ':' + fs.statSync(path.join(outDir, f)).size + ';');
       const tpl = fs.readFileSync(path.resolve('pwa/sw.template.js'), 'utf8');

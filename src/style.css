@@ -218,7 +218,6 @@ textarea#txt-editor {
 .fmt-xlsx { --c: #30A46C; }
 .fmt-pptx { --c: #F76B15; }
 .fmt-hwp { --c: #3E63DD; }
-.fmt-hwp .fmt-icon { opacity: 0.6; }
 .placeholder-title { font-weight: 700; font-size: 17px; }
 .error button { margin-top: 12px; }
 
@@ -230,3 +229,9 @@ textarea#txt-editor {
 .update-banner ~ .toast { bottom: 96px; }
 
 button.accent { border: 2px solid var(--accent); color: #123a8a; font-weight: 700; }
+
+/* 한글 뷰어 */
+.hw-root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hw-stage { overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; max-height: 70vh; touch-action: pan-x pan-y; }
+.hw-page { display: block; width: 100%; height: auto; }
+.hw-stage.zoomed .hw-page { width: 220%; max-width: none; }
