@@ -39,7 +39,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   const fbar = el('div', { class: 'xl-fbar' });
   const addr = el('span', { class: 'xl-addr', id: 'xl-addr', 'aria-live': 'polite' }, 'A1');
   const input = el('input', { class: 'xl-input', id: 'xl-input', type: 'text', 'aria-label': '셀 내용', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
-  const btnOk = el('button', { type: 'button', id: 'xl-ok', class: 'primary' }, '확인');
+  const btnOk = el('button', { type: 'button', id: 'xl-ok', class: 'accent' }, '확인');
   const btnCancel = el('button', { type: 'button', id: 'xl-cancel' }, '취소');
   fbar.append(addr, input, btnOk, btnCancel);
   const status = el('div', { class: 'xl-status', id: 'xl-status', role: 'status' });
@@ -239,6 +239,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     const text = normalizeInput(input.value, old);
     const changed = engine.setCell(si, sel.r, sel.c, text);
     for (const ch of changed) dirty.add(ch.si + ':' + ch.key);
+    setSaveEnabled(true);
     editing = false;
     const m = sheet().cells.get(keyOf(sel.r, sel.c));
     input.value = editText(m);
@@ -290,7 +291,6 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   select(1, 1);
 
   const openMs = Math.round(performance.now() - (startedAt || performance.now()));
-  setSaveEnabled(true);
 
   return {
     canSave: false,

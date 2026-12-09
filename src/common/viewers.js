@@ -11,7 +11,7 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
-function mountTxt(container, { name, bytes }) {
+function mountTxt(container, { name, bytes, setSaveEnabled }) {
   const info = decodeText(bytes);
   const line = el('div', { class: 'fileinfo', id: 'txt-info' });
   const eolLabel = info.eol === '\r\n' ? 'CRLF' : 'LF';
@@ -20,10 +20,13 @@ function mountTxt(container, { name, bytes }) {
   if (info.note) container.appendChild(el('div', { class: 'notice', id: 'txt-note' }, info.note));
   const area = el('textarea', { id: 'txt-editor', 'aria-label': '텍스트 편집', spellcheck: 'false' });
   area.value = info.text;
+  let base = info.text; // 마지막으로 저장했거나 연 시점의 내용. 같은 내용으로 돌아오면 변경 없음으로 본다
+  area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));
   container.appendChild(area);
   return {
     canSave: true,
     getSave() {
+      base = area.value;
       return { bytes: encodeText(area.value, info.eol), mime: 'text/plain;charset=utf-8' };
     },
   };
@@ -33,9 +36,9 @@ function mountPlaceholder(format, stage, readOnly) {
   return (container, { name, bytes }) => {
     const label = KIND_LABEL[format] || format;
     const box = el('div', { class: 'placeholder', id: 'placeholder-' + format });
-    box.appendChild(el('p', {}, name + ' (' + formatSize(bytes.length) + ')'));
-    box.appendChild(el('p', {}, '형식 판별 결과: ' + label));
-    box.appendChild(el('p', {}, label + ' 보기' + (readOnly ? '(보기만 지원)' : '와 편집') + '는 ' + stage + '단계에서 구현합니다. 지금은 열기 확인만 됩니다.'));
+    box.appendChild(el('p', { class: 'fileinfo' }, name + ' (' + formatSize(bytes.length) + ')'));
+    box.appendChild(el('p', { class: 'placeholder-title' }, '한글 파일은 다음 버전에서 지원 예정입니다.'));
+    box.appendChild(el('p', {}, label + ' 파일은 아직 열어 볼 수 없습니다. 한글에서 PDF로 저장한 파일은 지금도 열 수 있습니다.'));
     container.appendChild(box);
     return { canSave: false, getSave: null };
   };

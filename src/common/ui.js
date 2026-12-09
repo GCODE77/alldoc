@@ -1,0 +1,53 @@
+// 공통 화면 부품: 토스트(저장 결과 등)와 "저장하지 않은 변경" 확인창.
+
+function el(tag, props = {}, text) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+let toastTimer = null;
+// kind: 'ok' | 'error'. action: { label, onClick } 선택. 오류 토스트는 더 오래 보인다.
+export function showToast(message, { kind = 'ok', action = null, id = null } = {}) {
+  document.getElementById('toast')?.remove();
+  clearTimeout(toastTimer);
+  const t = el('div', { id: 'toast', className: 'toast toast-' + kind, role: kind === 'error' ? 'alert' : 'status' });
+  if (id) t.dataset.kind = id;
+  t.appendChild(el('span', { className: 'toast-msg' }, message));
+  if (action) {
+    const b = el('button', { type: 'button', className: 'toast-action' }, action.label);
+    b.addEventListener('click', () => action.onClick());
+    t.appendChild(b);
+  }
+  const close = el('button', { type: 'button', className: 'toast-close', ariaLabel: '닫기' }, '닫기');
+  close.addEventListener('click', () => t.remove());
+  t.appendChild(close);
+  document.body.appendChild(t);
+  toastTimer = setTimeout(() => t.remove(), kind === 'error' ? 12000 : 6000);
+  return t;
+}
+
+// 저장하지 않은 변경이 있을 때 묻는다. 'save' | 'discard' | 'cancel' 로 풀린다.
+export function askUnsaved(message = '저장하지 않은 변경이 있습니다.') {
+  return new Promise((resolve) => {
+    document.getElementById('unsaved-dialog')?.remove();
+    const ov = el('div', { id: 'unsaved-dialog', className: 'overlay', role: 'alertdialog' });
+    ov.setAttribute('aria-label', '저장하지 않은 변경');
+    const sheet = el('section', { className: 'sheet update-sheet' });
+    sheet.append(el('h2', {}, '저장하지 않은 변경'), el('p', {}, message + ' 어떻게 할까요?'));
+    const row = el('div', { className: 'update-actions' });
+    const done = (v) => { ov.remove(); resolve(v); };
+    const save = el('button', { type: 'button', id: 'unsaved-save', className: 'primary' }, '저장');
+    const discard = el('button', { type: 'button', id: 'unsaved-discard' }, '버리기');
+    const cancel = el('button', { type: 'button', id: 'unsaved-cancel' }, '취소');
+    save.addEventListener('click', () => done('save'));
+    discard.addEventListener('click', () => done('discard'));
+    cancel.addEventListener('click', () => done('cancel'));
+    row.append(save, discard, cancel);
+    sheet.appendChild(row);
+    ov.appendChild(sheet);
+    document.body.appendChild(ov);
+    save.focus();
+  });
+}

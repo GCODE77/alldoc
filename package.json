@@ -1,6 +1,6 @@
 {
   "name": "doc-editor",
-  "version": "0.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "모두문서 AllDoc (PDF, 엑셀, 한글, PPT, 텍스트 문서 편집기)",
@@ -17,7 +17,7 @@
     "predev": "npm run prepare:assets",
     "prebuild": "npm run prepare:assets",
     "samples:pdfcjk": "node samples/make_pdf_cjk.mjs",
-    "android:sync": "npm run build && cap sync android",
+    "android:sync": "node scripts/android_sync.mjs",
     "icons": "node scripts/make_icons.mjs",
     "build:pages": "node scripts/pages.mjs build",
     "preview:pages": "node scripts/pages.mjs preview"

@@ -131,6 +131,7 @@ export async function mountPptx(container, { name, bytes, setSaveEnabled, starte
       return;
     }
     setParagraph(model, cur, sel, text);
+    setSaveEnabled(true);
     const idx = sel;
     // 미리보기는 수정한 파일로 다시 읽어 그린다
     try {
@@ -182,7 +183,6 @@ export async function mountPptx(container, { name, bytes, setSaveEnabled, starte
     renderFailed++;
   }
   const openMs = Math.round(performance.now() - (startedAt || performance.now()));
-  setSaveEnabled(true);
 
   return {
     canSave: false,

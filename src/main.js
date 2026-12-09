@@ -2,8 +2,10 @@ import './style.css';
 import { validateFile } from './common/detect.js';
 import { DEFAULT_MAX_BYTES, formatSize, isTooLarge, makeEditedName, readFileBytes, saveBytes } from './common/fileio.js';
 import { VIEWERS } from './common/viewers.js';
-import { initIncoming, isNative, nativeSave, nativeShare } from './common/native.js';
-import { NOTICES, PLANNED_NOTES, TRADEMARK_NOTICE } from './common/licenses/index.js';
+import { askUnsaved, showToast } from './common/ui.js';
+import { initIncoming, isNative, nativeOpenExternal, nativeSave, nativeShare } from './common/native.js';
+import { APP_VERSION, runNativeUpdateCheck, watchWebUpdate } from './common/update_ui.js';
+import { NOTICES, PLANNED_NOTES, PRIVACY_NOTICE, TRADEMARK_NOTICE } from './common/licenses/index.js';
 
 const view = document.getElementById('view');
 const input = document.getElementById('file-input');
@@ -12,6 +14,22 @@ const btnSave = document.getElementById('btn-save');
 const btnLicense = document.getElementById('btn-license');
 
 let current = null; // { name, viewer }
+let dirty = false; // 저장하지 않은 변경이 있는가(뷰어가 setSaveEnabled 로 알린다)
+
+// 상태(열린 문서, 변경 여부)가 바뀌면 버튼 모양과 업데이트 배너가 따라 바뀐다
+function refreshState() {
+  btnSave.disabled = !dirty;
+  // 문서를 연 뒤에는 저장이 주 버튼, 열기는 보조 버튼이다
+  btnSave.classList.toggle('primary', !!current);
+  btnOpen.classList.toggle('primary', !current);
+  window.dispatchEvent(new CustomEvent('alldoc:state'));
+}
+function setDirty(v) {
+  const was = dirty;
+  dirty = !!v;
+  if (dirty && !was) pushGuardState();
+  refreshState();
+}
 
 function clearView() {
   view.replaceChildren();
@@ -22,7 +40,44 @@ function showEmpty() {
   const box = document.createElement('div');
   box.className = 'empty';
   box.id = 'empty-state';
-  box.innerHTML = '<p>열기 버튼으로 파일을 선택하세요.</p><p>지원 형식: txt, pdf, xlsx, pptx, hwpx, hwp</p><p>문서는 이 기기 안에서만 처리되고 밖으로 나가지 않습니다.</p>';
+  const big = document.createElement('button');
+  big.type = 'button';
+  big.id = 'btn-open-big';
+  big.className = 'primary big-open';
+  big.textContent = '파일 열기';
+  big.addEventListener('click', () => btnOpen.click());
+  const icons = document.createElement('ul');
+  icons.className = 'format-icons';
+  icons.id = 'format-icons';
+  for (const [cls, label, soon] of [['pdf', 'PDF', false], ['xlsx', '엑셀', false], ['pptx', 'PPT', false], ['hwp', '한글', true]]) {
+    const li = document.createElement('li');
+    li.className = 'fmt fmt-' + cls;
+    const ic = document.createElement('span');
+    ic.className = 'fmt-icon';
+    ic.setAttribute('aria-hidden', 'true');
+    const tx = document.createElement('span');
+    tx.className = 'fmt-label';
+    tx.textContent = label;
+    li.append(ic, tx);
+    if (soon) {
+      const s = document.createElement('span');
+      s.className = 'fmt-soon';
+      s.textContent = '준비 중';
+      li.appendChild(s);
+    }
+    icons.appendChild(li);
+  }
+  const hint = document.createElement('p');
+  hint.textContent = '텍스트(txt) 파일도 열 수 있습니다. 한글(hwp, hwpx)은 준비 중입니다.';
+  const priv = document.createElement('p');
+  priv.textContent = '문서는 이 기기 안에서만 처리되고 밖으로 나가지 않습니다.';
+  box.append(big, icons, hint, priv);
+  if (isNative) {
+    const u = document.createElement('p');
+    u.className = 'tm';
+    u.textContent = '새 버전 확인을 위해 하루 한 번 GitHub에 버전만 조회합니다.';
+    box.appendChild(u);
+  }
   view.appendChild(box);
 }
 
@@ -36,10 +91,17 @@ function showError(title, message) {
   h.textContent = title;
   const p = document.createElement('p');
   p.textContent = message;
-  box.append(h, p);
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.id = 'btn-error-open';
+  again.className = 'primary';
+  again.textContent = '다른 파일 열기';
+  again.addEventListener('click', () => btnOpen.click());
+  box.append(h, p, again);
   view.appendChild(box);
   current = null;
-  btnSave.disabled = true;
+  dirty = false;
+  refreshState();
 }
 
 async function openFile(file) {
@@ -65,13 +127,12 @@ async function openFile(file) {
   }
   clearView();
   try {
-    btnSave.disabled = true;
-    const setSaveEnabled = (v) => {
-      btnSave.disabled = !v;
-    };
+    dirty = false;
+    const setSaveEnabled = (v) => setDirty(v);
     const viewer = await VIEWERS[r.format](view, { name: file.name, bytes, setSaveEnabled, startedAt });
     current = { name: file.name, viewer };
-    btnSave.disabled = !viewer.canSave && !viewer.dynamicSave;
+    dirty = false; // 연 직후에는 변경 없음
+    refreshState();
   } catch (e) {
     showError('파일을 열 수 없습니다', (e && e.userMessage) || '화면을 만드는 중 오류가 났습니다.');
   }
@@ -83,50 +144,92 @@ btnOpen.addEventListener('click', () => {
 });
 input.addEventListener('change', () => {
   const f = input.files && input.files[0];
-  if (f) openFile(f);
+  if (f) requestOpen(f);
 });
 
-btnSave.addEventListener('click', async () => {
-  if (!current || btnSave.disabled || !current.viewer.getSave) return;
+// 저장하지 않은 변경이 있으면 묻고 나서 연다(저장, 버리기, 취소)
+async function requestOpen(file) {
+  if (dirty) {
+    const a = await askUnsaved('다른 파일을 열면 현재 문서의 변경이 사라집니다.');
+    if (a === 'cancel') return;
+    if (a === 'save') {
+      try {
+        await doSave();
+      } catch {
+        return; // 저장 실패: 문서를 그대로 둔다
+      }
+    }
+  }
+  await openFile(file);
+}
+
+// 새로고침, 창 닫기: 변경이 있으면 브라우저 확인창
+window.addEventListener('beforeunload', (e) => {
+  if (!dirty) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+// 뒤로가기(안드로이드 뒤로 버튼 포함): 변경이 생기면 기록을 한 칸 쌓아 두고, 되돌아가려 할 때 확인한다
+let guardPushed = false;
+function pushGuardState() {
+  if (guardPushed) return;
+  guardPushed = true;
+  history.pushState({ alldocGuard: true }, '');
+}
+window.addEventListener('popstate', async () => {
+  if (!guardPushed) return;
+  guardPushed = false;
+  if (!dirty) return;
+  const a = await askUnsaved('뒤로 가면 현재 문서의 변경이 사라집니다.');
+  if (a === 'cancel') {
+    pushGuardState();
+    return;
+  }
+  if (a === 'save') {
+    try {
+      await doSave();
+    } catch {
+      pushGuardState();
+      return;
+    }
+  }
+  setDirty(false);
+  history.back();
+});
+
+// 저장 실행(저장 버튼, "저장 후 업데이트", 확인창의 "저장" 이 함께 쓴다). 성공하면 변경 없음 상태가 되고 토스트로 알린다. 실패하면 오류 토스트를 띄우고 던진다.
+let saving = false;
+async function doSave() {
+  if (!current || !dirty || saving || !current.viewer.getSave) return;
+  saving = true;
   btnSave.disabled = true;
   try {
     const { bytes, mime } = await current.viewer.getSave();
     const outName = makeEditedName(current.name);
     if (isNative) {
-      // 안드로이드 앱: 다운로드 폴더에 저장하고 알림 줄에 위치와 공유 버튼을 보인다
       const r = await nativeSave(outName, bytes, mime);
-      document.getElementById('save-error')?.remove();
-      document.getElementById('save-done')?.remove();
-      const note = document.createElement('div');
-      note.className = 'notice';
-      note.id = 'save-done';
-      note.append('다운로드 폴더에 저장했습니다: ' + (r.name || outName) + ' ');
-      const share = document.createElement('button');
-      share.type = 'button';
-      share.textContent = '공유';
-      share.addEventListener('click', () => nativeShare(r.uri, mime).catch(() => {}));
-      note.appendChild(share);
-      view.prepend(note);
+      showToast('저장됨: ' + (r.name || outName) + ' (다운로드 폴더)', { action: { label: '공유', onClick: () => nativeShare(r.uri, mime).catch(() => {}) } });
     } else {
       saveBytes(outName, bytes, mime);
+      showToast('저장됨: ' + outName + ' (다운로드 폴더)');
     }
+    dirty = false;
   } catch (e) {
-    const note = document.createElement('div');
-    note.className = 'notice';
-    note.id = 'save-error';
-    note.textContent = '저장하지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류');
-    view.prepend(note);
+    showToast('저장하지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류'), { kind: 'error' });
+    throw e;
   } finally {
-    btnSave.disabled = false;
+    saving = false;
+    refreshState();
   }
-});
+}
+btnSave.addEventListener('click', () => { doSave().catch(() => {}); });
 
 // 데스크톱 보조: 드래그 앤 드롭
 view.addEventListener('dragover', (e) => e.preventDefault());
 view.addEventListener('drop', (e) => {
   e.preventDefault();
   const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f) openFile(f);
+  if (f) requestOpen(f);
 });
 
 // 라이선스 화면
@@ -134,6 +237,14 @@ const overlay = document.getElementById('license-overlay');
 const licenseBody = document.getElementById('license-body');
 function renderLicenses() {
   licenseBody.replaceChildren();
+  const ver = document.createElement('h3');
+  ver.id = 'app-version';
+  ver.textContent = '모두문서 AllDoc v' + APP_VERSION;
+  const priv = document.createElement('p');
+  priv.className = 'tm';
+  priv.id = 'privacy-notice';
+  priv.textContent = PRIVACY_NOTICE;
+  licenseBody.append(ver, priv);
   for (const n of NOTICES) {
     const h = document.createElement('h3');
     h.textContent = n.name + ' (' + n.kind + ')';
@@ -165,6 +276,7 @@ document.getElementById('btn-license-close').addEventListener('click', () => {
 });
 
 showEmpty();
+refreshState();
 
 // 공유로 열기(Web Share Target): 서비스 워커가 받아 둔 파일을 꺼내 연다. 꺼낸 뒤에는 보관분을 지운다.
 async function consumeShared() {
@@ -198,7 +310,7 @@ async function consumeShared() {
     const name = decodeURIComponent(res.headers.get('X-File-Name') || 'shared');
     const blob = await res.blob();
     await cache.delete(key);
-    await openFile(new File([blob], name));
+    await requestOpen(new File([blob], name));
   } catch {
     showError('공유한 파일을 받지 못했습니다', '공유로 받은 파일을 찾지 못했습니다. 열기 버튼으로 직접 선택해 주세요.');
   }
@@ -208,12 +320,20 @@ consumeShared();
 // 서비스 워커 등록(빌드한 앱에서만). 개발 서버에서는 등록하지 않는다.
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => { /* 등록 실패해도 앱은 동작 */ });
+    navigator.serviceWorker
+      .register(import.meta.env.BASE_URL + 'sw.js')
+      .then((reg) => watchWebUpdate(reg, { isDirty: () => dirty, saveCurrent: doSave }))
+      .catch(() => { /* 등록 실패해도 앱은 동작 */ });
   });
 }
 
 // 안드로이드 앱: 연결 프로그램, 공유로 들어온 파일 열기
-initIncoming(openFile, (code) => {
+initIncoming(requestOpen, (code) => {
   const why = { toobig: '파일이 너무 큽니다(최대 ' + formatSize(DEFAULT_MAX_BYTES) + ').', unsupported: '이 방식으로 보낸 파일은 열 수 없습니다.' }[code] || '파일을 읽지 못했습니다.';
   showError('받은 파일을 열 수 없습니다', why + ' 열기 버튼으로 직접 선택해 주세요.');
 }).catch(() => {});
+
+// 안드로이드 앱: 시작할 때 하루 1회 새 버전 확인(실패와 오프라인은 조용히 무시)
+if (isNative) {
+  setTimeout(() => { runNativeUpdateCheck(nativeOpenExternal).catch(() => {}); }, 3000);
+}

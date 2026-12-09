@@ -114,6 +114,14 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     ['delete', '삭제'],
   ];
   const toolButtons = {};
+  // 한 줄 가로 스크롤 도구 막대: 편집 도구가 앞, 보기 도구가 뒤. 도구를 고르면 아래 한 줄 안내가 바뀐다.
+  const HINTS = {
+    text: '글자를 넣을 곳을 터치하세요',
+    highlight: '강조할 부분을 손가락으로 끌어 칠하세요',
+    memo: '메모를 달 곳을 터치하세요',
+    signature: '서명할 곳을 터치하세요',
+    delete: '지울 항목을 터치하세요',
+  };
   for (const [key, label] of toolDefs) {
     const b = el('button', { type: 'button', id: 'tool-' + key, 'aria-pressed': 'false' }, label);
     b.addEventListener('click', () => setTool(tool === key ? null : key));
@@ -128,6 +136,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const pageLabel = el('span', { id: 'page-label', class: 'page-label' }, '1 / ' + pdf.numPages);
   toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext);
   wrap.appendChild(toolbar);
+  const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, '도구를 고르면 사용법이 여기에 나옵니다');
+  wrap.appendChild(hint);
 
   const info = el('div', { class: 'fileinfo', id: 'pdf-info' }, name + ' | ' + pdf.numPages + '쪽 | ' + formatSize(bytes.length));
   wrap.appendChild(info);
@@ -296,6 +306,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     tool = t;
     for (const [k, b] of Object.entries(toolButtons)) b.setAttribute('aria-pressed', k === t ? 'true' : 'false');
     wrap.className = t ? 'tool-' + t : '';
+    hint.textContent = t ? HINTS[t] : '도구를 고르면 사용법이 여기에 나옵니다';
   }
 
   const toPdf = (i, px, py) => {

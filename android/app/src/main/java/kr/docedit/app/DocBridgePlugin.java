@@ -268,6 +268,24 @@ public class DocBridgePlugin extends Plugin {
         }
     }
 
+    /** 새 버전 설치 파일 주소를 시스템 브라우저(다운로드)로 연다. 이 저장소의 릴리즈 내려받기 주소만 허용한다. */
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || !url.startsWith("https://github.com/GCODE77/alldoc/releases/download/")) {
+            call.reject("허용하지 않는 주소입니다");
+            return;
+        }
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(view);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
     /** 저장한 파일을 안드로이드 공유 시트로 보낸다. */
     @PluginMethod
     public void shareSaved(PluginCall call) {

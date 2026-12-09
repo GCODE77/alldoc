@@ -8,8 +8,13 @@ const PRECACHE = __PRECACHE__;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    caches.open(CACHE).then((c) => c.addAll(PRECACHE)),
   );
+});
+
+// 새 버전은 대기 상태로 두고, 화면의 "지금 업데이트" 를 누르면 그때 넘겨받는다(편집 중 문서 보호). 첫 설치는 대기 없이 바로 활성화된다.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

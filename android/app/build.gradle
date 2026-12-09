@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+def appPkg = new groovy.json.JsonSlurper().parse(new File(rootProject.projectDir.parentFile, 'package.json'))
+def appVersionName = appPkg.version
+def appVerParts = appVersionName.tokenize('.')*.toInteger()
+def appVersionCode = appVerParts[0] * 10000 + appVerParts[1] * 100 + appVerParts[2]
+
 // release 서명 정보는 프로젝트 밖 폴더(프로그램 제작\_keys\docedit\keystore.properties)에서 읽는다. 비밀번호는 이 저장소에 없다.
 def keystoreProps = new Properties()
 // 환경 변수 DOCEDIT_KEYSTORE_PROPS 가 있으면 그 경로, 없으면 프로젝트 폴더의 상위 폴더 아래 _keys/docedit (subst 드라이브로 빌드하면 환경 변수가 필요)
@@ -17,8 +22,9 @@ android {
         applicationId "kr.docedit.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // 버전은 package.json 의 version 하나에서 나온다(1.2.3 -> versionCode 10203)
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 현재 상태 | 이름 변경(모두문서 AllDoc), 새 아이콘, GitHub Pages 배포 경로 반영 완료, 팀장 확인 대기 (2026-12-09). 7단계 APK 팀장 확인 중. 3단계 HWPX/HWP 는 한글 샘플 미확보로 보류 |
+| 현재 상태 | 업데이트 알림(웹 배너, APK 새 버전 안내) 구현 완료, 버전 1.1.0, 팀장 확인 대기 (2026-12-09). 박말순 UX 점검 결과 반영 대기. 3단계 HWPX/HWP 는 한글 샘플 미확보로 보류 |
 | 담당 | 김순자(sonnet): 7단계 완료 / 최종 검토(opus): 미실시 |
 | 작업 수치 | 7단계: release APK 10,460,641 B 생성, apksigner verify 통과(v2, 서명자 1), aapt 패키지 kr.docedit.app 권한 2개(INTERNET 포함), VIEW와 SEND 필터 확인, npm test 140/140, dist 4형식 열기 저장 4/4. 에뮬레이터와 실기기 실행 미확인 |
 | 열린 문제 | 1) APK 실기 설치 실행과 공유로 열기 다운로드 저장 미확인(에뮬레이터, 기기 없음), Capacitor 주입 스크립트와 CSP 상호작용 미확인 2) 오너 결정 대기: 대상 폰 기종과 minSdk, 50MB 상한, P2, P5, Capacitor 7 이상 이전(JDK 21) 3) 3단계 한글 샘플 대기 4) 안드로이드 공유 시트 POST Origin 유무 미확인 5) 키스토어 백업은 오너 |
@@ -30,3 +30,6 @@
 - 2026-12-09 오너 지시 3건: 앱 이름 모두문서(AllDoc), 아이콘(src/assets/icon/alldoc.svg 에서 scripts/make_icons.mjs 로 PWA와 안드로이드 생성, reports/icon_preview.png), GitHub Pages 하위 경로 빌드(BASE_PATH, OUT_DIR, .github/workflows/pages.yml). 하위 경로 preview 온라인과 오프라인 4형식 4/4, APK 재서명 release\모두문서.apk(verify 통과), npm test 140/140. 커밋과 푸시는 하지 않음. reports/rename_icon_pages.md.
 - 2026-12-09 배포: GitHub 공개 저장소 GCODE77/unified-doc-editor, Pages https://gcode77.github.io/unified-doc-editor/ (접속 200, 첫 화면 확인), 릴리즈 v1.0.0에 AllDoc-v1.0.apk(apksigner verify 통과). 실기기 미확인.
 - 2026-12-09 저장소 이름 alldoc으로 변경. 새 주소 https://github.com/GCODE77/alldoc , Pages https://gcode77.github.io/alldoc/ (옛 기록의 unified-doc-editor 는 변경 전 이름).
+- 2026-12-09 업데이트 알림: 웹 서비스 워커 대기 배너(문서 열림 시 저장 후 업데이트), APK 하루 1회 GitHub 릴리즈 조회와 설치 안내, 버전 package.json 1.1.0 한 곳(versionCode 10100), CSP api.github.com 은 APK 빌드만, 개인정보 안내, docs/RELEASE.md. npm test 147/147, 가짜 높은 버전 불량 시험 통과, APK 재서명 release\모두문서.apk(같은 키, verify 통과). 커밋과 푸시 안 함. reports/update_notice.md.
+
+- 2026-12-09 UX 점검 지적 반영(reports/ux_fix.md): 변경 추적과 확인창, 저장 토스트, 한글 준비 중 문구, 저장 주 버튼, PDF 한 줄 도구 막대, 배너 재판단, 첫 화면 개편. 360x800 측정 위반 0, npm test 147/147, APK 재서명 완료. 커밋 안 함.

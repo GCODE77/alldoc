@@ -94,3 +94,6 @@ copy app\build\outputs\apk\release\app-release.apk ..\release\통합문서편집
 * 빌드 후 Gradle 데몬이 남지 않게 --no-daemon 을 쓴다.
 * 웹만 바꾼 경우에도 APK 에 반영하려면 android:sync 와 assembleRelease 를 다시 해야 한다.
 * 버전은 android\app\build.gradle 의 versionCode, versionName.
+
+## 추가 기록 (2026-12-09 업데이트 알림)
+앱 버전은 package.json 한 곳(현재 1.1.0)이다. 웹은 서비스 워커 대기 배너, APK는 하루 1회 GitHub 릴리즈 조회로 새 버전을 알린다. 릴리즈 절차는 docs/RELEASE.md, 상세와 시험 결과는 reports/update_notice.md. APK는 npm run android:sync (APK_BUILD=1, CSP에 api.github.com 추가)로 웹을 빌드한 뒤 gradle assembleRelease 한다. 같은 키 서명 유지 필수.

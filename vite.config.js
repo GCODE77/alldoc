@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import pkg from './package.json' with { type: 'json' };
 
 // 5단계: 빌드가 끝나면 dist 의 모든 파일(서비스 워커 자신 제외) 목록을 미리 캐시 목록으로 넣어 dist/sw.js 를 만든다.
 // 형식별 청크(PDF, 엑셀, PPT), 글꼴, wasm, CMap 을 모두 설치 때 캐시하므로 오프라인에서 처음 쓰는 형식도 열린다.
@@ -45,7 +46,8 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' data: blob:",
+  // 안드로이드 앱 빌드(APK_BUILD=1)에만 새 버전 확인용 api.github.com 을 허용한다. 웹 빌드는 외부 연결 없음.
+  "connect-src 'self' data: blob:" + (process.env.APK_BUILD === '1' ? ' https://api.github.com' : ''),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -66,6 +68,7 @@ let BASE = process.env.BASE_PATH || './';
 if (BASE !== './' && !BASE.endsWith('/')) BASE += '/';
 export default defineConfig({
   base: BASE,
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [cspPlugin(), swPlugin()],
   server: { host: '127.0.0.1', port: Number(process.env.PORT) || 5180, strictPort: true },
   preview: { host: '127.0.0.1', port: 5181, strictPort: true },

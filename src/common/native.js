@@ -25,6 +25,11 @@ export async function nativeSave(name, bytes, mime) {
   }
 }
 
+// 설치 파일 주소를 시스템 브라우저(다운로드)로 연다. 주소 검증은 네이티브에서도 한다.
+export function nativeOpenExternal(url) {
+  return DocBridge.openExternal({ url });
+}
+
 export function nativeShare(uri, mime) {
   return DocBridge.shareSaved({ uri, mime });
 }
