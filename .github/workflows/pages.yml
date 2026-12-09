@@ -1,4 +1,4 @@
-# main 브랜치에 푸시하면 GitHub Pages(https://gcode77.github.io/unified-doc-editor/)로 빌드하고 배포한다.
+# main 브랜치에 푸시하면 GitHub Pages(https://gcode77.github.io/alldoc/)로 빌드하고 배포한다.
 # 저장소 설정에서 Pages 의 Source 를 "GitHub Actions" 로 지정해 두어야 한다(저장소 주인 작업).
 name: Deploy Pages
 
@@ -26,7 +26,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Pages 하위 경로 빌드(BASE_PATH=/unified-doc-editor/), 결과는 dist-pages
+      # Pages 하위 경로 빌드(BASE_PATH=/alldoc/), 결과는 dist-pages
       - run: npm run build:pages
       - uses: actions/upload-pages-artifact@v3
         with:

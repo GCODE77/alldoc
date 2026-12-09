@@ -1,6 +1,6 @@
 # 인수인계 문서: 모두문서 AllDoc (프로젝트 이름: 통합 문서 편집기)
 
-> 2026-12-09 앱 이름이 "모두문서"(AllDoc)로 바뀌었다. 최신 APK는 release\모두문서.apk, 아이콘 원본은 src/assets/icon/alldoc.svg(scripts/make_icons.mjs 가 생성), 웹 배포는 .github/workflows/pages.yml 과 npm run build:pages(BASE_PATH=/unified-doc-editor/). 상세는 reportsename_icon_pages.md. 아래 본문의 옛 이름과 옛 APK 이름은 그 시점 기록이다.
+> 2026-12-09 앱 이름이 "모두문서"(AllDoc)로 바뀌었다. 최신 APK는 release\모두문서.apk, 아이콘 원본은 src/assets/icon/alldoc.svg(scripts/make_icons.mjs 가 생성), 웹 배포는 .github/workflows/pages.yml 과 npm run build:pages(BASE_PATH=/alldoc/). 상세는 reportsename_icon_pages.md. 아래 본문의 옛 이름과 옛 APK 이름은 그 시점 기록이다.
 
 작성 2026-12-09 (김순자, 7단계 완료 시점). 다른 세션이나 도구가 이어받을 때 이 파일을 먼저 읽는다. 상세 근거는 plan.md, research.md, reports\stage*.md, progress.md.
 

@@ -28,3 +28,5 @@
 - 2026-12-09 팀장 재검증(6단계 수정): npm test 140/140, 빌드 성공. 6단계 통과(독립 검증: 박말순 opus, 치명 0 중요 1 해결). 7단계 APK 착수(오너 일괄 진행 지시). 빌드 환경: JDK 17, Android SDK %LOCALAPPDATA%\Android\Sdk 존재.
 - 2026-12-09 7단계 APK 구현 완료: Capacitor 6.2.4, DocBridge 플러그인, release 서명(키는 프로젝트 밖 _keys\docedit), 연결 프로그램과 공유 인텐트, 라이선스 고지 추가, release\통합문서편집기.apk. 실기 실행 미확인. reports\stage7.md, HANDOFF.md.
 - 2026-12-09 오너 지시 3건: 앱 이름 모두문서(AllDoc), 아이콘(src/assets/icon/alldoc.svg 에서 scripts/make_icons.mjs 로 PWA와 안드로이드 생성, reports/icon_preview.png), GitHub Pages 하위 경로 빌드(BASE_PATH, OUT_DIR, .github/workflows/pages.yml). 하위 경로 preview 온라인과 오프라인 4형식 4/4, APK 재서명 release\모두문서.apk(verify 통과), npm test 140/140. 커밋과 푸시는 하지 않음. reports/rename_icon_pages.md.
+- 2026-12-09 배포: GitHub 공개 저장소 GCODE77/unified-doc-editor, Pages https://gcode77.github.io/unified-doc-editor/ (접속 200, 첫 화면 확인), 릴리즈 v1.0.0에 AllDoc-v1.0.apk(apksigner verify 통과). 실기기 미확인.
+- 2026-12-09 저장소 이름 alldoc으로 변경. 새 주소 https://github.com/GCODE77/alldoc , Pages https://gcode77.github.io/alldoc/ (옛 기록의 unified-doc-editor 는 변경 전 이름).
