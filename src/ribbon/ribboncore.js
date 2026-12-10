@@ -1,6 +1,9 @@
 // 리본 순수 논리(DOM 비의존, node 시험 가능).
 // 뷰어 계약(선택): ribbon() -> [{ tab, group, items: [{ label, icon, run, active?, disabled?, small? }] }]
 //   undo()/redo() 가 있으면 빠른 막대에 실행취소/다시실행이 나타난다(canUndo()/canRedo() 가 있으면 그 값으로 켜고 끈다).
+// 26단계 확장 항목(kind): 'select'(options + value() + run(값)), 'color'(color() + run(#RRGGBB|null)), 'menu'(items: [{label, run, active?}] 또는 함수),
+//   'grid'(rows, cols, run(행, 열)). 그룹 옵션: row(true 면 작은 단추를 줄로 묶음), show(함수, false 면 그룹 숨김), ctx(true 면 상황별 탭: 눈에 띄게 표시).
+//   뷰어 플래그 slimRibbon: true 면 우리 탭 줄은 숨기고 빠른 막대만 둔다(Univer 처럼 자체 리본이 있는 뷰어).
 // ribbon() 이 없거나 쓸 만한 항목이 하나도 없으면 null -> 호출한 쪽은 뷰어 자신의 도구 막대(폴백)를 그대로 둔다.
 
 const isFn = (f) => typeof f === 'function';
@@ -30,15 +33,33 @@ export function resolveRibbon(viewer, { extra = [], always = false } = {}) {
   const byTab = new Map();
   for (const g of [...spec, ...extra]) {
     if (!g || typeof g.tab !== 'string' || !g.tab || !Array.isArray(g.items)) continue;
-    const items = g.items.filter((it) => it && typeof it.label === 'string' && it.label && isFn(it.run));
+    if (isFn(g.show) && safe(() => g.show(), false) === false) continue;
+    const items = g.items.filter(validItem);
     if (!items.length) continue;
     let tab = byTab.get(g.tab);
-    if (!tab) { tab = { id: g.tab, label: g.tab, groups: [] }; byTab.set(g.tab, tab); tabs.push(tab); }
+    if (!tab) { tab = { id: g.tab, label: g.tab, groups: [], ctx: false }; byTab.set(g.tab, tab); tabs.push(tab); }
+    if (g.ctx) tab.ctx = true;
     let grp = tab.groups.find((x) => x.label === g.group);
-    if (!grp) { grp = { label: String(g.group || ''), items: [] }; tab.groups.push(grp); }
+    if (!grp) { grp = { label: String(g.group || ''), items: [], row: !!g.row }; tab.groups.push(grp); }
     grp.items.push(...items);
   }
   return tabs.length ? { tabs } : null;
+}
+
+export const ITEM_KINDS = ['button', 'select', 'color', 'menu', 'grid'];
+export function validItem(it) {
+  if (!it || typeof it.label !== 'string' || !it.label) return false;
+  const k = it.kind === undefined ? 'button' : it.kind;
+  if (!ITEM_KINDS.includes(k)) return false;
+  if (k === 'menu') return Array.isArray(it.items) || isFn(it.items);
+  if (k === 'select') return isFn(it.run) && (Array.isArray(it.options) || isFn(it.options));
+  if (k === 'grid') return isFn(it.run) && Number.isInteger(it.rows) && Number.isInteger(it.cols) && it.rows > 0 && it.cols > 0 && it.rows <= 20 && it.cols <= 20;
+  return isFn(it.run);
+}
+// 리본 구조가 바뀌었는지 비교하는 서명(탭, 그룹, 항목 글자). 같으면 다시 그리지 않고 상태만 고친다.
+export function ribbonSig(resolved) {
+  if (!resolved) return '';
+  return resolved.tabs.map((x) => x.id + '[' + x.groups.map((g) => g.label + ':' + g.items.map((i) => i.label).join(',')).join('|') + ']').join(';');
 }
 
 export function itemState(item) {

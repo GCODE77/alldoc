@@ -1,0 +1,167 @@
+// 워드 편집기 리본 정의(홈, 삽입, 레이아웃, 검토, 보기, 표 도구). 실제로 동작하는 명령만 넣는다.
+// 항목 형식은 ribbon/ribboncore.js 의 설명을 따른다.
+import { FONT_SIZES } from './fontsizes.js';
+import { FONT_CHOICES } from './commands.js';
+import { PAPER_NAMES } from './paper.js';
+import { t } from '../common/i18n.js';
+
+export function buildRibbon(ed, C, view) {
+  const st = () => ed.state();
+  const home = t('홈');
+  const ins = t('삽입');
+  const lay = t('레이아웃');
+  const rev = t('검토');
+  const vw = t('보기');
+  const tb = t('표 도구');
+  const noSel = () => !st().has;
+
+  const fontOptions = () => {
+    const cur = st().font;
+    const list = [...FONT_CHOICES];
+    if (cur && !list.includes(cur)) list.unshift(cur);
+    return list.map((n) => ({ value: n, label: n, css: "'" + n.replace(/[^\w\s\-가-힣]/g, '') + "'" }));
+  };
+  const sizeOptions = () => {
+    const cur = st().size;
+    const list = [...FONT_SIZES];
+    if (cur && !list.includes(cur)) { list.push(cur); list.sort((a, b) => a - b); }
+    return list.map((n) => ({ value: n, label: String(n) }));
+  };
+  const lineItems = [1, 1.15, 1.5, 2, 2.5, 3].map((v) => ({ label: String(v), run: () => C.lineSpacing(v) }));
+
+  return [
+    // ------------------------------------------------------------ 홈
+    { tab: home, group: t('실행 취소'), items: [
+      { label: t('실행취소'), icon: '↶', run: () => C.undo(), disabled: () => !ed.canUndo(), small: true },
+      { label: t('다시실행'), icon: '↷', run: () => C.redo(), disabled: () => !ed.canRedo(), small: true },
+    ] },
+    { tab: home, group: t('클립보드'), items: [
+      { label: t('붙여넣기'), icon: '📋', run: () => C.paste(), title: t('붙여넣기(Ctrl+V). 서식은 안전한 것만 남깁니다.') },
+      { label: t('잘라내기'), icon: '✂', run: () => C.cut(), disabled: noSel },
+      { label: t('복사'), icon: '⧉', run: () => C.copy(), disabled: noSel },
+      { label: t('서식 복사'), icon: '🖌', run: () => C.formatPainter(), active: () => C.painterActive(), disabled: noSel, title: t('글자 서식을 복사해 다른 글자에 입힙니다') },
+    ] },
+    { tab: home, group: t('글꼴'), items: [
+      { kind: 'select', label: t('글꼴'), options: fontOptions, value: () => st().font, run: (v) => C.fontName(v), width: 130, disabled: noSel },
+      { kind: 'select', label: t('글자 크기'), options: sizeOptions, value: () => st().size || '', run: (v) => C.fontSize(Number(v)), width: 56, disabled: noSel },
+      { label: t('크게'), icon: 'A▲', run: () => C.sizeStep(1), small: true, disabled: noSel, title: t('글자 크게') },
+      { label: t('작게'), icon: 'A▼', run: () => C.sizeStep(-1), small: true, disabled: noSel, title: t('글자 작게') },
+      { label: t('굵게'), icon: 'B', run: () => C.bold(), active: () => st().bold, small: true, disabled: noSel, title: t('굵게(Ctrl+B)') },
+      { label: t('기울임'), icon: 'I', run: () => C.italic(), active: () => st().italic, small: true, disabled: noSel, title: t('기울임(Ctrl+I)') },
+      { label: t('밑줄'), icon: 'U', run: () => C.underline(), active: () => st().underline, small: true, disabled: noSel, title: t('밑줄(Ctrl+U)') },
+      { label: t('취소선'), icon: 'S̶', run: () => C.strike(), active: () => st().strike, small: true, disabled: noSel },
+      { label: t('위 첨자'), icon: 'x²', run: () => C.sup(), active: () => st().sup, small: true, disabled: noSel },
+      { label: t('아래 첨자'), icon: 'x₂', run: () => C.sub(), active: () => st().sub, small: true, disabled: noSel },
+      { kind: 'color', label: t('글자색'), icon: 'A', defaultColor: '#ff0000', color: () => view.lastFore, run: (c) => { view.lastFore = c || view.lastFore; C.foreColor(c || '#000000'); }, noneLabel: t('자동(검정)'), disabled: noSel },
+      { kind: 'color', label: t('형광펜'), icon: '🖍', defaultColor: '#ffff00', color: () => view.lastHl, run: (c) => { if (c) view.lastHl = c; C.highlight(c); }, noneLabel: t('형광펜 없음'), disabled: noSel },
+      { label: t('서식 지우기'), icon: '⌫', run: () => C.clearFormat(), disabled: noSel, small: true, title: t('글자와 문단 서식을 지우고 본문으로 되돌립니다') },
+    ], row: true },
+    { tab: home, group: t('문단'), items: [
+      { label: t('글머리 기호'), icon: '•≡', run: () => C.list('bullet'), active: () => st().list === 'bullet', small: true, disabled: noSel },
+      { label: t('번호 목록'), icon: '1.≡', run: () => C.list('number'), active: () => st().list === 'number', small: true, disabled: noSel },
+      { label: t('내어쓰기'), icon: '⇤', run: () => C.indent(-1), small: true, disabled: noSel, title: t('들여쓰기 줄이기') },
+      { label: t('들여쓰기'), icon: '⇥', run: () => C.indent(1), small: true, disabled: noSel },
+      { label: t('왼쪽 맞춤'), icon: '⬅', run: () => C.align('left'), active: () => st().jc === 'left', small: true, disabled: noSel },
+      { label: t('가운데 맞춤'), icon: '↔', run: () => C.align('center'), active: () => st().jc === 'center', small: true, disabled: noSel },
+      { label: t('오른쪽 맞춤'), icon: '➡', run: () => C.align('right'), active: () => st().jc === 'right', small: true, disabled: noSel },
+      { label: t('양쪽 맞춤'), icon: '☰', run: () => C.align('both'), active: () => st().jc === 'both', small: true, disabled: noSel },
+      { kind: 'menu', label: t('줄 간격'), icon: '↕', items: lineItems, disabled: noSel },
+      { kind: 'menu', label: t('문단 간격'), icon: '⇕', items: [
+        { label: t('앞 간격 12pt 넣기'), run: () => C.spacing('before') },
+        { label: t('뒤 간격 12pt 넣기'), run: () => C.spacing('after') },
+        { label: t('앞뒤 간격 없애기'), run: () => C.spacing('none') },
+      ], disabled: noSel },
+      { kind: 'color', label: t('문단 음영'), icon: '▤', defaultColor: '#d9d9d9', color: () => view.lastShade, run: (c) => { if (c) view.lastShade = c; C.paraShade(c); }, noneLabel: t('음영 없음'), disabled: noSel },
+    ], row: true },
+    { tab: home, group: t('스타일'), items: [
+      { kind: 'select', label: t('스타일'), options: () => C.styleOptions(), value: () => C.styleKeyOf(st().style), run: (v) => C.setStyle(v), width: 100, disabled: noSel },
+    ] },
+    { tab: home, group: t('편집'), items: [
+      { label: t('찾기/바꾸기'), icon: '🔍', run: () => view.openFind(false), active: () => view.findOpen(), title: t('찾기(Ctrl+F), 바꾸기(Ctrl+H)') },
+    ] },
+
+    // ------------------------------------------------------------ 삽입
+    { tab: ins, group: t('표'), items: [
+      { kind: 'grid', label: t('표'), icon: '▦', rows: 8, cols: 8, run: (r, c) => C.insertTable(r, c), disabled: noSel, title: t('행과 열 수를 골라 표를 넣습니다') },
+    ] },
+    { tab: ins, group: t('그림'), items: [
+      { label: t('그림'), icon: '🖼', run: () => C.insertImage(), disabled: noSel, title: t('PNG, JPEG, GIF 그림 넣기') },
+    ] },
+    { tab: ins, group: t('링크'), items: [
+      { label: t('링크'), icon: '🔗', run: () => C.link(), disabled: noSel, title: t('링크 넣기(Ctrl+K)') },
+      { label: t('링크 해제'), icon: '⛓', run: () => C.unlink(), disabled: () => !st().link, small: true },
+    ] },
+    { tab: ins, group: t('나누기'), items: [
+      { label: t('쪽 나누기'), icon: '⤓', run: () => C.pageBreak(), disabled: noSel },
+      { label: t('가로줄'), icon: '―', run: () => C.hrule(), disabled: noSel },
+    ] },
+    { tab: ins, group: t('기호'), items: [
+      { label: t('특수문자'), icon: 'Ω', run: () => C.specialChar(), disabled: noSel },
+    ] },
+    { tab: ins, group: t('머리글/바닥글'), items: [
+      { label: t('머리글/바닥글'), icon: '▭', run: () => C.headerFooter(), title: t('머리글과 바닥글 글자, 쪽 번호') },
+    ] },
+
+    // ------------------------------------------------------------ 레이아웃
+    { tab: lay, group: t('쪽 설정'), items: [
+      { kind: 'menu', label: t('용지 크기'), icon: '📄', items: () => C.paperOptions().map((o) => ({ label: o.label, run: () => C.setPaper(o.name), active: () => C.pageInfo().paper === o.name })) },
+      { kind: 'menu', label: t('용지 방향'), icon: '⟳', items: [
+        { label: t('세로'), run: () => C.setOrientation(false), active: () => !C.pageInfo().landscape },
+        { label: t('가로'), run: () => C.setOrientation(true), active: () => C.pageInfo().landscape },
+      ] },
+      { kind: 'menu', label: t('여백'), icon: '▢', items: () => C.marginPresets().map((m) => ({ label: ({ normal: t('보통'), narrow: t('좁게'), moderate: t('약간 좁게'), wide: t('넓게') })[m.id] + ' (' + m.top + ' / ' + m.left + ' cm)', run: () => C.setMargins(m) })) },
+      { label: t('쪽 설정'), icon: '⚙', run: () => C.pageSetup(), title: t('용지, 방향, 여백을 숫자로 정하기') },
+    ] },
+
+    // ------------------------------------------------------------ 검토
+    { tab: rev, group: t('교정'), items: [
+      { label: t('글자 수'), icon: '123', run: () => C.wordCount() },
+    ] },
+    { tab: rev, group: t('메모'), items: [
+      { label: t('메모 보기'), icon: '💬', run: () => C.comments(), title: t('문서의 메모를 읽기만 합니다') },
+    ] },
+
+    // ------------------------------------------------------------ 보기
+    { tab: vw, group: t('문서 보기'), items: [
+      { label: t('쪽 보기'), icon: '📃', run: () => { C.setMode('page'); view.stateChanged(); }, active: () => ed.mode === 'page' },
+      { label: t('웹 보기'), icon: '🌐', run: () => { C.setMode('web'); view.stateChanged(); }, active: () => ed.mode === 'web' },
+      { label: t('눈금자'), icon: '📏', run: () => C.toggleRuler(), active: () => !!ed.rulerOn, disabled: () => ed.mode !== 'page' },
+    ] },
+    { tab: vw, group: t('확대/축소'), items: [
+      { label: t('확대'), icon: '＋', run: () => C.zoomIn() },
+      { label: t('축소'), icon: '－', run: () => C.zoomOut() },
+      { label: t('100%'), icon: '1:1', run: () => C.zoomReset() },
+      { label: t('폭 맞춤'), icon: '↔', run: () => C.zoomFit(), disabled: () => ed.mode !== 'page' },
+    ] },
+
+    // ------------------------------------------------------------ 표 도구(표 안에 있을 때만)
+    { tab: tb, ctx: true, show: () => st().inTable, group: t('행/열'), items: [
+      { label: t('위에 행 넣기'), icon: '⬒', run: () => C.rowAbove() },
+      { label: t('아래에 행 넣기'), icon: '⬓', run: () => C.rowBelow() },
+      { label: t('왼쪽에 열 넣기'), icon: '◧', run: () => C.colLeft() },
+      { label: t('오른쪽에 열 넣기'), icon: '◨', run: () => C.colRight() },
+      { label: t('행 지우기'), icon: '⊟', run: () => C.rowDelete() },
+      { label: t('열 지우기'), icon: '⊟', run: () => C.colDelete() },
+      { label: t('표 지우기'), icon: '🗑', run: () => C.tableDelete() },
+    ] },
+    { tab: tb, ctx: true, show: () => st().inTable, group: t('칸'), items: [
+      { label: t('칸 합치기'), icon: '⊞', run: () => C.merge(), title: t('끌어서 고른 칸들을 하나로 합칩니다') },
+      { label: t('칸 나누기'), icon: '⊡', run: () => C.split(), title: t('합쳐진 칸을 원래대로 나눕니다') },
+      { kind: 'color', label: t('칸 배경'), icon: '▧', defaultColor: '#ffe699', color: () => view.lastCell, run: (c) => { if (c) view.lastCell = c; C.cellShade(c); }, noneLabel: t('배경 없음') },
+    ] },
+    { tab: tb, ctx: true, show: () => st().inTable, group: t('테두리'), items: [
+      { kind: 'menu', label: t('테두리'), icon: '▦', items: [
+        { label: t('모든 테두리'), run: () => C.borders('all') },
+        { label: t('바깥 테두리'), run: () => C.borders('outer') },
+        { label: t('위쪽 테두리'), run: () => C.borders('top') },
+        { label: t('아래쪽 테두리'), run: () => C.borders('bottom') },
+        { label: t('왼쪽 테두리'), run: () => C.borders('left') },
+        { label: t('오른쪽 테두리'), run: () => C.borders('right') },
+        { sep: true, label: '-' },
+        { label: t('테두리 없음'), run: () => C.borders('none') },
+      ] },
+    ] },
+  ];
+}
+
+export { PAPER_NAMES };

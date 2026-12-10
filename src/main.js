@@ -75,6 +75,10 @@ function refreshState() {
   btnSave.classList.toggle('primary', T.tabs.length > 0);
   btnOpen.classList.toggle('primary', T.tabs.length === 0);
   appEl.dataset.mode = a ? 'doc' : 'home';
+  // 26단계: 문서를 열면 왼쪽 사이드바는 자동으로 접는다(토글 단추로 다시 펼칠 수 있고, 이 상태는 저장하지 않는다)
+  if (!a) sbDocOpen = false;
+  appEl.classList.toggle('sb-doc-hide', !!a && !sbDocOpen);
+  if (a && !narrowMq.matches) btnSidebar.setAttribute('aria-expanded', String(sbDocOpen));
   quickbar.hidden = !a;
   renderTabs();
   if (ribbon) ribbon.refresh();
@@ -231,7 +235,7 @@ function makeHooks(getTab) {
     },
     toast: (m, isError) => showToast(m, { kind: isError ? 'error' : 'ok' }),
     // 21단계: 뷰어의 리본 항목 상태(눌림, 사용 가능)가 바뀌었을 때 다시 그리게 한다
-    ribbonChanged: () => { if (ribbon) ribbon.refresh(); },
+    ribbonChanged: (light) => { if (ribbon) { if (light && ribbon.sync) ribbon.sync(); else ribbon.refresh(); } },
     // 변환 결과 등 새 문서를 새 탭으로 연다(PDF -> 한글 변환)
     openAsTab: (name, bytes, mime) => requestOpen(new File([bytes], name, { type: mime || '' })),
     // 쪽 관리에서 "적용": 이 탭의 문서를 새 PDF 로 다시 만든다. 아직 저장하지 않았으면 변경 있음 상태로 둔다.
@@ -797,7 +801,14 @@ function closeDrawer() {
   backdrop.hidden = true;
   btnSidebar.setAttribute('aria-expanded', String(!appEl.classList.contains('sb-collapsed') && !narrowMq.matches));
 }
+let sbDocOpen = false; // 문서 화면에서 사용자가 사이드바를 펼쳤는지(저장하지 않음)
 function toggleSidebar() {
+  if (!narrowMq.matches && appEl.dataset.mode === 'doc') {
+    sbDocOpen = !sbDocOpen;
+    appEl.classList.toggle('sb-doc-hide', !sbDocOpen);
+    btnSidebar.setAttribute('aria-expanded', String(sbDocOpen));
+    return;
+  }
   if (narrowMq.matches) {
     const open = !drawerOpen();
     appEl.classList.toggle('sb-drawer', open);

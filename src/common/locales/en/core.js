@@ -52,7 +52,7 @@ export default {
   "Mermaid 11.13.0 와 번들 의존 패키지 55개(d3 계열, cytoscape, katex, dagre-d3-es, dompurify, langium, chevrotain 등) (Mermaid 다이어그램 미리보기)": "Mermaid 11.13.0 and 55 bundled dependencies (d3 family, cytoscape, katex, dagre-d3-es, dompurify, langium, chevrotain, etc.) (Mermaid diagram preview)",
   "Univer 0.25.1 (@univerjs/* 52개)와 의존 패키지(react 19, rxjs, radix-ui, numfmt, opentype.js 등) (엑셀/CSV 편집기)": "Univer 0.25.1 (52 @univerjs/* packages) and dependencies (react 19, rxjs, radix-ui, numfmt, opentype.js, etc.) (spreadsheet/CSV editor)",
   "Apache-2.0 (Univer), MIT, ISC, BSD-3-Clause 등. 독점 @univerjs-pro 패키지는 쓰지 않음": "Apache-2.0 (Univer), MIT, ISC, BSD-3-Clause, etc. The proprietary @univerjs-pro packages are not used",
-  "Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록. 이음오피스(Mainfunc, Inc., Apache-2.0)의 create-univer.ts 를 옮겨 쓴 파일 1개와 그 NOTICE 포함": "Copyright DreamNum Co., Ltd. and Univer contributors, full text below. Includes one file ported from create-univer.ts of IeumOffice (Mainfunc, Inc., Apache-2.0) and its NOTICE",
+  "Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록. 이음오피스(Mainfunc, Inc., Apache-2.0)의 create-univer.ts 와 워드 편집기용 작은 계산 파일(글자 수, 글자 크기, 용지, 목록 모양)을 옮겨 쓴 파일과 그 NOTICE 포함": "Copyright DreamNum Co., Ltd. and Univer contributors, full text below. Includes create-univer.ts and small word-editor helper files (word count, font sizes, paper sizes, list presets) ported from IeumOffice (Mainfunc, Inc., Apache-2.0), and its NOTICE",
   "Mermaid 다이어그램": "Mermaid diagram",
   "Mozilla Foundation 외 pdf.js 기여자": "Mozilla Foundation and pdf.js contributors",
   "NanumGothic Regular (나눔고딕)": "NanumGothic Regular",

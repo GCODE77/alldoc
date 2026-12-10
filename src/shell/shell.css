@@ -32,7 +32,7 @@
 .shell-body { flex: 1; display: flex; min-width: 0; position: relative; }
 .shell-body > main { flex: 1 1 0; min-width: 0; }
 .sidebar { flex: none; width: 248px; position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; overflow-y: auto; padding: 10px 8px; background: #fff; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-.sb-collapsed .sidebar { display: none; }
+.sb-collapsed .sidebar, .sb-doc-hide .sidebar { display: none; }
 .sb-backdrop { display: none; }
 .sb-brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 10px; }
 .sb-name { font-weight: 700; font-size: 17px; color: #123a8a; }
@@ -57,7 +57,7 @@
 .sb-clear { width: 100%; min-height: 36px; font-size: 13px; }
 @media (max-width: 800px) {
   .sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 40; width: min(82vw, 300px); transform: translateX(-102%); transition: transform .18s ease; box-shadow: 4px 0 18px rgba(0,0,0,.25); }
-  .sb-collapsed .sidebar { display: flex; }
+  .sb-collapsed .sidebar, .sb-doc-hide .sidebar { display: flex; }
   .sb-drawer .sidebar { transform: none; }
   .sb-drawer .sb-backdrop { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(0,0,0,.4); }
   .sb-backdrop[hidden] { display: none !important; }
@@ -258,4 +258,38 @@
   /* 화면 그대로 인쇄(발표 자료, 한글, 전자책): 앱의 바깥 장식을 숨기고 열려 있는 문서만 흐르게 한다 */
   html.print-screen .topbar, html.print-screen .quickbar, html.print-screen .ribbon, html.print-screen .sidebar, html.print-screen .sb-backdrop, html.print-screen #home, html.print-screen #pdftools-host, html.print-screen .tab-pane[hidden], html.print-screen .toast, html.print-screen .overlay { display: none !important; }
   html.print-screen #app, html.print-screen .shell-body, html.print-screen #view, html.print-screen .tab-pane { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static !important; }
+}
+
+/* 26단계: 리본 확장 항목(선택, 색, 메뉴, 표 크기 격자), 줄 배치, 상황별 탭, 팝업 */
+.rb-items.rows { flex-wrap: wrap; align-content: flex-start; max-width: 620px; gap: 2px 2px; }
+.rb-items.rows .rb-btn { min-height: 36px; min-width: 36px; flex-direction: row; padding: 2px 8px; }
+.rb-items.rows .rb-btn .rb-label { display: none; }
+.rb-items.rows .rb-btn.small .rb-label { display: none; }
+.rb-items.rows .rb-ico { font-size: 16px; }
+.rb-tab.ctx { color: #7a3a00; background: #fff3e0; }
+.rb-tab.ctx.on { border-bottom-color: #e67e22; }
+.rb-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 36px; min-width: 56px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 14px; }
+.rb-select-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.rb-select-arrow, .rb-caret { font-size: 10px; color: var(--muted); }
+.rb-split { display: inline-flex; align-items: stretch; }
+.rb-split .rb-btn { min-width: 40px; }
+.rb-arrow { min-width: 18px; min-height: 36px; padding: 0 2px; border: 0; background: transparent; font-size: 11px; }
+.rb-colorbar { display: block; height: 4px; margin-top: 1px; border-radius: 1px; }
+.rb-popup { position: fixed; z-index: 90; min-width: 150px; max-width: 92vw; max-height: 60vh; overflow: auto; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.22); display: flex; flex-direction: column; }
+.rb-popup.rb-list { max-height: 50vh; }
+.rb-menuitem { display: block; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 14px; white-space: nowrap; }
+.rb-menuitem:hover:not(:disabled), .rb-menuitem:focus-visible { background: #e3ecff; }
+.rb-menuitem.on { background: #dbe7ff; font-weight: 700; }
+.rb-sep { height: 1px; margin: 4px 0; background: #e1e5ec; }
+.rb-swatches { display: grid; grid-template-columns: repeat(6, 28px); gap: 4px; padding: 4px; }
+.rb-swatch { min-width: 28px; min-height: 28px; width: 28px; height: 28px; padding: 0; border: 1px solid #b8bec9; border-radius: 4px; }
+.rb-gridpop { padding: 8px; }
+.rb-gridinfo { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.rb-grid { display: grid; gap: 2px; }
+.rb-gcell { min-width: 22px; min-height: 22px; width: 22px; height: 22px; padding: 0; border: 1px solid #b8bec9; border-radius: 2px; background: #fff; }
+.rb-gcell.on { background: #bcd3ff; border-color: var(--accent); }
+@media (max-width: 800px) {
+  .rb-items.rows { max-width: 360px; }
+  .rb-gcell { min-width: 28px; min-height: 28px; width: 28px; height: 28px; }
+  .rb-grid { grid-template-columns: repeat(8, 28px) !important; }
 }

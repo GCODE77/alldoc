@@ -64,7 +64,7 @@ export const VIEWERS = {
   // 한글은 rhwp(WASM)라서 한글 파일을 열 때만 내려받는다
   hwpx: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwpx'),
   hwp: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwp'),
-  docx: async (container, ctx) => (await import('../docx/docxview.js')).mountDocx(container, ctx),
+  docx: async (container, ctx) => (await import('../docx/docxview.js')).mountDocx(container, ctx), // 26단계: 워드 편집기(읽을 수 없는 구조는 docxlegacy.js 로)
   epub: async (container, ctx) => (await import('../epub/epubview.js')).mountEpub(container, ctx),
   xmind: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   mm: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),

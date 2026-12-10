@@ -1,9 +1,12 @@
-// docx 뷰어와 글자 수정 (2차 묶음). 보기는 mammoth(BSD-2-Clause, docx 를 읽기 좋은 HTML 로 변환), 글자 수정과 저장은 document.xml 직접 수정(docxmodel.js).
-// 형식은 이 파일을 열 때만 동적으로 내려받는다.
-import mammoth from 'mammoth';
-import { openDocx, setParagraph, saveDocx } from './docxmodel.js';
-import { sanitizeHtml } from '../common/sanitize.js';
+// 워드(.docx) 편집기 화면(26단계). 문서를 쪽 모양으로 보여 주며 직접 고치고, 리본(홈/삽입/레이아웃/검토/보기/표 도구)을 낸다.
+// 읽을 수 없는 구조의 문서는 2차 묶음의 글자 수정 뷰어(docxlegacy.js)로 연다. 이 파일은 docx 를 열 때만 동적으로 내려받는다.
+import { openPackage, lossList, DOCX_MIME } from './pkg.js';
+import { createEditor } from './editor.js';
+import { createCommands } from './commands.js';
+import { buildRibbon } from './ribbonspec.js';
+import { textStats } from './wordcount.js';
 import { formatSize } from '../common/fileio.js';
+import { askConfirm } from '../common/ui.js';
 import { t } from '../common/i18n.js';
 
 function el(tag, attrs = {}, text) {
@@ -13,116 +16,161 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
-const MAX_PARAS = 300;
+export async function mountDocx(container, hooks) {
+  const { name, bytes, setSaveEnabled, ribbonChanged, toast } = hooks;
+  let pkg;
+  try {
+    pkg = await openPackage(bytes);
+  } catch (e) {
+    // 지원하지 않는 구조(너무 큰 본문 등)와 손상된 파일은 옛 글자 수정 뷰어로 시도한다. 그것도 못 열면 그쪽이 오류를 알린다.
+    const legacy = await import('./docxlegacy.js');
+    return legacy.mountDocx(container, hooks);
+  }
 
-export async function mountDocx(container, { name, bytes, setSaveEnabled, startedAt }) {
-  const model = await openDocx(bytes);
-  let sel = -1;
+  const root = el('div', { class: 'dx-root dx-edit', id: 'dx-root' });
+  const f = pkg.features;
+  const info = el('div', { class: 'fileinfo', id: 'dx-info' }, name + ' | ' + formatSize(bytes.length));
+  const chips = [];
+  if (f.fields) chips.push(t('필드 {n}', { n: f.fields }));
+  if (f.drawings) chips.push(t('그림·도형 {n}', { n: f.drawings }));
+  if (f.tracked) chips.push(t('변경 내용 {n}', { n: f.tracked }));
+  if (f.equations) chips.push(t('수식 {n}', { n: f.equations }));
+  if (f.textboxes) chips.push(t('글상자 {n}', { n: f.textboxes }));
+  if (f.notes) chips.push(t('각주·미주 {n}', { n: f.notes }));
+  if (f.controls) chips.push(t('콘텐츠 컨트롤 {n}', { n: f.controls }));
+  const notes = [];
+  if (chips.length) notes.push(t('이 편집기에서 바꿀 수 없는 요소({list})는 표시만 하고, 저장해도 그대로 보존됩니다. 표시 모양은 워드와 다를 수 있습니다.', { list: chips.join(', ') }));
+  if (pkg.trackRevisions) notes.push(t('이 문서는 변경 내용 추적이 켜져 있습니다. 여기서 고친 내용은 추적 기록 없이 반영됩니다.'));
+  const noticeEls = notes.map((m, i) => el('div', { class: 'notice', id: 'dx-notice' + (i ? i : '') }, m));
 
-  const root = el('div', { class: 'dx-root', id: 'dx-root' });
-  const info = el('div', { class: 'fileinfo', id: 'dx-info' }, name + ' | ' + t('문단 {n}개', { n: model.paras.length }) + ' | ' + t('그림 {n}개', { n: model.media }) + ' | ' + formatSize(bytes.length));
-  const notice = el('div', { class: 'notice', id: 'dx-notice' });
-  notice.textContent =
-    t('글자만 수정할 수 있습니다(표 칸 글자 포함). 그림, 서식, 머리글과 바닥글, 글상자는 바꾸지 않습니다. 서식이 섞인 문단은 고친 부분만 바뀌고, 새로 넣은 글자는 바로 앞 글자의 서식을 따릅니다. 미리보기는 워드와 다르게 보일 수 있고 머리글과 바닥글은 보이지 않습니다.');
-  const preview = el('div', { class: 'dx-preview', id: 'dx-preview', 'aria-label': t('문서 미리보기') });
-  const warn = el('div', { class: 'notice', id: 'dx-warn', hidden: '' }, t('미리보기를 만들지 못했습니다. 아래 문단 목록으로 수정할 수 있습니다.'));
-  const listTitle = el('div', { class: 'pp-title' }, t('문단 (눌러서 수정)'));
-  const list = el('div', { class: 'pp-list', id: 'dx-list' });
-  const fbar = el('div', { class: 'pp-edit' });
-  const input = el('input', { class: 'pp-input', id: 'dx-input', type: 'text', 'aria-label': t('문단 글자'), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done' });
-  const btnOk = el('button', { type: 'button', id: 'dx-ok', class: 'accent' }, t('확인'));
-  const btnCancel = el('button', { type: 'button', id: 'dx-cancel' }, t('취소'));
-  fbar.append(input, btnOk, btnCancel);
-  const status = el('div', { class: 'xl-status', id: 'dx-status', role: 'status' });
-  root.append(info, notice, preview, warn, listTitle, list, fbar, status);
+  // 찾기/바꾸기 줄
+  const findBar = el('div', { class: 'dx-findbar', id: 'dx-findbar', hidden: '' });
+  const fIn = el('input', { type: 'text', id: 'dx-find', 'aria-label': t('찾을 글자'), placeholder: t('찾을 글자'), autocomplete: 'off', spellcheck: 'false' });
+  const rIn = el('input', { type: 'text', id: 'dx-replace', 'aria-label': t('바꿀 글자'), placeholder: t('바꿀 글자'), autocomplete: 'off', spellcheck: 'false' });
+  const mcLab = el('label', { class: 'dx-mc' });
+  const mc = el('input', { type: 'checkbox', id: 'dx-matchcase' });
+  mcLab.append(mc, el('span', {}, t('대소문자 구분')));
+  const bPrev = el('button', { type: 'button', id: 'dx-fprev' }, t('이전'));
+  const bNext = el('button', { type: 'button', id: 'dx-fnext' }, t('다음'));
+  const bRep = el('button', { type: 'button', id: 'dx-frep' }, t('바꾸기'));
+  const bAll = el('button', { type: 'button', id: 'dx-frepall' }, t('모두 바꾸기'));
+  const bClose = el('button', { type: 'button', id: 'dx-fclose', 'aria-label': t('닫기') }, '✕');
+  const fCount = el('span', { class: 'dx-fcount', id: 'dx-fcount', role: 'status' });
+  findBar.append(fIn, rIn, mcLab, bPrev, bNext, bRep, bAll, fCount, bClose);
+
+  const host = el('div', { class: 'dx-host', id: 'dx-host' });
+  const status = el('div', { class: 'dx-status', id: 'dx-status', role: 'status' });
+  root.append(info, ...noticeEls, findBar, host, status);
   container.appendChild(root);
 
-  let seq = 0;
-  async function renderPreview() {
-    const my = ++seq;
-    try {
-      const u8 = await saveDocx(model); // 수정이 반영된 현재 문서
-      const buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
-      const r = await mammoth.convertToHtml({ arrayBuffer: buf });
-      if (my !== seq) return;
-      preview.replaceChildren(sanitizeHtml(r.value));
-      warn.hidden = true;
-    } catch {
-      if (my === seq) warn.hidden = false;
-    }
+  const view = { lastFore: '#c00000', lastHl: '#ffff00', lastShade: '#d9d9d9', lastCell: '#ffe699', open: false };
+  let ed = null;
+  let C = null;
+  let disposed = false;
+  const sync = () => { if (!disposed && ribbonChanged) ribbonChanged(true); };
+  const dirty = () => { if (setSaveEnabled) setSaveEnabled(true); };
+
+  function updateStatus() {
+    if (!ed) return;
+    const s = ed.stats;
+    const bits = [];
+    if (s) bits.push(t('단어 {n}', { n: s.words }), t('글자 {n}', { n: s.charsWithSpaces }), t('약 {n}쪽', { n: s.pages }));
+    bits.push(Math.round(ed.zoom * 100) + '%', ed.mode === 'page' ? t('쪽 보기') : t('웹 보기'));
+    status.textContent = bits.join(' | ');
   }
 
-  function buildList() {
-    list.replaceChildren();
-    model.paras.slice(0, MAX_PARAS).forEach((p, i) => {
-      const b = el('button', { type: 'button', class: 'pp-item', 'data-i': String(i), 'aria-pressed': String(i === sel) });
-      b.textContent = (p.inTable ? t('[표] ') : '') + p.text;
-      b.addEventListener('click', () => choose(i));
-      list.appendChild(b);
-    });
-    if (model.paras.length === 0) list.appendChild(el('div', { class: 'fileinfo', id: 'dx-empty' }, t('고칠 수 있는 글자가 없습니다.')));
-    if (model.paras.length > MAX_PARAS) list.appendChild(el('div', { class: 'fileinfo' }, t('앞의 {n}개 문단만 보입니다.', { n: MAX_PARAS })));
-  }
-  function choose(i) {
-    sel = i;
-    input.value = model.paras[i].text;
-    status.textContent = '';
-    for (const b of list.children) if (b.dataset.i !== undefined) b.setAttribute('aria-pressed', String(Number(b.dataset.i) === i));
-    input.focus();
-  }
-  async function commit() {
-    if (sel < 0) {
-      status.textContent = t('고칠 문단을 먼저 눌러 주세요.');
-      return;
-    }
-    if (input.value === model.paras[sel].text) {
-      status.textContent = t('바뀐 내용이 없습니다.');
-      return;
-    }
-    try {
-      setParagraph(model, sel, input.value);
-    } catch {
-      status.textContent = t('이 문단을 고치지 못했습니다.');
-      status.classList.add('err');
-      return;
-    }
-    status.classList.remove('err');
-    input.value = model.paras[sel].text;
-    setSaveEnabled(true);
-    status.textContent = t('문단을 바꿨습니다.');
-    const b = list.querySelector('[data-i="' + sel + '"]');
-    if (b) b.textContent = (model.paras[sel].inTable ? t('[표] ') : '') + model.paras[sel].text;
-    input.blur();
-    renderPreview();
-  }
-  btnOk.addEventListener('click', commit);
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      commit();
-    } else if (e.key === 'Escape') {
-      input.value = sel >= 0 ? model.paras[sel].text : '';
-      input.blur();
-    }
+  ed = createEditor(host, pkg, {
+    onDirty: dirty,
+    onState: (light) => { updateStatus(); sync(); void light; },
   });
-  btnCancel.addEventListener('click', () => {
-    input.value = sel >= 0 ? model.paras[sel].text : '';
-    input.blur();
-    status.textContent = t('편집을 취소했습니다.');
+  C = createCommands(ed, {
+    toast: (m, isErr) => (toast ? toast(m, isErr) : undefined),
+    sync,
+    dirty,
+    statsOf: (txt) => textStats([txt]),
   });
+  // 좁은 화면은 웹 보기로 시작한다(쪽 폭이 화면보다 넓어 가로로 밀리는 것을 막는다)
+  if (window.innerWidth < 700) ed.setMode('web');
+  ed.fit();
+  view.stateChanged = () => { updateStatus(); sync(); };
+  view.findOpen = () => !findBar.hidden;
+  view.openFind = (withReplace) => {
+    findBar.hidden = false;
+    rIn.hidden = !withReplace && !rIn.value;
+    bRep.hidden = rIn.hidden;
+    bAll.hidden = rIn.hidden;
+    const sel = ed.selectionText();
+    if (sel && sel.length < 100 && !sel.includes('\n')) fIn.value = sel;
+    fIn.focus();
+    try { fIn.select(); } catch { /* 무시 */ }
+    ed.fit();
+    sync();
+  };
+  ed.onFindKey = (rep) => view.openFind(rep);
+  const closeFind = () => { findBar.hidden = true; C.findReset(); fCount.textContent = ''; ed.focus(); ed.fit(); sync(); };
+  const runFind = (dir) => {
+    const q = fIn.value;
+    if (!q) { fCount.textContent = ''; return; }
+    const r = C.find(q, mc.checked, dir);
+    fCount.textContent = r.count ? r.index + ' / ' + r.count : t('찾을 수 없습니다');
+  };
+  fIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runFind(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') closeFind(); });
+  rIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bRep.click(); } else if (e.key === 'Escape') closeFind(); });
+  fIn.addEventListener('input', () => { C.findReset(); const n = fIn.value ? C.findCount(fIn.value, mc.checked) : 0; fCount.textContent = fIn.value ? (n ? t('{n}개 찾음', { n }) : t('찾을 수 없습니다')) : ''; });
+  mc.addEventListener('change', () => fIn.dispatchEvent(new Event('input')));
+  bPrev.addEventListener('click', () => runFind(-1));
+  bNext.addEventListener('click', () => runFind(1));
+  bRep.addEventListener('click', () => {
+    if (!fIn.value) return;
+    const r = C.replaceOne(fIn.value, rIn.value, mc.checked);
+    fCount.textContent = r.count ? r.index + ' / ' + r.count : t('찾을 수 없습니다');
+  });
+  bAll.addEventListener('click', () => {
+    if (!fIn.value) return;
+    const n = C.replaceAll(fIn.value, rIn.value, mc.checked);
+    fCount.textContent = n ? t('{n}개를 바꿨습니다', { n }) : t('찾을 수 없습니다');
+  });
+  bClose.addEventListener('click', closeFind);
 
-  buildList();
-  await renderPreview();
-  const openMs = Math.round(performance.now() - (startedAt || performance.now()));
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => ed.fit()) : null;
+  if (ro) { ro.observe(document.documentElement); const rb = document.getElementById('ribbon'); if (rb) ro.observe(rb); }
+  requestAnimationFrame(() => { ed.fit(); updateStatus(); });
+  const openMs = Math.round(performance.now() - (hooks.startedAt || performance.now()));
+  let warned = false;
 
   return {
     canSave: false,
     dynamicSave: true,
+    get lossyWarn() { return lossList(pkg).length > 0; },
+    async confirmSave() {
+      if (warned) return true;
+      const loss = lossList(pkg);
+      if (!loss.length) return true;
+      const items = loss.map((x) => (x.code === 'track' ? t('변경 내용 추적 기록 없이 반영됨') : x.code));
+      const ok = await askConfirm(t('저장하면 달라지는 내용이 있습니다: {list}. 원본 파일은 바뀌지 않고 수정본은 새 이름으로 저장됩니다. 저장할까요?', { list: items.join(', ') }), { okLabel: t('저장'), title: t('저장 전 확인') });
+      if (ok) warned = true;
+      return !!ok;
+    },
+    undo: () => { ed.undo(); },
+    redo: () => { ed.redo(); },
+    canUndo: () => ed.canUndo(),
+    canRedo: () => ed.canRedo(),
+    ribbon: () => buildRibbon(ed, C, view),
     async getSave() {
-      return { bytes: await saveDocx(model), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+      ed.checkpoint();
+      const out = await pkg.save(ed.getBlocks());
+      return { bytes: out, mime: DOCX_MIME };
     },
     getState() {
-      return { paras: model.paras.length, openMs, dirty: model.dirty };
+      return { paras: ed.body.querySelectorAll('p').length, openMs, dirty: ed.canUndo() };
+    },
+    onShow() { ed.fit(); updateStatus(); },
+    onHide() { ed.checkpoint(); },
+    dispose() {
+      disposed = true;
+      if (ro) ro.disconnect();
+      ed.dispose();
+      pkg.dispose();
     },
   };
 }

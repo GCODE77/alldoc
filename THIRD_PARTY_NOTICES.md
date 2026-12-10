@@ -56,6 +56,7 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 ## 가져온 코드와 설계 참고
 
 * 가져온 코드(Apache-2.0): src/xlsx/univer/createuniver.js 는 오픈소스 이음오피스(IeumOffice, https://github.com/pblsketch/ieumoffice)의 apps/sheets/src/renderer/create-univer.ts 를 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처와 변경 표시를 두었고, Apache-2.0 전문과 원본 NOTICE 전문은 src/assets/licenses/univer-bundle.LICENSE 와 앱의 "오픈소스 라이선스" 화면에 있다.
+* 가져온 코드(Apache-2.0, 26단계 워드 편집기): src/docx/wordcount.js(apps/docs/src/renderer/word-count.ts), src/docx/fontsizes.js(font-sizes.ts), src/docx/paper.js(packages/print-layout/src/paper.ts), src/docx/numbering.js 의 목록 모양 함수 bulletPresetLevels/numberPresetLevels/formatNumber(list-presets.ts)는 이음오피스(IeumOffice)에서 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 각 파일 머리에 출처와 변경 표시를 두었다. 나머지 워드 편집기 코드(src/docx/ 의 pkg, read, write, fmt, styles, tableops, dom, editor, commands, ribbonspec, docxview)는 이 프로젝트에서 새로 작성했고 이음오피스의 docx-engine 은 가져오지 않았다. NOTICE 전문은 아래 요약과 앱의 "오픈소스 라이선스" 화면에 있다.
 * 원본 NOTICE 요약: "GenOffice, Copyright 2026 Mainfunc, Inc. This product includes software developed at Mainfunc, Inc." 나머지 항목(Unicode 데이터, OOXML 스키마, A2UI, 브랜드 그림, 슬라이드 서식 글꼴 등)은 이 앱이 가져오지 않은 파일에 관한 것이다.
 * 그 밖의 엑셀 변환 코드(src/xlsx/univer/convert.js, csv.js, lossy.js)와 src/xlsx/sheetview.js 는 이 프로젝트에서 새로 작성했다.
 * zip 폭탄 방지 관문(src/common/zipgate.js)은 같은 저장소의 zip-gate 가 쓰는 방식(압축 선언 크기를 믿지 않고 실제로 풀어 확인)을 참고해 새로 작성했다(코드 복사 없음).

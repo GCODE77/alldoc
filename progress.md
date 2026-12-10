@@ -101,3 +101,10 @@
 ## 2026-12-10 25단계 엑셀/CSV 편집기를 Univer 로 교체 [Sonnet · default]
 * Univer 0.25.1(Apache-2.0, 개별 preset 10개)로 엑셀 보기를 교체: 한국어 클래식 리본, 수식줄, 시트 탭, 확대, 필터/정렬/조건부 서식/유효성/찾기 바꾸기/메모/하이퍼링크. csv/tsv 도 같은 편집기로 열고 같은 형식으로 저장. xlsx 변환(값, 수식, 서식, 병합, 크기, 틀 고정, 여러 시트, 링크, 메모, 유효성, 조건부 서식, 필터, 이름 정의), 사라지는 내용은 저장 전 경고, 지연 청크(서비스 워커 미리 캐시 제외), 이음오피스 create-univer 를 옮긴 파일 1개와 라이선스 고지.
 * npm test 485/485, npm run build 통과, check:licenses 통과, i18n ko/en 908 일치. 자세한 내용·한계: reports/stage25_sheets.md. 커밋/태그/버전 변경 없음.
+
+## 2026-12-10 26단계 워드(.docx) 편집기 + 전체 리본 [Sonnet · default]
+* 새 편집기(src/docx/: pkg, read, write, fmt, styles, numbering, tableops, dom, editor, commands, ribbonspec, docxview): 쪽/웹 보기, 눈금자, 확대, 글꼴·크기·굵게 등 글자 서식, 문단(정렬·목록·들여쓰기·줄 간격·음영·스타일), 표(삽입·행/열·병합·테두리·배경), 그림·링크·쪽 나누기·가로줄·특수문자, 머리글/바닥글, 쪽 설정, 글자 수, 메모 보기, 찾기/바꾸기. 읽을 수 없는 구조는 옛 뷰어(docxlegacy.js)로 연다.
+* 저장: 바뀌지 않은 블록은 원문 XML 그대로(서명 비교), 바뀐 문단/표만 원래 rPr/pPr 에서 바뀐 속성만 고쳐 다시 만든다. 편집 없이 저장하면 샘플 5개 모두 document.xml 이 글자 그대로 같다.
+* 리본 계약 확장(select/color/menu/grid, 줄 그룹, 상황별 표 도구 탭, sync, slimRibbon). 셸: 문서 탭이면 사이드바 자동 접기, Univer 표는 빠른 막대만(내보내기 메뉴).
+* 새 의존성 없음. 이음오피스에서 옮긴 작은 파일 4개(NOTICE 고지). docxview 청크 122KB(gzip 43KB), 서비스 워커 미리 캐시에서 제외(지연 전용).
+* npm test 511/511, build 통과, check:licenses 통과, i18n ko/en 1082 일치. 자세한 내용·한계: reports/stage26_docs.md. 커밋/태그/버전 변경 없음.

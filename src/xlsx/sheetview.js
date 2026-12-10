@@ -219,6 +219,7 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     undo: () => { univerAPI.undo(); },
     redo: () => { univerAPI.redo(); },
     ribbon: () => [],
+    slimRibbon: true, // 26단계: Univer 의 자체 리본이 주 리본이므로 우리 쪽은 빠른 막대(저장, 다운로드, 자동 저장, 내보내기)만 둔다
     async getSave() {
       const snap = workbook.save();
       if (isCsv) {

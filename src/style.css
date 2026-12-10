@@ -418,3 +418,38 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .sv-host { position: relative; flex: none; width: 100%; min-height: 260px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
 .sv-root .notice { flex: none; }
 .sv-root .fileinfo { flex: none; }
+
+/* 26단계: 워드 편집기(쪽 보기/웹 보기, 눈금자, 찾기 줄, 상태 줄) */
+.dx-edit { gap: 6px; }
+.dx-host { position: relative; min-width: 0; }
+.dx-scroll { overflow: auto; background: #e9ecf2; border: 1px solid var(--line); border-radius: 8px; padding: 12px 8px; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom; }
+.dx-zoom { transform-origin: top left; display: flex; flex-direction: column; align-items: center; min-width: min-content; }
+.dx-page { background: #fff; color: #000; box-shadow: 0 1px 6px rgba(0,0,0,.25); box-sizing: border-box; max-width: none; flex: none; font-size: 10pt; line-height: 1.25; word-wrap: break-word; overflow-wrap: anywhere; }
+.dx-page.dx-web { width: 100%; max-width: 920px; padding: 16px 14px; box-shadow: none; min-height: 40vh; }
+.dx-body { outline: none; min-height: 40vh; white-space: pre-wrap; tab-size: 4; }
+.dx-body table { border-collapse: collapse; }
+.dx-body td { min-width: 12px; }
+.dx-ruler { position: relative; height: 18px; margin-bottom: 4px; background: #fff; border: 1px solid var(--line); font-size: 10px; color: var(--muted); overflow: hidden; flex: none; }
+.dx-ruler[hidden] { display: none; }
+.dx-rl-margin { position: absolute; top: 0; bottom: 0; left: 0; background: #dfe4ee; }
+.dx-rl-right { left: auto; right: 0; }
+.dx-rl-tick { position: absolute; top: 3px; transform: translateX(-50%); }
+.dx-status { font-size: 13px; color: var(--muted); min-height: 20px; }
+.dx-findbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.dx-findbar[hidden] { display: none; }
+.dx-findbar input[type='text'] { flex: 1 1 130px; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; }
+.dx-findbar button { min-height: 40px; padding: 0 10px; }
+.dx-mc { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.dx-fcount { font-size: 13px; color: var(--muted); min-width: 70px; }
+.dx-dlg { max-width: 420px; }
+.dx-frow { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.dx-frow.chk { flex-direction: row; align-items: center; gap: 8px; }
+.dx-frow label { font-weight: 600; font-size: 14px; }
+.dx-frow input[type='text'], .dx-frow input[type='number'], .dx-frow select, .dx-frow textarea { width: 100%; min-height: 40px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; }
+.dx-frow input[type='checkbox'] { width: 20px; height: 20px; }
+.dx-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; max-height: 50vh; overflow: auto; }
+.dx-char { min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; }
+.dx-stat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eef0f4; }
+.dx-comment { padding: 8px 0; border-bottom: 1px solid #eef0f4; white-space: pre-wrap; }
+.dx-web .dx-body table { width: 100% !important; table-layout: auto; }
+.dx-web .dx-body img { max-width: 100%; height: auto; }
