@@ -83,9 +83,9 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  // 안드로이드 앱 빌드(APK_BUILD=1)에만 새 버전 확인용 api.github.com 을 허용한다.
+  // 안드로이드 앱 빌드(APK_BUILD=1)와 PC 앱 빌드(DESKTOP_BUILD=1)에만 새 버전 확인용 api.github.com 을 허용한다.
   // 16단계: 선택 기능 AI 도우미(사용자가 켜고 보낼 때마다 확인)를 위해 웹과 APK 빌드 모두 api.anthropic.com 만 추가로 허용한다.
-  "connect-src 'self' data: blob: https://api.anthropic.com" + (process.env.APK_BUILD === '1' ? ' https://api.github.com' : ''),
+  "connect-src 'self' data: blob: https://api.anthropic.com" + ((process.env.APK_BUILD === '1' || process.env.DESKTOP_BUILD === '1') ? ' https://api.github.com' : ''),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

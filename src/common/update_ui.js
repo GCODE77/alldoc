@@ -104,14 +104,14 @@ export function watchWebUpdate(reg, hooks) {
 }
 
 // ---- 안드로이드 앱: 하루 1회 GitHub 릴리즈 조회, 새 버전이면 대화상자 ----
-export function showUpdateDialog(offer, onInstall) {
+export function showUpdateDialog(offer, onInstall, desktop = false) {
   document.getElementById('update-dialog')?.remove();
   const ov = el('div', { id: 'update-dialog', className: 'overlay', role: 'dialog' });
   ov.setAttribute('aria-label', t('새 버전 안내'));
   const sheet = el('section', { className: 'sheet update-sheet' });
   sheet.append(
     el('h2', {}, t('새 버전 v{v}', { v: offer.version })),
-    el('p', {}, t('설치 파일을 내려받아 설치합니다. 설치는 안드로이드가 처리하며, 내려받기가 끝나면 알림이나 다운로드 폴더에서 파일을 열어 설치하세요.')),
+    el('p', {}, desktop ? t('설치 파일을 브라우저로 내려받습니다. 내려받은 파일을 실행하면 현재 앱 위에 설치되며 설정과 문서는 그대로 유지됩니다. 서명되지 않은 파일이라 Windows 보호 화면이 나올 수 있습니다.') : t('설치 파일을 내려받아 설치합니다. 설치는 안드로이드가 처리하며, 내려받기가 끝나면 알림이나 다운로드 폴더에서 파일을 열어 설치하세요.')),
   );
   const row = el('div', { className: 'update-actions' });
   const ok = el('button', { type: 'button', id: 'update-install', className: 'primary' }, t('새 버전 v{v} 설치', { v: offer.version }));
@@ -132,7 +132,8 @@ export async function runNativeUpdateCheck(openExternal, deps = {}) {
     getLast: () => store.getItem('alldoc.lastUpdateCheck'),
     setLast: (t) => store.setItem('alldoc.lastUpdateCheck', String(t)),
     now: deps.now,
+    kind: deps.desktop ? 'exe' : 'apk',
   });
-  if (offer) showUpdateDialog(offer, openExternal);
+  if (offer) showUpdateDialog(offer, openExternal, !!deps.desktop);
   return offer;
 }

@@ -4,7 +4,7 @@ import { DEFAULT_MAX_BYTES, formatSize, isTooLarge, makeEditedName, readFileByte
 import { VIEWERS } from './common/viewers.js';
 import { askUnsaved, showToast } from './common/ui.js';
 import { assertZipSafe } from './common/zipgate.js';
-import { initIncoming, isNative, nativeOpenExternal, nativeSave, nativeShare } from './common/native.js';
+import { desktopSave, initIncoming, isDesktop, isNative, nativeOpenExternal, nativeSave, nativeShare } from './common/native.js';
 import { APP_VERSION, runNativeUpdateCheck, watchWebUpdate } from './common/update_ui.js';
 import { NOTICES, PLANNED_NOTES, PRIVACY_NOTICE, TRADEMARK_NOTICE } from './common/licenses/index.js';
 import { initButtonIcons } from './common/btnicons.js';
@@ -204,7 +204,7 @@ function showEmpty() {
   cap.className = 'home-cap';
   cap.textContent = t('열 수 있는 문서');
   box.append(big, bigNew, cap, icons, tips);
-  if (isNative) {
+  if (isNative || isDesktop) {
     const u = document.createElement('p');
     u.className = 'tm';
     u.textContent = t('새 버전 확인을 위해 하루 한 번 GitHub에 버전만 조회합니다.');
@@ -449,6 +449,12 @@ window.addEventListener('popstate', async () => {
 
 // 파일 하나를 기기에 내보내고 결과를 토스트로 알린다(저장, 쪽 추출, 분할이 함께 쓴다). quiet 이면 토스트 없이 결과만 돌려준다.
 async function deliver(outName, bytes, mime, { quiet = false } = {}) {
+  if (isDesktop) {
+    const r = await desktopSave(outName, bytes);
+    if (r.canceled) return { canceled: true, name: outName };
+    if (!quiet) showToast(t('저장됨: {name}', { name: r.name || outName }));
+    return r;
+  }
   if (isNative) {
     const r = await nativeSave(outName, bytes, mime);
     if (!quiet) showToast(t('저장됨: {name} (다운로드 폴더)', { name: r.name || outName }), { action: { label: t('공유'), onClick: () => nativeShare(r.uri, mime).catch(() => {}) } });
@@ -468,11 +474,12 @@ async function saveTab(tab, { quiet = false } = {}) {
     const { bytes, mime } = await tab.viewer.getSave();
     // 새 문서의 첫 저장은 이름 그대로("새 문서.md"), 그 뒤로는 평소처럼 _edited 이름
     const r = await deliver(tab.isNew ? tab.name : makeEditedName(tab.name), bytes, mime, { quiet });
+    if (r && r.canceled) throw Object.assign(new Error('canceled'), { canceled: true }); // 저장 대화상자를 닫음: 변경 상태 유지, 닫기/업데이트 흐름은 멈춘다
     tab.isNew = false;
     setTabDirty(tab, false);
     return r;
   } catch (e) {
-    showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
+    if (!(e && e.canceled)) showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
     throw e;
   } finally {
     tab.saving = false;
@@ -591,7 +598,7 @@ async function consumeShared() {
 consumeShared();
 
 // 서비스 워커 등록(빌드한 앱에서만). 개발 서버에서는 등록하지 않는다.
-if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative && !isDesktop) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register(import.meta.env.BASE_URL + 'sw.js')
@@ -607,6 +614,6 @@ initIncoming(requestOpen, (code) => {
 }).catch(() => {});
 
 // 안드로이드 앱: 시작할 때 하루 1회 새 버전 확인(실패와 오프라인은 조용히 무시)
-if (isNative) {
-  setTimeout(() => { runNativeUpdateCheck(nativeOpenExternal).catch(() => {}); }, 3000);
+if (isNative || isDesktop) {
+  setTimeout(() => { runNativeUpdateCheck(nativeOpenExternal, { desktop: isDesktop }).catch(() => {}); }, 3000);
 }

@@ -60,3 +60,20 @@ gh release create v1.2.0 release\AllDoc-v1.2.0.apk --repo GCODE77/alldoc --title
 
 ## 7. 되돌리기
 * 잘못 올렸다면 릴리즈를 삭제하거나 prerelease 로 바꾸고, 올바른 새 버전(더 큰 번호)을 다시 낸다. 번호를 내려서 다시 내는 것은 안 된다(versionCode 가 낮으면 설치가 거부된다).
+
+## 8. PC 앱(Windows 설치 파일) 빌드와 릴리즈 (18단계)
+APK 와 같은 릴리즈에 설치 파일 자산 하나를 더 붙인다. 코드 서명이 없다.
+1. 버전은 1번과 같이 package.json 한 곳에서 정한다(설치 파일 이름이 여기서 나온다).
+2. 빌드(프로젝트 폴더, PowerShell): `npm run desktop:build`
+   * 내부 동작: `DESKTOP_BUILD=1` 웹 빌드(CSP connect-src 에 api.github.com 포함, 출력 `dist-desktop/`) -> electron-builder(설정 `desktop/electron-builder.json`).
+   * 결과: `release\desktop\AllDoc-Setup-X.Y.Z.exe`(약 130MB, NSIS, 사용자별 설치, 설치 폴더 선택 가능)와 `release\desktop\win-unpacked\AllDoc.exe`(설치 없이 실행해 시험할 수 있는 폴더).
+   * 처음 빌드할 때 Electron 과 NSIS 도구를 내려받는다(인터넷 필요). 개발 중 실행은 `npm run desktop:dev`(웹 빌드 후 Electron 창, 파일 경로를 뒤에 붙이면 그 파일을 연다).
+3. 시험: win-unpacked\AllDoc.exe 를 실행해 창이 뜨는지, 파일을 열고(`AllDoc.exe 파일경로`) 저장 시 "다른 이름으로 저장" 창이 뜨는지 본다. 설치 시험은 설치 파일을 실행해 설치, 파일 연결(.hwp 등 더블클릭), 제거까지 확인한다.
+4. 릴리즈에 붙이기(5번의 APK 릴리즈 명령과 같은 태그): 
+   ```
+   gh release upload v1.2.0 release\desktop\AllDoc-Setup-1.2.0.exe --repo GCODE77/alldoc
+   ```
+   (새 릴리즈를 만들 때는 `gh release create` 명령 끝에 exe 경로를 하나 더 적어도 된다.) 자산 이름은 반드시 `AllDoc-Setup-X.Y.Z.exe`(숫자는 태그와 같게)여야 PC 앱의 업데이트 알림이 인식한다. 다른 이름이면 알림이 뜨지 않는다.
+5. 서명 없음 안내: 서명하지 않은 설치 파일은 Windows SmartScreen 이 "Windows의 PC 보호" 화면을 띄운다. 사용자는 "추가 정보" -> "실행"을 눌러 진행한다(릴리즈 설명에도 적어 둔다). 서명 인증서를 사야 사라지며, 지금은 사지 않았다. 일부 백신이 서명 없는 Electron 설치 파일을 오탐할 수 있다.
+6. PC 앱의 업데이트 동작: 시작 3초 뒤 하루 1회 위 릴리즈 API 를 조회하고, 새 버전이면 대화상자를 띄워 `AllDoc-Setup-X.Y.Z.exe` 주소를 시스템 브라우저로 연다(자동 설치 아님). 사용자는 내려받은 파일을 실행해 기존 앱 위에 설치한다(설정, 문서 유지). 조회하는 내용은 버전 정보뿐이다.
+7. 앱 버전과 APK 버전은 항상 같은 번호를 쓴다. APK 만 올리고 exe 를 올리지 않으면 PC 앱 사용자에게는 알림이 뜨지 않는다(자산이 없으면 제안하지 않음).

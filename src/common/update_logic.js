@@ -19,12 +19,15 @@ export function isNewer(remote, local) {
 }
 
 // release: GitHub API 응답 객체. 새 버전이고 안전한 .apk 자산이 있으면 { version, url }, 아니면 null
-export function pickUpdate(release, localVersion) {
+// kind: 'apk'(기본, 안드로이드) 또는 'exe'(PC 앱, 자산 이름 AllDoc-Setup-X.Y.Z.exe)
+export const ASSET_MATCH = { apk: (n) => /\.apk$/i.test(n), exe: (n) => /^AllDoc-Setup-[0-9.]+\.exe$/i.test(n) };
+export function pickUpdate(release, localVersion, kind = 'apk') {
   if (!release || typeof release !== 'object' || release.draft === true || release.prerelease === true) return null;
   const v = parseVersion(release.tag_name);
   if (!v || !isNewer(release.tag_name, localVersion)) return null;
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const apk = assets.find((a) => a && typeof a.name === 'string' && /\.apk$/i.test(a.name) && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(DOWNLOAD_PREFIX));
+  const match = ASSET_MATCH[kind] || ASSET_MATCH.apk;
+  const apk = assets.find((a) => a && typeof a.name === 'string' && match(a.name) && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(DOWNLOAD_PREFIX));
   if (!apk) return null;
   return { version: v.join('.'), url: apk.browser_download_url };
 }
@@ -36,7 +39,7 @@ export function shouldCheck(last, now = Date.now()) {
 }
 
 // 의존성을 넘겨 시험 가능하게 한 확인 함수. 실패와 오프라인은 조용히 null.
-export async function checkForUpdate({ fetchFn, localVersion, getLast, setLast, now = Date.now(), timeoutMs = 8000 }) {
+export async function checkForUpdate({ fetchFn, localVersion, getLast, setLast, now = Date.now(), timeoutMs = 8000, kind = 'apk' }) {
   if (!shouldCheck(getLast(), now)) return null;
   let res;
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -56,5 +59,5 @@ export async function checkForUpdate({ fetchFn, localVersion, getLast, setLast, 
   } catch {
     return null;
   }
-  return pickUpdate(data, localVersion);
+  return pickUpdate(data, localVersion, kind);
 }

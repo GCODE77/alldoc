@@ -57,3 +57,17 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 ## 예정 항목 (아직 번들에 없음)
 
 * 해당 없음(1.2.0 에서 rhwp 도입 완료).
+
+## PC 앱(Windows 설치 파일 AllDoc-Setup-x.y.z.exe)에만 들어가는 구성요소 (18단계)
+
+설치 파일은 웹 빌드(위 표 전체)에 아래 런타임을 더해 만든다. 웹과 APK 에는 들어가지 않는다.
+
+| 구성요소 | 라이선스 | 저작권 | 출처 | 원문 위치 |
+|---|---|---|---|---|
+| Electron 45.7.0 (실행 환경) | MIT | Copyright (c) Electron contributors, Copyright (c) 2013-2020 GitHub Inc. | https://github.com/electron/electron | 설치 폴더의 LICENSE.electron.txt |
+| Chromium 과 Electron 에 포함된 제3자 구성요소(Node.js, V8, FFmpeg 등) | 각 구성요소의 라이선스(BSD, MIT, LGPL 계열 FFmpeg 등 다수) | The Chromium Authors 외 | https://www.chromium.org/ | 설치 폴더의 LICENSES.chromium.html (Electron 이 배포본에 동봉, 삭제하지 않음) |
+| electron-builder 26.18.0 (설치 파일 제작 도구, NSIS 설치기 포함) | MIT (NSIS 는 zlib/libpng 계열 라이선스) | Copyright (c) 2015 Loopline Systems 외 | https://github.com/electron-userland/electron-builder | 도구이며 앱 코드에는 들어가지 않음. 설치기 스텁(NSIS)만 설치 파일에 포함 |
+
+* 설치 파일에 LICENSE.electron.txt, LICENSES.chromium.html 이 그대로 들어가고, 이 파일(THIRD_PARTY_NOTICES.md)도 resources 폴더에 같이 넣는다.
+* check:licenses 는 배포(production) 의존성만 검사하므로 electron, electron-builder(devDependencies)는 검사 대상이 아니다. 둘 다 MIT 임을 npm 메타로 확인했다.
+* 설치 파일은 코드 서명이 없다(Windows SmartScreen 경고가 뜬다. docs/RELEASE.md 참고).

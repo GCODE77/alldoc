@@ -95,6 +95,23 @@ write(path.join(res, 'values/ic_launcher_background.xml'), `<?xml version="1.0" 
 const splash = makePng(8, 8, () => [...NAVY, 255]);
 if (fs.existsSync(res)) for (const dir of fs.readdirSync(res).filter((n) => /^drawable(-(land|port)-.*)?$/.test(n) && fs.existsSync(path.join(res, n, 'splash.png')))) write(path.join(res, dir, 'splash.png'), splash);
 
+// ---- PC 앱(Electron) 아이콘: desktop/build/icon.ico (PNG 내장 ICO, 16~256) ----
+{
+  const sizes = [16, 24, 32, 48, 64, 128, 256];
+  const pngs = sizes.map((s) => Buffer.from(png(s, 'any')));
+  const head = Buffer.alloc(6 + 16 * sizes.length);
+  head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4);
+  let off = head.length;
+  sizes.forEach((s, i) => {
+    const o = 6 + i * 16;
+    head[o] = s === 256 ? 0 : s; head[o + 1] = s === 256 ? 0 : s;
+    head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
+    head.writeUInt32LE(pngs[i].length, o + 8); head.writeUInt32LE(off, o + 12);
+    off += pngs[i].length;
+  });
+  write(path.join(root, 'desktop/build/icon.ico'), Buffer.concat([head, ...pngs]));
+}
+
 // ---- 미리보기 시트 (reports/icon_preview.png): 큰 아이콘, 작은 크기 3종, 원형, maskable 을 밝은 배경과 어두운 배경에 나란히 ----
 const tiles = [[256, 'any'], [96, 'any'], [48, 'any'], [32, 'any'], [96, 'round'], [96, 'maskable']];
 const PAD = 16;

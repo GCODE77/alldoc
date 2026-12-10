@@ -90,3 +90,13 @@ test('실패와 오프라인은 조용히 무시: 오프라인은 기록하지 �
   assert.equal(await checkForUpdate({ fetchFn: slow.st && ((u, o) => new Promise((_res, rej) => o.signal.addEventListener('abort', () => rej(new Error('aborted'))))), localVersion: '1.1.0', getLast: () => null, setLast: () => {}, now: 1, timeoutMs: 50 }), null);
   assert.ok(Date.now() - t < 2000);
 });
+
+test('PC 앱(exe): AllDoc-Setup-X.Y.Z.exe 자산만 고른다', () => {
+  const exeUrl = DOWNLOAD_PREFIX + 'v1.2.0/AllDoc-Setup-1.2.0.exe';
+  const r = rel({ assets: [{ name: 'AllDoc-v1.2.0.apk', browser_download_url: GOOD_URL }, { name: 'AllDoc-Setup-1.2.0.exe', browser_download_url: exeUrl }] });
+  assert.deepEqual(pickUpdate(r, '1.1.0', 'exe'), { version: '1.2.0', url: exeUrl });
+  assert.deepEqual(pickUpdate(r, '1.1.0'), { version: '1.2.0', url: GOOD_URL }); // 기본(apk)은 그대로
+  assert.equal(pickUpdate(rel(), '1.1.0', 'exe'), null); // exe 자산이 없으면 제안 안 함
+  assert.equal(pickUpdate(rel({ assets: [{ name: 'evil.exe', browser_download_url: exeUrl }] }), '1.1.0', 'exe'), null);
+  assert.equal(pickUpdate(rel({ assets: [{ name: 'AllDoc-Setup-1.2.0.exe', browser_download_url: 'https://evil.example/AllDoc-Setup-1.2.0.exe' }] }), '1.1.0', 'exe'), null);
+});

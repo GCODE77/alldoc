@@ -1,0 +1,81 @@
+{
+  "appId": "kr.docedit.desktop",
+  "productName": "모두문서",
+  "copyright": "AllDoc",
+  "extraMetadata": {
+    "main": "desktop/main.cjs",
+    "description": "AllDoc document editor",
+    "author": "AllDoc"
+  },
+  "directories": {
+    "app": ".",
+    "output": "release/desktop",
+    "buildResources": "desktop/build"
+  },
+  "files": [
+    "desktop/main.cjs",
+    "desktop/preload.cjs",
+    "desktop/build/icon.ico",
+    "dist-desktop/**/*",
+    "package.json",
+    "!node_modules",
+    "!**/node_modules/**"
+  ],
+  "asar": true,
+  "extraResources": [
+    {
+      "from": "THIRD_PARTY_NOTICES.md",
+      "to": "THIRD_PARTY_NOTICES.md"
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "desktop/build/icon.ico",
+    "executableName": "AllDoc",
+    "signAndEditExecutable": true,
+    "fileAssociations": [
+      {
+        "ext": [
+          "hwp",
+          "hwpx",
+          "pdf",
+          "docx",
+          "xlsx",
+          "pptx",
+          "txt",
+          "md",
+          "html",
+          "epub",
+          "xmind",
+          "mm",
+          "opml",
+          "drawio",
+          "mmd",
+          "excalidraw"
+        ],
+        "name": "AllDoc document",
+        "description": "모두문서 문서",
+        "role": "Editor",
+        "icon": "desktop/build/icon.ico"
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "artifactName": "AllDoc-Setup-${version}.exe",
+    "shortcutName": "모두문서",
+    "installerIcon": "desktop/build/icon.ico",
+    "uninstallerIcon": "desktop/build/icon.ico",
+    "deleteAppDataOnUninstall": false
+  },
+  "publish": null
+}

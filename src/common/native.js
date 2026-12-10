@@ -3,6 +3,10 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const isNative = Capacitor.isNativePlatform();
+// PC 앱(Electron): desktop/preload.cjs 가 window.alldocDesktop 을 노출한다. 브라우저와 APK 에서는 undefined.
+const D = typeof window !== 'undefined' ? window.alldocDesktop : undefined;
+export const isDesktop = !!(D && D.isDesktop === true);
+
 const DocBridge = isNative ? registerPlugin('DocBridge') : null;
 
 const CHUNK = 512 * 1024; // 한 번에 넘기는 바이트 수(base64 로 약 700KB)
@@ -27,7 +31,13 @@ export async function nativeSave(name, bytes, mime) {
 
 // 설치 파일 주소를 시스템 브라우저(다운로드)로 연다. 주소 검증은 네이티브에서도 한다.
 export function nativeOpenExternal(url) {
+  if (isDesktop) return D.openExternal(url);
   return DocBridge.openExternal({ url });
+}
+
+// PC 앱: 다른 이름으로 저장 대화상자. 반환 { name, canceled }
+export async function desktopSave(name, bytes) {
+  return D.saveFile(name, bytes);
 }
 
 export function nativeShare(uri, mime) {
@@ -36,6 +46,13 @@ export function nativeShare(uri, mime) {
 
 // 연결 프로그램과 공유로 들어온 파일. onFile(File) 은 파일을 열고, onError(code) 는 오류 화면을 띄운다.
 export async function initIncoming(onFile, onError) {
+  if (isDesktop) {
+    D.onOpenFile(async (f) => {
+      if (!f || f.error) { onError(f && f.error === 'toobig' ? 'toobig' : 'read'); return; }
+      try { await onFile(new File([f.bytes], f.name)); } catch { onError('read'); }
+    });
+    return;
+  }
   if (!isNative) return;
   const seen = new Set();
   const handle = async (info) => {

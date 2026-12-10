@@ -147,6 +147,8 @@ export default {
   "새 버전이 적용되었습니다. 저장하지 않은 변경이 있어 새로고침을 미뤘습니다. 저장하면 새로고침합니다.": "The new version has been applied. Reloading was postponed because of unsaved changes. It will reload after you save.",
   "새로 만들기": "New",
   "설정": "Settings",
+  "저장됨: {name}": "Saved: {name}",
+  "설치 파일을 브라우저로 내려받습니다. 내려받은 파일을 실행하면 현재 앱 위에 설치되며 설정과 문서는 그대로 유지됩니다. 서명되지 않은 파일이라 Windows 보호 화면이 나올 수 있습니다.": "The installer will be downloaded in your browser. Run the downloaded file to install over the current app; your settings and documents are kept. The file is unsigned, so Windows SmartScreen may show a warning.",
   "설치 파일을 내려받아 설치합니다. 설치는 안드로이드가 처리하며, 내려받기가 끝나면 알림이나 다운로드 폴더에서 파일을 열어 설치하세요.": "The installer will be downloaded and installed. Android handles the installation; when the download finishes, open the file from the notification or the Downloads folder to install.",
   "셋째 항목": "Third item",
   "스킬 \"{name}\"을 삭제할까요?": "Delete the skill \"{name}\"?",
