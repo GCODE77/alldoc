@@ -98,7 +98,7 @@ export const NOTICES = [
     name: t('Univer 0.25.1 (@univerjs/* 52개)와 의존 패키지(react 19, rxjs, radix-ui, numfmt, opentype.js 등) (엑셀/CSV 편집기)'),
     kind: t('라이브러리'),
     license: t('Apache-2.0 (Univer), MIT, ISC, BSD-3-Clause 등. 독점 @univerjs-pro 패키지는 쓰지 않음'),
-    copyright: t('Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록. 이음오피스(Mainfunc, Inc., Apache-2.0)의 create-univer.ts 와 워드 편집기용 작은 계산 파일(글자 수, 글자 크기, 용지, 목록 모양)을 옮겨 쓴 파일과 그 NOTICE 포함'),
+    copyright: t('Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록. 이음오피스(Mainfunc, Inc., Apache-2.0)의 create-univer.ts 와 워드 편집기용 작은 계산 파일(글자 수, 글자 크기, 용지, 목록 모양, 슬라이드 크기와 맞춤선)을 옮겨 쓴 파일과 그 NOTICE 포함'),
     source: 'https://github.com/dream-num/univer',
     text: lUniver,
   },

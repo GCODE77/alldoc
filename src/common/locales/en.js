@@ -10,4 +10,6 @@ import ribbon from './en/ribbon.js';
 import diagramedit from './en/diagramedit.js';
 import pdftools from './en/pdftools.js';
 import exportdict from './en/export.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs };
+import slides from './en/slides.js';
+import hwpedit from './en/hwpedit.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit };

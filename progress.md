@@ -108,3 +108,10 @@
 * 리본 계약 확장(select/color/menu/grid, 줄 그룹, 상황별 표 도구 탭, sync, slimRibbon). 셸: 문서 탭이면 사이드바 자동 접기, Univer 표는 빠른 막대만(내보내기 메뉴).
 * 새 의존성 없음. 이음오피스에서 옮긴 작은 파일 4개(NOTICE 고지). docxview 청크 122KB(gzip 43KB), 서비스 워커 미리 캐시에서 제외(지연 전용).
 * npm test 511/511, build 통과, check:licenses 통과, i18n ko/en 1082 일치. 자세한 내용·한계: reports/stage26_docs.md. 커밋/태그/버전 변경 없음.
+
+## 2026-12-11 27단계 파워포인트(.pptx) 편집기 + 한글(.hwpx) 편집 리본 [Sonnet · default]
+* PPT 새 편집기(src/pptx/: deck, dml, text, shapes, render, slidesize, editor, show, ribbonspec, pptxedit): 왼쪽 썸네일(추가/복제/삭제/끌어서 순서/숨기기), 실제 배치 그리기(글, 도형, 그림, 표, 슬라이드 마스터 상속), 개체 선택/이동/크기/회전/맞춤선, 제자리 글 편집, 홈/삽입/디자인/슬라이드 쇼(F5, Shift+F5)/보기 리본, 발표자 메모, 슬라이드 크기 16:9/4:3/A4/A3, 배경.
+* 저장은 xmlmini 로 바뀐 부분만 다시 쓴다: 편집 없이 저장하면 샘플 5개 모든 부품이 바이트 그대로 같다. 저장 뒤 다시 읽어 슬라이드 수 확인, 애니메이션이 걸린 개체를 지우면 저장 전 경고. 이전 pptxview.js 는 읽을 수 없는 구조의 대체 화면으로 남겼다.
+* 한글(.hwpx): 기존 목록 편집에 리본 6탭(편집, 서식, 입력, 표, 쪽, 보기) 추가. 글꼴/크기/굵게/기울임/밑줄/색, 정렬/줄 간격/들여쓰기, 찾기·바꾸기(본문+표 칸), 표 삽입/행·열/칸 합치기·나누기, 그림, 쪽 나누기, 쪽 번호, 용지/방향/여백, 확대/축소, 글자 수 줄, 실행취소(rhwp 스냅숏). 서식은 고른 문단 전체에 적용. HWP(구형)는 보기 탭만, 저장 없음 그대로. HWPX 저장은 다시 읽어 구역/쪽 수 확인 뒤에만 내보낸다.
+* 새 의존성 없음. 이음오피스에서 옮긴 파일 1개 추가(slidesize.js, NOTICE/라이선스 화면 반영). pptxedit 청크 114KB(gzip 41KB, 서비스 워커 미리 캐시 제외), hwpview 청크 31KB(gzip 11KB).
+* npm test 541/541, build 통과, check:licenses 통과, i18n ko/en 1282 일치, shadow 없음. 자세한 내용·한계: reports/stage27_slides_hwp.md. 커밋/태그/버전 변경 없음.

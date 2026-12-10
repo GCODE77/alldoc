@@ -1,0 +1,111 @@
+// 슬라이드 쇼(27단계): 전체 화면 발표. 화살표/스페이스/PageUp/PageDown/Home/End, 클릭, 좌우 쓸기, B(검은 화면), W(흰 화면), Esc 종료.
+// 숨긴 슬라이드는 건너뛴다(숨긴 슬라이드에서 시작하면 그 슬라이드부터 보인다). 쇼가 열려 있는 동안에만 키를 가로챈다.
+import { renderSlide, prepareMedia } from './render.js';
+import { t } from '../common/i18n.js';
+
+const EMU_PX = 9525;
+const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// 보여 줄 슬라이드 번호 목록(숨김 제외, 시작 슬라이드는 숨김이어도 포함)
+export function showOrder(count, isHidden, start) {
+  const out = [];
+  for (let i = 0; i < count; i++) if (!isHidden(i) || i === start) out.push(i);
+  return out;
+}
+
+export function startShow(deck, start, { onExit } = {}) {
+  const order = showOrder(deck.count, (i) => deck.isHidden(i), start);
+  let pos = Math.max(0, order.indexOf(start));
+  const overlay = h('div', 'ps-show');
+  overlay.tabIndex = -1;
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-label', t('슬라이드 쇼'));
+  const stage = h('div', 'ps-show-stage');
+  const cover = h('div', 'ps-show-cover');
+  cover.hidden = true;
+  const info = h('div', 'ps-show-info');
+  const end = h('div', 'ps-show-end', t('슬라이드 쇼가 끝났습니다. 아무 키나 누르면 돌아갑니다.'));
+  end.hidden = true;
+  overlay.append(stage, cover, end, info);
+  document.body.appendChild(overlay);
+  const prevFocus = document.activeElement;
+  let closed = false;
+  let seq = 0;
+  let infoTimer = 0;
+
+  async function draw() {
+    const my = ++seq;
+    end.hidden = pos < order.length ? true : false;
+    cover.hidden = true;
+    if (pos >= order.length) { stage.replaceChildren(); end.hidden = false; return; }
+    const i = order[pos];
+    const s = deck.slide(i);
+    await prepareMedia(deck, s.part);
+    if (closed || my !== seq) return;
+    const node = renderSlide(deck, s.part, { slideNo: i + 1 });
+    const w = deck.size.cx / EMU_PX;
+    const hh = deck.size.cy / EMU_PX;
+    const k = Math.min(window.innerWidth / w, window.innerHeight / hh);
+    node.style.transformOrigin = '0 0';
+    node.style.transform = 'scale(' + k + ')';
+    const box = h('div', 'ps-show-slide');
+    box.style.width = w * k + 'px';
+    box.style.height = hh * k + 'px';
+    box.appendChild(node);
+    stage.replaceChildren(box);
+    info.textContent = pos + 1 + ' / ' + order.length;
+    info.classList.add('on');
+    clearTimeout(infoTimer);
+    infoTimer = setTimeout(() => info.classList.remove('on'), 1500);
+    // 다음 슬라이드 그림을 미리 읽어 둔다
+    const nx = order[pos + 1];
+    if (nx != null) prepareMedia(deck, deck.slide(nx).part).catch(() => {});
+  }
+  const next = () => { if (pos >= order.length) { close(); return; } pos++; draw(); };
+  const prev = () => { if (pos > 0) { pos = Math.min(pos, order.length) - 1; draw(); } };
+  function close() {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', draw);
+    document.removeEventListener('fullscreenchange', onFs);
+    clearTimeout(infoTimer);
+    if (document.fullscreenElement === overlay) { try { document.exitFullscreen(); } catch { /* 무시 */ } }
+    overlay.remove();
+    try { if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true }); } catch { /* 무시 */ }
+    if (onExit) onExit();
+  }
+  function onFs() { if (!closed && !document.fullscreenElement && overlay.dataset.fs === '1') close(); }
+  function onKey(e) {
+    if (closed) return;
+    const k = e.key;
+    e.stopPropagation();
+    if (pos >= order.length) { e.preventDefault(); close(); return; }
+    if (k === 'Escape') { e.preventDefault(); close(); return; }
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n', 'N'].includes(k)) { e.preventDefault(); next(); } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P'].includes(k)) { e.preventDefault(); prev(); } else if (k === 'Home') { e.preventDefault(); pos = 0; draw(); } else if (k === 'End') { e.preventDefault(); pos = order.length - 1; draw(); } else if (k === 'b' || k === 'B' || k === '.') { e.preventDefault(); cover.hidden = !(cover.hidden === false && cover.dataset.c === 'b') ? false : true; cover.dataset.c = 'b'; cover.style.background = '#000'; } else if (k === 'w' || k === 'W' || k === ',') { e.preventDefault(); cover.hidden = !(cover.hidden === false && cover.dataset.c === 'w') ? false : true; cover.dataset.c = 'w'; cover.style.background = '#fff'; }
+  }
+  document.addEventListener('keydown', onKey, true);
+  window.addEventListener('resize', draw);
+  document.addEventListener('fullscreenchange', onFs);
+  overlay.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.ps-show-close')) return; next(); });
+  overlay.addEventListener('contextmenu', (e) => { e.preventDefault(); prev(); });
+  let tx = null;
+  overlay.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; }, { passive: true });
+  overlay.addEventListener('touchend', (e) => {
+    if (tx == null) return;
+    const dx = e.changedTouches[0].clientX - tx;
+    tx = null;
+    if (Math.abs(dx) > 50) { e.preventDefault(); if (dx < 0) next(); else prev(); }
+  });
+  const closeBtn = h('button', 'ps-show-close', '✕');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', t('쇼 끝내기'));
+  closeBtn.addEventListener('click', (e) => { e.stopPropagation(); close(); });
+  overlay.appendChild(closeBtn);
+  try {
+    if (overlay.requestFullscreen) overlay.requestFullscreen().then(() => { overlay.dataset.fs = '1'; draw(); }).catch(() => {});
+  } catch { /* 전체 화면을 못 쓰면 창 가득 보인다 */ }
+  overlay.focus();
+  draw();
+  return { close, next, prev, get position() { return pos; } };
+}

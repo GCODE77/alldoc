@@ -72,5 +72,5 @@ export const VIEWERS = {
   drawio: async (container, ctx) => (await import('../diagram/drawioview.js')).mountDrawio(container, ctx),
   mermaid: async (container, ctx) => (await import('../diagram/mermaidview.js')).mountMermaid(container, ctx),
   excalidraw: async (container, ctx) => (await import('../whiteboard/wbview.js')).mountWhiteboard(container, ctx),
-  pptx: async (container, ctx) => (await import('../pptx/pptxview.js')).mountPptx(container, ctx),
+  pptx: async (container, ctx) => (await import('../pptx/pptxedit.js')).mountPptx(container, ctx), // 27단계: 슬라이드 편집기(읽을 수 없는 구조는 pptxview.js 로)
 };

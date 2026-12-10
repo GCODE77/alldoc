@@ -25,6 +25,8 @@ function swPlugin() {
         [/[\/]src[\/]xlsx[\/]sheetview\.js$/, /[\/]src[\/]xlsx[\/]univer[\/]host\.js$/],
         // 26단계: 워드 편집기(docx 를 열 때만 필요한 청크)도 지연 전용
         [/[\/]src[\/]common[\/]viewers\.js$/, /[\/]src[\/]docx[\/]docxview\.js$/],
+        // 27단계: 슬라이드 편집기(pptx)도 지연 전용
+        [/[\/]src[\/]common[\/]viewers\.js$/, /[\/]src[\/]pptx[\/]pptxedit\.js$/],
       ];
       const roots = new Set();
       for (const [holderRe, rootRe] of groups) {

@@ -6,6 +6,10 @@ import { t } from '../common/i18n.js';
 import { formatSize } from '../common/fileio.js';
 import { sanitizeHtml } from '../common/sanitize.js';
 import { replaceMiddle } from './hwptext.js';
+import { buildHwpRibbon, pageDefWith, matchPaper } from './hwpribbon.js';
+import { textStats } from '../docx/wordcount.js';
+import { FONT_SIZES } from '../docx/fontsizes.js';
+void FONT_SIZES;
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
@@ -78,9 +82,17 @@ const acc = {
   props: (doc, it, off) => JSON.parse(it.kind === 'body' ? doc.getCharPropertiesAt(it.sec, it.para, off) : doc.getCellCharPropertiesAt(it.sec, it.para, it.ctrl, it.cell, it.cellPara, off)),
   format: (doc, it, from, to, json) =>
     it.kind === 'body' ? doc.applyCharFormat(it.sec, it.para, from, to, json) : doc.applyCharFormatInCell(it.sec, it.para, it.ctrl, it.cell, it.cellPara, from, to, json),
+  pprops: (doc, it) => JSON.parse(it.kind === 'body' ? doc.getParaPropertiesAt(it.sec, it.para) : doc.getCellParaPropertiesAt(it.sec, it.para, it.ctrl, it.cell, it.cellPara)),
+  pformat: (doc, it, json) => (it.kind === 'body' ? doc.applyParaFormat(it.sec, it.para, json) : doc.applyParaFormatInCell(it.sec, it.para, it.ctrl, it.cell, it.cellPara, json)),
+  split: (doc, it, at) => (it.kind === 'body' ? doc.splitParagraph(it.sec, it.para, at) : doc.splitParagraphInCell(it.sec, it.para, it.ctrl, it.cell, it.cellPara, at)),
+  merge: (doc, it) => (it.kind === 'body' ? doc.mergeParagraph(it.sec, it.para) : doc.mergeParagraphInCell(it.sec, it.para, it.ctrl, it.cell, it.cellPara)),
 };
 
-export async function mountHwp(container, { name, bytes, setSaveEnabled, startedAt }, kind) {
+const IMG_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' };
+const MAX_PIC = 25 * 1024 * 1024;
+const ZOOMS = [50, 75, 100, 125, 150, 200, 300];
+
+export async function mountHwp(container, { name, bytes, setSaveEnabled, startedAt, ribbonChanged, toast }, kind) {
   let mod;
   try {
     mod = await loadEngine();
@@ -104,10 +116,10 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   liveDoc = doc;
   const fmt = doc.getSourceFormat(); // 'hwp' | 'hwpx'
   const editable = fmt === 'hwpx' && kind === 'hwpx';
-  const pages = doc.pageCount();
-  const tables = findTables(doc);
+  let pages = doc.pageCount();
+  let tables = findTables(doc);
   let cur = 0;
-  let zoomed = false;
+  let zoomPct = 0; // 0 = 폭 맞춤
   let sel = null; // 선택한 항목 { kind, sec, para, ctrl?, cell?, cellPara?, text }
   let urlOfPage = null;
   let view = 'page'; // 'page' | 'flow'
@@ -137,6 +149,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   stage.appendChild(img);
   const flow = el('div', { class: 'hw-flow', id: 'hw-flow', 'aria-label': t('흐름 보기'), hidden: '' });
   const warn = el('div', { class: 'notice', id: 'hw-warn', hidden: '' }, t('이 쪽을 그리지 못했습니다.'));
+  const count = el('div', { class: 'fileinfo hw-count', id: 'hw-count', role: 'status' });
   root.append(info, notice, first, modes, nav, stage, flow, warn);
 
   let list = null;
@@ -150,6 +163,17 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   let bBold = null;
   let bItalic = null;
   let items = []; // 지금 목록에 보이는 항목
+  let findBar = null;
+  let fq = null;
+  let fr = null;
+  let fcase = null;
+  let fcount = null;
+  let matches = null;
+  let mi = -1;
+  let docVer = 0;
+  let stVer = 0;
+  let stCache = null;
+  let pageDef = null;
   if (editable) {
     const title = el('div', { class: 'pp-title' }, t('고칠 곳 (눌러서 수정)'));
     const tabs = el('div', { class: 'hw-tabs', role: 'tablist', 'aria-label': t('고칠 곳 종류') });
@@ -168,8 +192,30 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     bItalic = el('button', { type: 'button', id: 'hw-italic', 'aria-pressed': 'false' }, t('기울임'));
     fmtBar.append(bBold, bItalic);
     status = el('div', { class: 'xl-status', id: 'hw-status', role: 'status' });
-    root.append(title, tabs, tblBar, list, fbar, fmtBar, status);
+    findBar = el('div', { class: 'hw-find', id: 'hw-find', hidden: '' });
+    fq = el('input', { class: 'pp-input', id: 'hw-fq', type: 'text', 'aria-label': t('찾을 글자'), placeholder: t('찾을 글자'), autocomplete: 'off', spellcheck: 'false' });
+    fr = el('input', { class: 'pp-input', id: 'hw-fr', type: 'text', 'aria-label': t('바꿀 글자'), placeholder: t('바꿀 글자'), autocomplete: 'off', spellcheck: 'false' });
+    fcase = el('input', { type: 'checkbox', id: 'hw-fcase' });
+    const fcl = el('label', { class: 'hw-fcase' });
+    fcl.append(fcase, document.createTextNode(' ' + t('대소문자 구분')));
+    const bPrev = el('button', { type: 'button', id: 'hw-fprev' }, t('이전 찾기'));
+    const bNext = el('button', { type: 'button', id: 'hw-fnext' }, t('다음 찾기'));
+    const bRep = el('button', { type: 'button', id: 'hw-frep' }, t('바꾸기'));
+    const bAll = el('button', { type: 'button', id: 'hw-fall' }, t('모두 바꾸기'));
+    const bClose = el('button', { type: 'button', id: 'hw-fclose' }, t('닫기'));
+    fcount = el('span', { class: 'fileinfo', id: 'hw-fcount', 'aria-live': 'polite' });
+    findBar.append(fq, fr, fcl, bPrev, bNext, bRep, bAll, bClose, fcount);
+    root.append(title, tabs, tblBar, findBar, list, fbar, fmtBar, status);
+    bNext.addEventListener('click', () => findStep(1));
+    bPrev.addEventListener('click', () => findStep(-1));
+    bRep.addEventListener('click', () => replaceCurrent());
+    bAll.addEventListener('click', () => replaceEvery());
+    bClose.addEventListener('click', () => toggleFind(false));
+    fq.addEventListener('input', () => { matches = null; fcount.textContent = ''; });
+    fcase.addEventListener('change', () => { matches = null; });
+    fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') toggleFind(false); });
   }
+  root.appendChild(count);
   container.appendChild(root);
 
   // ----- 쪽 보기 -----
@@ -190,10 +236,16 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   }
   btnPrev.addEventListener('click', () => { if (cur > 0) { cur--; renderPage(); } });
   btnNext.addEventListener('click', () => { if (cur < pages - 1) { cur++; renderPage(); } });
+  function applyZoom() {
+    stage.classList.toggle('zoomed', zoomPct > 0);
+    img.style.width = zoomPct > 0 ? zoomPct + '%' : '';
+    img.style.maxWidth = zoomPct > 0 ? 'none' : '';
+    btnZoom.textContent = zoomPct > 0 ? t('폭맞춤') : t('확대');
+    if (ribbonChanged) ribbonChanged(true);
+  }
   btnZoom.addEventListener('click', () => {
-    zoomed = !zoomed;
-    stage.classList.toggle('zoomed', zoomed);
-    btnZoom.textContent = zoomed ? t('폭맞춤') : t('확대');
+    zoomPct = zoomPct > 0 ? 0 : 200;
+    applyZoom();
   });
 
   // ----- 흐름 보기 -----
@@ -277,7 +329,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       for (let cp = 0; cp < pc; cp++) {
         const it = { kind: 'cell', sec: tb.sec, para: tb.para, ctrl: tb.ctrl, cell: ci, cellPara: cp };
         const text = acc.text(doc, it);
-        out.push({ ...it, text, row: cinfo.row, col: cinfo.col, label: t('{r}행 {c}열: {text}', { r: cinfo.row + 1, c: cinfo.col + 1, text: text || t('(빈 칸)') }) });
+        out.push({ ...it, text, row: cinfo.row, col: cinfo.col, rs: cinfo.rowSpan || 1, cs: cinfo.colSpan || 1, label: t('{r}행 {c}열: {text}', { r: cinfo.row + 1, c: cinfo.col + 1, text: text || t('(빈 칸)') }) });
       }
     }
     return out;
@@ -296,6 +348,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     sel = null;
     input.value = '';
     syncFmt();
+    touchState();
   }
   function buildTblBar() {
     tblBar.replaceChildren();
@@ -338,6 +391,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     status.textContent = '';
     for (const b of list.children) if (b.dataset.i !== undefined) b.setAttribute('aria-pressed', String(items[Number(b.dataset.i)] === it));
     syncFmt();
+    touchState();
     input.focus();
   }
   function afterEdit(msg) {
@@ -345,19 +399,25 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     status.classList.remove('err');
     status.textContent = msg;
     refreshViews();
+    docVer++;
+    updateCount();
+    touchState();
   }
   function commit() {
     if (!sel) { status.textContent = t('고칠 곳을 먼저 눌러 주세요.'); return; }
     if (input.value === sel.text) { status.textContent = t('바뀐 내용이 없습니다.'); return; }
     const r = replaceMiddle(sel.text, input.value);
+    const sid = takeSnap();
     try {
       if (r.del > 0) JSON.parse(acc.del(doc, sel, r.at, r.del));
       if (r.ins) JSON.parse(acc.ins(doc, sel, r.at, r.ins));
     } catch {
+      dropSnap(sid, true);
       status.textContent = t('이 글자를 고치지 못했습니다.');
       status.classList.add('err');
       return;
     }
+    keepSnap(sid);
     sel.text = acc.text(doc, sel);
     input.value = sel.text;
     if (sel.kind === 'body') sel.label = sel.text;
@@ -371,10 +431,13 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   function toggle(prop, btnEl) {
     if (!sel || !sel.text) return;
     const len = acc.len(doc, sel);
+    const sid = takeSnap();
     try {
       const now = !!acc.props(doc, sel, 0)[prop];
       JSON.parse(acc.format(doc, sel, 0, len, JSON.stringify({ [prop]: !now })));
+      keepSnap(sid);
     } catch {
+      dropSnap(sid, true);
       status.textContent = t('서식을 바꾸지 못했습니다.');
       status.classList.add('err');
       return;
@@ -401,16 +464,444 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     setTab('body');
   }
 
+
+  // ----- 글자 수 -----
+  function allTexts() {
+    const out = [];
+    for (let sI = 0; sI < doc.getSectionCount(); sI++) {
+      const n = doc.getParagraphCount(sI);
+      for (let p = 0; p < n; p++) out.push(acc.text(doc, { kind: 'body', sec: sI, para: p }));
+    }
+    for (const tb of tables) {
+      for (let ci = 0; ci < tb.cells; ci++) {
+        const pc = doc.getCellParagraphCount(tb.sec, tb.para, tb.ctrl, ci);
+        for (let cp = 0; cp < pc; cp++) out.push(acc.text(doc, { kind: 'cell', sec: tb.sec, para: tb.para, ctrl: tb.ctrl, cell: ci, cellPara: cp }));
+      }
+    }
+    return out;
+  }
+  function updateCount() {
+    try {
+      const st = textStats(allTexts());
+      count.textContent = t('글자 {chars}자(공백 빼고 {nosp}자) | 단어 {words}개 | 문단 {paras}개 | {pages}쪽', { chars: st.charsWithSpaces, nosp: st.charsNoSpaces, words: st.words, paras: st.paragraphs, pages });
+    } catch {
+      count.textContent = '';
+    }
+  }
+  function touchState() {
+    stVer++;
+    if (ribbonChanged) ribbonChanged(true);
+  }
+
+  // ----- 되돌리기(rhwp 문서 스냅숏) -----
+  const undoS = [];
+  const redoS = [];
+  const SNAP_MAX = 30;
+  const drop = (id) => { try { doc.discardSnapshot(id); } catch { /* 이미 없음 */ } };
+  function takeSnap() {
+    try { return doc.saveSnapshot(); } catch { return null; }
+  }
+  function keepSnap(id) {
+    if (id === null) return;
+    undoS.push(id);
+    while (undoS.length > SNAP_MAX) drop(undoS.shift());
+    for (const x of redoS.splice(0)) drop(x);
+  }
+  function dropSnap(id, restore) {
+    if (id === null) return;
+    if (restore) { try { doc.restoreSnapshot(id); } catch { /* 복원 실패는 무시 */ } }
+    drop(id);
+  }
+  function say(msg, isErr) {
+    if (!status) return;
+    status.classList.toggle('err', !!isErr);
+    status.textContent = msg;
+  }
+  function readPageDef() {
+    try { pageDef = JSON.parse(doc.getPageDef(0)); } catch { pageDef = null; }
+  }
+  // 문서 짜임(문단, 표, 쪽 수)이 바뀐 뒤 화면 정보를 다시 읽는다
+  function reload() {
+    pages = doc.pageCount();
+    if (cur > pages - 1) cur = Math.max(0, pages - 1);
+    tables = findTables(doc);
+    if (curTable >= tables.length) curTable = Math.max(0, tables.length - 1);
+    if (editable) {
+      tabTable.textContent = t('표 칸 ({n})', { n: tables.length });
+      if (editTab === 'table' && !tables.length) editTab = 'body';
+      setTab(editTab);
+    }
+    readPageDef();
+    matches = null;
+    docVer++;
+    refreshViews();
+    updateCount();
+    touchState();
+  }
+  // 엔진 명령 하나를 실행한다. 실패하면 문서를 되돌리고 알린다. keep 이면 고른 문단을 그대로 둔다.
+  function mutate(fn, msg, keep) {
+    const id = takeSnap();
+    try {
+      const r = fn();
+      const j = typeof r === 'string' && r ? JSON.parse(r) : null;
+      if (j && j.ok === false) throw new Error('no');
+    } catch {
+      dropSnap(id, true);
+      say(t('이 작업을 하지 못했습니다. 문서는 그대로입니다.'), true);
+      return false;
+    }
+    keepSnap(id);
+    setSaveEnabled(true);
+    if (keep && sel) {
+      sel.text = acc.text(doc, sel);
+      afterEdit(msg);
+    } else {
+      sel = null;
+      input.value = '';
+      reload();
+      say(msg, false);
+    }
+    return true;
+  }
+  function undo() {
+    if (!undoS.length) return;
+    const id = undoS.pop();
+    try {
+      redoS.push(doc.saveSnapshot());
+      doc.restoreSnapshot(id);
+    } catch {
+      say(t('되돌리지 못했습니다.'), true);
+      return;
+    }
+    drop(id);
+    sel = null;
+    input.value = '';
+    setSaveEnabled(true);
+    reload();
+  }
+  function redo() {
+    if (!redoS.length) return;
+    const id = redoS.pop();
+    try {
+      undoS.push(doc.saveSnapshot());
+      doc.restoreSnapshot(id);
+    } catch {
+      say(t('다시 실행하지 못했습니다.'), true);
+      return;
+    }
+    drop(id);
+    sel = null;
+    input.value = '';
+    setSaveEnabled(true);
+    reload();
+  }
+
+  // ----- 글자, 문단 서식(고른 문단 전체) -----
+  function charFmt(props) {
+    if (!sel || !sel.text) { say(t('글자가 있는 문단을 먼저 눌러 주세요.'), true); return; }
+    const len = acc.len(doc, sel);
+    mutate(() => acc.format(doc, sel, 0, len, JSON.stringify(props)), t('서식을 바꿨습니다(이 문단 전체).'), true);
+  }
+  function toggleChar(prop) {
+    if (!sel || !sel.text) { say(t('글자가 있는 문단을 먼저 눌러 주세요.'), true); return; }
+    let now = false;
+    try { now = !!acc.props(doc, sel, 0)[prop]; } catch { /* 모르면 꺼짐 */ }
+    charFmt({ [prop]: !now });
+  }
+  function paraFmt(props) {
+    if (!sel) { say(t('고칠 곳을 먼저 눌러 주세요.'), true); return; }
+    mutate(() => acc.pformat(doc, sel, JSON.stringify(props)), t('문단 모양을 바꿨습니다.'), true);
+  }
+  function indent(dir) {
+    if (!sel) return;
+    let raw = 0;
+    try { raw = acc.pprops(doc, sel).marginLeftRaw || 0; } catch { /* 0 */ }
+    paraFmt({ marginLeft: Math.max(0, raw + dir * 1000) });
+  }
+  function caret() {
+    const n = input.selectionStart;
+    return Number.isInteger(n) ? Math.min(n, sel.text.length) : sel.text.length;
+  }
+  function splitPara() {
+    if (!sel) return;
+    const at = caret();
+    if (input.value !== sel.text) commit();
+    mutate(() => acc.split(doc, sel, Math.min(at, acc.len(doc, sel))), t('문단을 나눴습니다.'));
+  }
+  function mergePara() {
+    if (!sel) return;
+    if (input.value !== sel.text) commit();
+    mutate(() => acc.merge(doc, sel), t('앞 문단과 합쳤습니다.'));
+  }
+
+  // ----- 입력 -----
+  const bodyEnd = () => acc.len(doc, sel);
+  function insertTable(r, c) {
+    if (!sel || sel.kind !== 'body') return;
+    mutate(() => doc.createTable(sel.sec, sel.para, bodyEnd(), r, c), t('표를 넣었습니다.'));
+  }
+  function pageBreak() {
+    if (!sel || sel.kind !== 'body') return;
+    mutate(() => doc.insertPageBreak(sel.sec, sel.para, bodyEnd()), t('쪽을 나눴습니다.'));
+  }
+  function pageNumber(pos, dash) {
+    mutate(() => {
+      let r = '';
+      for (let sI = 0; sI < doc.getSectionCount(); sI++) r = doc.setPageNumberPosition(sI, pos, 0, !!dash);
+      return r;
+    }, pos === 0 ? t('쪽 번호를 뺐습니다.') : t('쪽 번호를 넣었습니다.'));
+  }
+  function insertPicture() {
+    if (!sel || sel.kind !== 'body') return;
+    const target = { ...sel };
+    const fi = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif', hidden: '' });
+    fi.addEventListener('change', async () => {
+      const f = fi.files && fi.files[0];
+      fi.remove();
+      if (!f) return;
+      const ext = IMG_EXT[f.type];
+      if (!ext) { say(t('PNG, JPEG, GIF 그림만 넣을 수 있습니다.'), true); return; }
+      if (f.size > MAX_PIC) { say(t('그림은 25MB 이하만 넣을 수 있습니다.'), true); return; }
+      let nw = 0;
+      let nh = 0;
+      try {
+        const bmp = await createImageBitmap(f);
+        nw = bmp.width;
+        nh = bmp.height;
+        bmp.close();
+      } catch { say(t('그림을 읽지 못했습니다.'), true); return; }
+      if (!nw || !nh) { say(t('그림을 읽지 못했습니다.'), true); return; }
+      const data = new Uint8Array(await f.arrayBuffer());
+      const wHu = Math.min(nw * 75, 36000); // 96dpi 한 점 = 75 HWPUNIT, 가로는 12.7cm 까지
+      const hHu = Math.round((wHu * nh) / nw);
+      sel = target;
+      mutate(() => doc.insertPicture(target.sec, target.para, acc.len(doc, target), '[]', data, wHu, hHu, nw, nh, ext, f.name.slice(0, 60)), t('그림을 넣었습니다.'));
+    });
+    document.body.appendChild(fi);
+    fi.click();
+  }
+
+  // ----- 표 -----
+  function tableOp(op) {
+    if (!sel || sel.kind !== 'cell') return;
+    const tb = tables.find((x) => x.para === sel.para && x.ctrl === sel.ctrl);
+    if (!tb) return;
+    const a = [sel.sec, sel.para, sel.ctrl];
+    const r = sel.row;
+    const c = sel.col;
+    const run = {
+      rowAbove: () => doc.insertTableRow(...a, r, false),
+      rowBelow: () => doc.insertTableRow(...a, r + (sel.rs || 1) - 1, true),
+      colLeft: () => doc.insertTableColumn(...a, c, false),
+      colRight: () => doc.insertTableColumn(...a, c + (sel.cs || 1) - 1, true),
+      delRow: () => doc.deleteTableRow(...a, r),
+      delCol: () => doc.deleteTableColumn(...a, c),
+      mergeRight: () => doc.mergeTableCells(...a, r, c, r, c + (sel.cs || 1)),
+      mergeDown: () => doc.mergeTableCells(...a, r, c, r + (sel.rs || 1), c),
+      split: () => doc.splitTableCell(...a, r, c),
+    }[op];
+    if (!run) return;
+    if ((op === 'mergeRight' && c + (sel.cs || 1) >= tb.cols) || (op === 'mergeDown' && r + (sel.rs || 1) >= tb.rows)) { say(t('합칠 칸이 없습니다.'), true); return; }
+    const msg = { split: t('칸을 나눴습니다.'), mergeRight: t('칸을 합쳤습니다.'), mergeDown: t('칸을 합쳤습니다.'), delRow: t('행을 지웠습니다.'), delCol: t('열을 지웠습니다.') }[op] || t('표를 고쳤습니다.');
+    mutate(run, msg);
+  }
+
+  // ----- 쪽 설정 -----
+  function setPage(opts) {
+    mutate(() => {
+      let r = '{"ok":true}';
+      for (let sI = 0; sI < doc.getSectionCount(); sI++) r = doc.setPageDef(sI, JSON.stringify(pageDefWith(JSON.parse(doc.getPageDef(sI)), opts)));
+      return r;
+    }, t('쪽 설정을 바꿨습니다.'));
+  }
+
+  // ----- 찾기, 바꾸기 -----
+  const findOpen = () => !!findBar && !findBar.hidden;
+  function toggleFind(on) {
+    if (!findBar) return;
+    findBar.hidden = on === undefined ? !findBar.hidden : !on;
+    if (!findBar.hidden) { fq.focus(); fq.select(); }
+    touchState();
+  }
+  function buildMatches() {
+    const q = fq.value;
+    if (!q) { matches = []; return; }
+    try { matches = JSON.parse(doc.searchAllText(q, !!fcase.checked, true)); } catch { matches = []; }
+    mi = -1;
+  }
+  function gotoMatch(m) {
+    const cc = m.cellContext;
+    if (cc) {
+      const ti = tables.findIndex((x) => x.para === cc.parentPara && x.ctrl === cc.ctrlIdx);
+      if (ti < 0) return false;
+      curTable = ti;
+      setTab('table');
+    } else {
+      setTab('body');
+    }
+    const it = items.find((x) => (cc ? x.kind === 'cell' && x.para === cc.parentPara && x.ctrl === cc.ctrlIdx && x.cell === cc.cellIdx && x.cellPara === cc.cellPara : x.kind === 'body' && x.sec === m.sec && x.para === m.para));
+    if (!it) return false;
+    choose(it);
+    const btn = list.querySelector('[data-i="' + items.indexOf(it) + '"]');
+    if (btn && btn.scrollIntoView) btn.scrollIntoView({ block: 'nearest' });
+    try { input.setSelectionRange(m.charOffset, m.charOffset + m.length); } catch { /* 선택 표시만 못 함 */ }
+    return true;
+  }
+  function findStep(dir) {
+    if (!fq.value) { fcount.textContent = t('찾을 글자를 적어 주세요.'); return; }
+    if (!matches) buildMatches();
+    if (!matches.length) { fcount.textContent = t('찾지 못했습니다.'); return; }
+    mi = (mi + dir + matches.length) % matches.length;
+    const ok = gotoMatch(matches[mi]);
+    fcount.textContent = t('{n} / {total}', { n: mi + 1, total: matches.length }) + (ok ? '' : ' ' + t('(목록 밖)'));
+  }
+  function replaceCurrent() {
+    if (!fq.value) return;
+    if (!matches || mi < 0) { findStep(1); return; }
+    const m = matches[mi];
+    if (!sel || input.value !== sel.text) { findStep(1); return; }
+    const sid = takeSnap();
+    try {
+      JSON.parse(acc.del(doc, sel, m.charOffset, m.length));
+      if (fr.value) JSON.parse(acc.ins(doc, sel, m.charOffset, fr.value));
+    } catch {
+      dropSnap(sid, true);
+      say(t('이 글자를 고치지 못했습니다.'), true);
+      return;
+    }
+    keepSnap(sid);
+    sel.text = acc.text(doc, sel);
+    input.value = sel.text;
+    matches = null;
+    afterEdit(t('글자를 바꿨습니다.'));
+    mi = -1;
+    findStep(1);
+  }
+  function replaceEvery() {
+    if (!fq.value) return;
+    let n = 0;
+    const ok = mutate(() => {
+      const r = doc.replaceAll(fq.value, fr.value, !!fcase.checked);
+      try { n = JSON.parse(r).count || 0; } catch { n = 0; }
+      return r;
+    }, '');
+    if (ok) { say(t('{n}곳을 바꿨습니다.', { n }), false); fcount.textContent = t('{n}곳을 바꿨습니다.', { n }); }
+  }
+
+  // ----- 복사, 붙이기(입력칸 기준) -----
+  async function copy(cut) {
+    if (!sel) return;
+    const a = input.selectionStart;
+    const b = input.selectionEnd;
+    const part = a !== b ? input.value.slice(a, b) : input.value;
+    try {
+      await navigator.clipboard.writeText(part);
+    } catch {
+      input.focus();
+      if (a === b) input.select();
+      try { document.execCommand('copy'); } catch { say(t('클립보드를 쓸 수 없습니다.'), true); return; }
+    }
+    if (cut) {
+      input.value = a !== b ? input.value.slice(0, a) + input.value.slice(b) : '';
+      commit();
+    } else {
+      say(t('복사했습니다.'), false);
+    }
+  }
+  async function paste() {
+    if (!sel) return;
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch { say(t('클립보드를 읽을 수 없습니다. 입력칸에서 Ctrl+V 로 붙여 주세요.'), true); return; }
+    text = String(text).replace(/\r?\n/g, ' ');
+    if (!text) return;
+    const a = input.selectionStart ?? input.value.length;
+    const b = input.selectionEnd ?? a;
+    input.value = input.value.slice(0, a) + text + input.value.slice(b);
+    commit();
+  }
+
+  // ----- 보기 -----
+  function setZoom(dir) {
+    if (dir === 0) zoomPct = 0;
+    else {
+      const base = zoomPct || 100;
+      const i = ZOOMS.findIndex((z) => z >= base);
+      const at = i < 0 ? ZOOMS.length - 1 : i;
+      zoomPct = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, dir > 0 ? (ZOOMS[at] > base ? at : at + 1) : at - 1))];
+      if (zoomPct === 100) zoomPct = 0;
+    }
+    applyZoom();
+  }
+
+  // 리본이 읽는 현재 상태. 같은 상태에서는 다시 계산하지 않는다.
+  function ribbonState() {
+    if (stCache && stCache.v === stVer) return stCache.o;
+    const o = { sel: false, body: false, cell: false, landscape: !!(pageDef && pageDef.landscape), paper: pageDef ? matchPaper(pageDef) : '' };
+    if (sel) {
+      o.sel = true;
+      o.body = sel.kind === 'body';
+      o.cell = sel.kind === 'cell';
+      try {
+        const cp = acc.props(doc, sel, 0);
+        o.font = cp.fontFamily;
+        o.size = Math.round((cp.fontSize || 0) / 10) / 10;
+        o.bold = !!cp.bold;
+        o.italic = !!cp.italic;
+        o.underline = !!cp.underline;
+        o.color = cp.textColor;
+        const pp = acc.pprops(doc, sel);
+        o.align = pp.alignment;
+        o.spacing = Math.round(pp.lineSpacing);
+      } catch { /* 모르는 값은 비워 둔다 */ }
+      if (o.cell) {
+        const tb = tables.find((x) => x.para === sel.para && x.ctrl === sel.ctrl);
+        o.canDelRow = !!tb && tb.rows > 1;
+        o.canDelCol = !!tb && tb.cols > 1;
+        o.merged = (sel.rs || 1) > 1 || (sel.cs || 1) > 1;
+      }
+    }
+    stCache = { v: stVer, o };
+    return o;
+  }
+  const H = {
+    state: ribbonState, undo, redo, canUndo: () => undoS.length > 0, canRedo: () => redoS.length > 0,
+    charFmt, toggleChar, paraFmt, align: (v) => paraFmt({ alignment: v }), indent, splitPara, mergePara,
+    insertTable, insertPicture, pageBreak, pageNumber, tableOp, setPage,
+    openFind: () => toggleFind(), findOpen, copy: () => copy(false), cut: () => copy(true), paste,
+    setView, view: () => view, zoom: setZoom, go: (d) => { const n = Math.max(0, Math.min(pages - 1, cur + d)); if (n !== cur) { cur = n; renderPage(); touchState(); } }, page: () => cur, pages: () => pages,
+  };
+  const fullSpec = buildHwpRibbon(H);
+  const viewTabs = new Set([t('보기')]);
+  readPageDef();
+  updateCount();
+
   renderPage();
   const openMs = Math.round(performance.now() - (startedAt || performance.now()));
 
   return {
     canSave: false,
     dynamicSave: editable,
+    ribbon: () => (editable ? fullSpec : fullSpec.filter((g) => viewTabs.has(g.tab))),
+    undo: editable ? undo : undefined,
+    redo: editable ? redo : undefined,
+    canUndo: () => undoS.length > 0,
+    canRedo: () => redoS.length > 0,
+    onShow() { touchState(); },
     async getSave() {
       if (!editable) throw new Error(t('HWP 는 저장하지 않습니다'));
       const { stripRhwpExtras } = await import('./hwpzip.js');
-      return { bytes: await stripRhwpExtras(doc.exportHwpx(), bytes), mime: 'application/hwp+zip' };
+      const out = await stripRhwpExtras(doc.exportHwpx(), bytes);
+      // 저장한 파일을 다시 읽어 구역과 쪽 수가 같은지 확인한 뒤에만 내보낸다
+      let chk = null;
+      try {
+        chk = new mod.HwpDocument(out);
+        if (chk.getSectionCount() !== doc.getSectionCount() || chk.pageCount() < 1) throw new Error('verify');
+      } catch {
+        throw new Error(t('저장한 파일을 다시 읽어 확인하지 못했습니다. 저장하지 않았습니다.'));
+      } finally {
+        try { if (chk) chk.free(); } catch { /* 무시 */ }
+      }
+      return { bytes: out, mime: 'application/hwp+zip' };
     },
     // 자동 점검용
     getState() {
