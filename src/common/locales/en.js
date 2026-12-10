@@ -4,4 +4,7 @@ import hwp from './en/hwp.js';
 import xlsx from './en/xlsx.js';
 import office from './en/office.js';
 import graph from './en/graph.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph };
+import shell from './en/shell.js';
+import ribbon from './en/ribbon.js';
+import diagramedit from './en/diagramedit.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit };

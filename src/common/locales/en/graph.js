@@ -31,8 +31,6 @@ export default {
   '도형·선 {n}개': '{n} shapes/lines',
   '페이지 {n}개': '{n} pages',
   '압축 저장': 'compressed',
-  '도형 모양은 사각형, 둥근 사각형, 타원, 마름모, 글, 선만 그리고 그 밖의 모양은 회색 상자로 보여 줍니다. 도형이나 선을 누르고 글을 고칠 수 있으며, 저장해도 다른 도형은 그대로입니다.': 'Only rectangles, rounded rectangles, ellipses, diamonds, text and lines are drawn; other shapes appear as gray boxes. Tap a shape or line to edit its text. Other shapes are kept as they are when you save.',
-  '페이지 선택': 'Select page',
   '페이지': 'Page',
   'drawio 화면(스크롤로 이동)': 'drawio view (scroll to move)',
   '고칠 도형이나 선을 눌러 주세요': 'Tap a shape or line to edit',
@@ -41,7 +39,6 @@ export default {
   '선택: {text}': 'Selected: {text}',
   ' (서식 있는 글이라 글자는 고칠 수 없음)': ' (formatted text, cannot be edited)',
   '고칠 도형을 먼저 눌러 주세요.': 'Tap a shape to edit first.',
-  '이 도형을 고치지 못했습니다.': 'Could not edit this shape.',
 
   // mermaid
   '내용이 비어 있습니다. 편집에서 다이어그램 글을 적어 주세요.': 'The content is empty. Write the diagram text in the editor.',

@@ -1,4 +1,5 @@
 import './style.css';
+import './shell/shell.css';
 import { validateFile } from './common/detect.js';
 import { DEFAULT_MAX_BYTES, formatSize, isTooLarge, makeEditedName, readFileBytes, saveBytes } from './common/fileio.js';
 import { VIEWERS } from './common/viewers.js';
@@ -12,7 +13,15 @@ import { activeTab, addTab, anyDirty, canOpen, createTabState, dirtyTabs, getTab
 import { initAi } from './ai/aiui.js';
 import { t, N_ } from './common/i18n.js';
 import { buildTemplate } from './newdoc/templates.js';
-import { openNewSheet } from './newdoc/newui.js';
+import { buildOfficeDoc } from './newdoc/officedocs.js';
+import { askConfirm } from './common/ui.js';
+import { createLibrary, idbBackend } from './library/libstore.js';
+import { typeOfName } from './library/libcore.js';
+import { createShellState } from './shell/shellstate.js';
+import { mountSidebar } from './shell/sidebar.js';
+import { mountHome } from './shell/home.js';
+import { houseIcon, menuIcon, plusIcon, typeBadge } from './shell/icons.js';
+import { mountRibbon } from './ribbon/ribbon.js';
 initButtonIcons();
 
 const view = document.getElementById('view');
@@ -21,11 +30,18 @@ const input = document.getElementById('file-input');
 const btnOpen = document.getElementById('btn-open');
 const btnSave = document.getElementById('btn-save');
 const btnLicense = document.getElementById('btn-license');
+const appEl = document.getElementById('app');
+const quickbar = document.getElementById('quickbar');
+const sidebarEl = document.getElementById('sidebar');
+const btnSidebar = document.getElementById('btn-sidebar');
+const backdrop = document.getElementById('sb-backdrop');
+const ribbonEl = document.getElementById('ribbon');
+let ribbon = null; // 21단계 리본(아래에서 만든다)
 
 // 열린 문서(탭) 목록. 탭마다 { id, name, size, dirty, pane(문서 컨테이너), viewer, shown, saving } 를 가진다.
 // 순수 상태 논리(한도, 활성, 변경 여부)는 common/tabs.js 에 있다.
 const T = createTabState();
-let transient = null; // 탭이 없을 때 보이는 첫 화면 또는 오류 화면
+let homeEl = null; // 홈 화면(만들기 카드 + 보관함 표). 활성 탭이 없을 때 보인다
 let pendingPane = null; // 열리는 중인 문서의 컨테이너(아직 탭이 아니다)
 let pendingHidden = false; // 열리는 동안 사용자가 다른 탭으로 옮겼으면 true
 let pendingFocus = false; // 방향키로 탭을 옮긴 뒤 새 탭 버튼에 초점을 돌려 준다
@@ -48,22 +64,42 @@ function refreshState() {
   // 문서를 연 뒤에는 저장이 주 버튼, 열기는 보조 버튼이다
   btnSave.classList.toggle('primary', T.tabs.length > 0);
   btnOpen.classList.toggle('primary', T.tabs.length === 0);
+  appEl.dataset.mode = a ? 'doc' : 'home';
+  quickbar.hidden = !a;
   renderTabs();
+  if (ribbon) ribbon.refresh();
   window.dispatchEvent(new CustomEvent('alldoc:state'));
 }
 function setTabDirty(tab, v) {
   const was = anyDirty(T);
-  if (!setTabDirtyState(T, tab.id, v)) return; // 이미 닫힌 탭
+  // 자동 저장으로 보관함 사본이 앞서 있거나 다운로드(사본)를 받은 뒤에는, 뷰어가 "원래 내용과 같다"고 해도 저장 전까지 변경 있음으로 둔다
+  if (!setTabDirtyState(T, tab.id, !!v || !!tab.forceDirty)) return; // 이미 닫힌 탭
   if (!was && anyDirty(T)) pushGuardState();
+  if (tab.dirty && tab.autosave) scheduleAutosave(tab);
   refreshState();
 }
 
-// 탭 줄: 파일 이름 + 저장하지 않은 변경 표시(●) + 닫기. 좁은 화면에서는 가로로 스크롤한다.
+// 탭 줄: 맨 앞 고정 "홈" 탭 + 문서 탭(형식 색 아이콘, 이름, 저장하지 않은 변경 표시 ●, 닫기) + "+"(홈으로). 좁은 화면에서는 가로로 스크롤한다.
 function renderTabs() {
-  tabbar.hidden = T.tabs.length === 0;
   tabbar.replaceChildren();
   let activeEl = null;
   let focusEl = null;
+  const homeActive = T.activeId == null && !(pendingPane && !pendingHidden);
+  const home = document.createElement('div');
+  home.className = 'tab tab-home' + (homeActive ? ' active' : '');
+  const hb = document.createElement('button');
+  hb.type = 'button';
+  hb.className = 'tab-main tab-home-btn';
+  hb.id = 'tab-home';
+  hb.setAttribute('role', 'tab');
+  hb.setAttribute('aria-selected', homeActive ? 'true' : 'false');
+  hb.setAttribute('aria-label', t('홈'));
+  hb.title = t('홈');
+  hb.appendChild(houseIcon());
+  hb.addEventListener('click', () => activateHome());
+  home.appendChild(hb);
+  tabbar.appendChild(home);
+  if (homeActive) { activeEl = home; focusEl = hb; }
   for (const tab of T.tabs) {
     const isActive = tab.id === T.activeId;
     const item = document.createElement('div');
@@ -75,7 +111,11 @@ function renderTabs() {
     main.setAttribute('aria-selected', isActive ? 'true' : 'false');
     main.dataset.tabId = String(tab.id);
     main.title = tab.name + (tab.dirty ? ' ' + t('(저장하지 않은 변경 있음)') : '');
-    main.textContent = tabLabel(tab);
+    const label = document.createElement('span');
+    label.className = 'tab-label';
+    label.textContent = tabLabel(tab);
+    if (tab.type) main.appendChild(typeBadge(tab.type));
+    main.appendChild(label);
     main.addEventListener('click', () => activateTab(tab.id));
     main.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -96,6 +136,15 @@ function renderTabs() {
     tabbar.appendChild(item);
     if (isActive) { activeEl = item; focusEl = main; }
   }
+  const plus = document.createElement('button');
+  plus.type = 'button';
+  plus.className = 'tab-plus';
+  plus.id = 'tab-plus';
+  plus.setAttribute('aria-label', t('새 문서: 홈으로'));
+  plus.title = t('새 문서: 홈으로');
+  plus.appendChild(plusIcon());
+  plus.addEventListener('click', () => activateHome());
+  tabbar.appendChild(plus);
   if (activeEl) {
     const l = activeEl.offsetLeft;
     const r = l + activeEl.offsetWidth;
@@ -120,7 +169,8 @@ function applyVisibility() {
     }
   }
   if (pendingPane) pendingPane.hidden = pendingHidden;
-  if (T.tabs.length) clearTransient();
+  // 홈은 활성 탭이 없고 열리는 중인 문서도 없을 때만 보인다
+  if (homeEl) homeEl.hidden = !(T.activeId == null && !(pendingPane && !pendingHidden));
 }
 
 function activateTab(id) {
@@ -129,116 +179,18 @@ function activateTab(id) {
   applyVisibility();
   refreshState();
 }
-
-function clearTransient() {
-  if (transient) transient.remove();
-  transient = null;
-}
-
-function showEmpty() {
-  clearTransient();
-  const box = document.createElement('div');
-  box.className = 'empty';
-  box.id = 'empty-state';
-  const big = document.createElement('button');
-  big.type = 'button';
-  big.id = 'btn-open-big';
-  big.className = 'primary big-open';
-  big.textContent = t('파일 열기');
-  big.addEventListener('click', () => btnOpen.click());
-  const bigNew = document.createElement('button');
-  bigNew.type = 'button';
-  bigNew.id = 'btn-new-big';
-  bigNew.className = 'big-new';
-  bigNew.textContent = t('＋ 새로 만들기');
-  bigNew.addEventListener('click', () => openNewMenu());
-  // 지원 형식 카드: 아이콘 + 이름 + 한 줄 설명(긴 설명 문단 대신 한눈에 보이게)
-  const icons = document.createElement('ul');
-  icons.className = 'format-grid';
-  icons.id = 'format-icons';
-  const FORMATS = [
-    ['📕', N_('PDF'), N_('보기·메모·서명·쪽 관리')],
-    ['📊', N_('엑셀'), N_('셀 수정·수식 계산')],
-    ['📽️', N_('PPT'), N_('슬라이드 글 수정')],
-    ['📘', N_('워드'), N_('본문·표 글 수정')],
-    ['📗', N_('한글'), N_('HWP 보기, HWPX 수정')],
-    ['📝', N_('텍스트·마크다운'), N_('편집·미리보기')],
-    ['🌐', N_('HTML'), N_('편집·안전 미리보기')],
-    ['📚', N_('EPUB'), N_('장별 읽기·글 수정')],
-    ['🧠', N_('마인드맵'), N_('가지 고치기·추가')],
-    ['🔷', N_('다이어그램'), N_('drawio·Mermaid')],
-    ['🖍️', N_('화이트보드'), N_('이동·펜·글 수정')],
-  ];
-  for (const [emo, name, desc] of FORMATS) {
-    const li = document.createElement('li');
-    li.className = 'fcard';
-    const ic = document.createElement('span');
-    ic.className = 'fcard-ico';
-    ic.setAttribute('aria-hidden', 'true');
-    ic.textContent = emo;
-    const nm = document.createElement('strong');
-    nm.textContent = t(name);
-    const ds = document.createElement('span');
-    ds.className = 'fcard-desc';
-    ds.textContent = t(desc);
-    li.append(ic, nm, ds);
-    icons.appendChild(li);
-  }
-  const tips = document.createElement('ul');
-  tips.className = 'home-tips';
-  for (const [emo, txt] of [
-    ['🗂️', N_('여러 문서를 탭으로 함께 열 수 있습니다(최대 6개).')],
-    ['🔒', N_('문서는 이 기기 안에서만 처리됩니다. AI 도우미는 켜고 확인할 때만 보냅니다.')],
-    ['📶', N_('한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB).')],
-  ]) {
-    const li = document.createElement('li');
-    const i = document.createElement('span');
-    i.setAttribute('aria-hidden', 'true');
-    i.textContent = emo;
-    const tx = document.createElement('span');
-    tx.textContent = t(txt);
-    li.append(i, tx);
-    tips.appendChild(li);
-  }
-  const cap = document.createElement('h2');
-  cap.className = 'home-cap';
-  cap.textContent = t('열 수 있는 문서');
-  box.append(big, bigNew, cap, icons, tips);
-  if (isNative || isDesktop) {
-    const u = document.createElement('p');
-    u.className = 'tm';
-    u.textContent = t('새 버전 확인을 위해 하루 한 번 GitHub에 버전만 조회합니다.');
-    box.appendChild(u);
-  }
-  view.appendChild(box);
-  transient = box;
-}
-
-// 오류 알림. 열려 있는 문서가 없으면 오류 화면을, 있으면 그 문서를 그대로 둔 채 알림(토스트)만 띄운다.
-function showError(title, message) {
-  if (T.tabs.length) {
-    showToast(title + ': ' + message, { kind: 'error' });
-    return;
-  }
-  clearTransient();
-  const box = document.createElement('div');
-  box.className = 'error';
-  box.id = 'error-screen';
-  box.setAttribute('role', 'alert');
-  const h = document.createElement('h2');
-  h.textContent = title;
-  const p = document.createElement('p');
-  p.textContent = message;
-  const again = document.createElement('button');
-  again.type = 'button';
-  again.id = 'btn-error-open';
-  again.className = 'primary';
-  again.textContent = t('다른 파일 열기');
-  again.addEventListener('click', () => btnOpen.click());
-  box.append(h, p, again);
-  view.appendChild(box);
-  transient = box;
+// 홈 탭: 활성 탭을 없앤다(문서 탭과 변경 내용은 그대로 둔다)
+function activateHome() {
+  if (pendingPane) pendingHidden = true;
+  T.activeId = null;
+  closeDrawer();
+  applyVisibility();
   refreshState();
+}
+
+// 오류 알림: 홈이 늘 바탕에 있으므로 토스트로 알린다(문서가 열려 있어도 그대로 둔다)
+function showError(title, message) {
+  showToast(title + ': ' + message, { kind: 'error' });
 }
 
 // 뷰어가 쓰는 공통 기능(PDF 쪽 관리의 파일 내보내기, 오류 알림, 새 PDF 로 화면 교체). 탭마다 따로 만든다.
@@ -252,6 +204,8 @@ function makeHooks(getTab) {
       }
     },
     toast: (m, isError) => showToast(m, { kind: isError ? 'error' : 'ok' }),
+    // 21단계: 뷰어의 리본 항목 상태(눌림, 사용 가능)가 바뀌었을 때 다시 그리게 한다
+    ribbonChanged: () => { if (ribbon) ribbon.refresh(); },
     // 변환 결과 등 새 문서를 새 탭으로 연다(PDF -> 한글 변환)
     openAsTab: (name, bytes, mime) => requestOpen(new File([bytes], name, { type: mime || '' })),
     // 쪽 관리에서 "적용": 이 탭의 문서를 새 PDF 로 다시 만든다. 아직 저장하지 않았으면 변경 있음 상태로 둔다.
@@ -333,14 +287,18 @@ async function openFile(file, opts = {}) {
   pane.className = 'tab-pane';
   const prev = activeTab(T);
   if (prev) prev.pane.hidden = true;
-  clearTransient();
+  if (homeEl) homeEl.hidden = true;
+  // 보관함 사본: 보관함에서 연 문서는 그대로, 새로 연 문서와 새 문서는 이 기기 보관함에 사본을 둔다(뷰어가 버퍼를 가져가도 되게 복사본을 넘긴다)
+  const libP = opts.libId ? null : libAdd(file.name, bytes, r.format);
   pendingPane = pane;
   pendingHidden = false;
   view.appendChild(pane);
   let tab = null;
   try {
     const viewer = await VIEWERS[r.format](pane, { name: file.name, bytes, setSaveEnabled: (v) => { if (tab) setTabDirty(tab, v); }, startedAt, ...makeHooks(() => tab) });
-    tab = addTab(T, { name: file.name, size: bytes.length, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew });
+    tab = addTab(T, { name: file.name, size: bytes.length, type: r.format, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew, libId: opts.libId || null, libP });
+    if (opts.libId) lib.touchOpened(opts.libId).catch(() => {});
+    else if (libP) libP.then((m) => { if (m && getTabById(tab.id)) { tab.libId = m.id; } }).catch(() => {});
     pendingPane = null;
     applyVisibility();
     refreshState(); // 연 직후에는 변경 없음
@@ -348,7 +306,7 @@ async function openFile(file, opts = {}) {
   } catch (e) {
     pendingPane = null;
     pane.remove();
-    if (activeTab(T)) applyVisibility();
+    applyVisibility();
     showError(t('파일을 열 수 없습니다'), (e && e.userMessage) || t('화면을 만드는 중 오류가 났습니다.'));
     refreshState();
   }
@@ -374,27 +332,31 @@ async function closeTab(id) {
   if (tab.shown && tab.viewer && typeof tab.viewer.onHide === 'function') safeCall(() => tab.viewer.onHide());
   tab.shown = false;
   tab.viewer = null;
+  clearTimeout(tab.autosaveTimer);
   tab.pane.remove();
   if (pendingPane) pendingHidden = true;
   removeTab(T, id);
-  if (!T.tabs.length) showEmpty();
   applyVisibility();
   refreshState();
 }
 
-// 새로 만들기: 템플릿을 고르면 새 탭(변경 있음)으로 연다
-async function createNew(id) {
+// 새로 만들기: 홈의 카드(워드·엑셀은 officedocs, 나머지는 템플릿)를 고르면 새 탭(변경 있음)으로 연다
+async function createFromCard(card) {
+  if (card.kind === 'open') { btnOpen.click(); return; }
   try {
-    const r = await buildTemplate(id, T.tabs.map((x) => x.name));
+    const taken = T.tabs.map((x) => x.name);
+    const r = card.kind === 'office' ? await buildOfficeDoc(card.id, taken) : await buildTemplate(card.id, taken);
     await requestOpen(new File([r.bytes], r.name, { type: r.mime }), { isNew: true });
   } catch (e) {
     showToast(t('새 문서를 만들지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
   }
 }
-function openNewMenu() {
-  openNewSheet({ onPick: (id) => { createNew(id); } });
-}
-document.getElementById('btn-new').addEventListener('click', () => openNewMenu());
+// 위쪽 "새로 만들기" 버튼: 홈으로 가서 만들기 카드를 보여 준다
+document.getElementById('btn-new').addEventListener('click', () => {
+  activateHome();
+  const g = document.getElementById('create-grid');
+  if (g) { g.scrollIntoView({ block: 'start' }); g.querySelector('button')?.focus(); }
+});
 
 btnOpen.addEventListener('click', () => {
   input.value = ''; // 같은 파일을 다시 골라도 change 가 일어나게 한다
@@ -442,7 +404,7 @@ window.addEventListener('popstate', async () => {
       return;
     }
   }
-  for (const t of T.tabs) setTabDirtyState(T, t.id, false);
+  for (const x of T.tabs) setTabDirtyState(T, x.id, false);
   refreshState();
   history.back();
 });
@@ -476,7 +438,10 @@ async function saveTab(tab, { quiet = false } = {}) {
     const r = await deliver(tab.isNew ? tab.name : makeEditedName(tab.name), bytes, mime, { quiet });
     if (r && r.canceled) throw Object.assign(new Error('canceled'), { canceled: true }); // 저장 대화상자를 닫음: 변경 상태 유지, 닫기/업데이트 흐름은 멈춘다
     tab.isNew = false;
+    tab.forceDirty = false;
+    clearTimeout(tab.autosaveTimer);
     setTabDirty(tab, false);
+    await syncLibrary(tab, bytes);
     return r;
   } catch (e) {
     if (!(e && e.canceled)) showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
@@ -497,10 +462,38 @@ async function saveAll() {
     if (list[0]) await saveTab(list[0]);
     return;
   }
-  for (const t of list) await saveTab(t, { quiet: true });
+  for (const x of list) await saveTab(x, { quiet: true });
   showToast(t('{n}개 문서를 저장했습니다 (다운로드 폴더)', { n: list.length }));
 }
 btnSave.addEventListener('click', () => { doSave().catch(() => {}); });
+
+// 다운로드(다른 이름으로 저장): 수정본 이름으로 내려받는다. 저장 상태(변경 있음)는 바꾸지 않는다 - 사본일 뿐이다.
+async function downloadTab(tab) {
+  if (!tab || !tab.viewer || !tab.viewer.getSave) return;
+  tab.forceDirty = tab.dirty;
+  const { bytes, mime } = await tab.viewer.getSave();
+  const r = await deliver(makeEditedName(tab.name), bytes, mime);
+  if (r && r.canceled) throw Object.assign(new Error('canceled'), { canceled: true });
+}
+
+// 자동 저장(기본 꺼짐): 고친 뒤 8초가 지나면 이 기기 보관함의 사본만 갱신한다. 기기 파일(다운로드)은 건드리지 않고 변경 있음도 그대로 둔다.
+function scheduleAutosave(tab) {
+  clearTimeout(tab.autosaveTimer);
+  tab.autosaveTimer = setTimeout(() => { runAutosave(tab).catch(() => {}); }, 8000);
+}
+async function runAutosave(tab) {
+  if (!libOk || !tab.autosave || !tab.dirty || tab.saving || !tab.viewer || !tab.viewer.getSave || !getTabById(tab.id)) return;
+  tab.forceDirty = true;
+  const { bytes } = await tab.viewer.getSave();
+  await syncLibrary(tab, bytes);
+  tab.autosavedAt = Date.now();
+  refreshState();
+}
+function setAutosave(tab, on) {
+  tab.autosave = !!on;
+  if (!on) clearTimeout(tab.autosaveTimer);
+  else if (tab.dirty) scheduleAutosave(tab);
+}
 
 // 데스크톱 보조: 드래그 앤 드롭(여러 파일도 각각 새 탭으로)
 view.addEventListener('dragover', (e) => e.preventDefault());
@@ -552,11 +545,138 @@ document.getElementById('btn-license-close').addEventListener('click', () => {
   overlay.hidden = true;
 });
 
-applyStaticText();
-showEmpty();
-refreshState();
+// ---- 20단계: 보관함(IndexedDB, 이 기기 안에서만), 사이드바, 홈 ----
+const lib = createLibrary(idbBackend());
+const shell = createShellState();
+let libOk = false;
+
+// 보관함에 새 파일 사본을 둔다. 실패(용량, 저장소 사용 불가)해도 문서 열기는 계속한다.
+async function libAdd(name, bytes, type) {
+  if (!libOk) return null;
+  try {
+    return await lib.add({ name, bytes: bytes.slice(), folderId: shell.view === 'folder' ? shell.folderId : null, type });
+  } catch (e) {
+    showToast((e && e.userMessage) || t('보관함에 사본을 두지 못했습니다. 문서는 그대로 열립니다.'), { kind: 'error' });
+    return null;
+  }
+}
+// 저장한 내용을 보관함 사본에 반영한다(기기 파일 저장이 성공한 뒤에만 부른다). 사본이 지워졌으면 새로 둔다.
+async function syncLibrary(tab, bytes) {
+  if (!libOk) return;
+  try {
+    if (tab.libP) await tab.libP;
+    if (tab.libId && lib.get(tab.libId)) await lib.updateBytes(tab.libId, bytes);
+    else {
+      const m = await lib.add({ name: tab.name, bytes: bytes.slice(), folderId: null, type: tab.type });
+      tab.libId = m.id;
+    }
+  } catch (e) {
+    showToast((e && e.userMessage) || t('보관함 사본을 갱신하지 못했습니다. 저장한 파일은 그대로입니다.'), { kind: 'error' });
+  }
+}
+async function openLibItem(m) {
+  const exist = T.tabs.find((x) => x.libId === m.id);
+  if (exist) { activateTab(exist.id); return; }
+  const bytes = await lib.getBytes(m.id).catch(() => null);
+  if (!bytes) { showToast(t('보관함에서 파일을 읽지 못했습니다.'), { kind: 'error' }); return; }
+  requestOpen(new File([bytes], m.name), { libId: m.id });
+}
+async function downloadLibItem(m) {
+  const bytes = await lib.getBytes(m.id).catch(() => null);
+  if (!bytes) { showToast(t('보관함에서 파일을 읽지 못했습니다.'), { kind: 'error' }); return; }
+  try { await deliver(m.name, bytes, 'application/octet-stream'); } catch (e) { showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' }); }
+}
+async function clearLibrary() {
+  if (!libOk) return;
+  if (!(await askConfirm(t('이 기기 보관함의 파일과 폴더를 모두 지웁니다. 열려 있는 문서와 이미 저장한 파일은 그대로입니다. 되돌릴 수 없습니다.'), { okLabel: t('모두 지우기'), title: t('보관함 모두 지우기') }))) return;
+  try {
+    await lib.clearAll();
+    for (const x of T.tabs) { x.libId = null; x.libP = null; }
+    shell.set({ view: 'all', folderId: null });
+    showToast(t('보관함을 비웠습니다.'));
+  } catch (e) {
+    showToast(t('보관함을 비우지 못했습니다.'), { kind: 'error' });
+  }
+}
+
+// 사이드바: 넓은 화면은 접고 펼치기, 좁은 화면(≤800px)은 서랍
+const narrowMq = window.matchMedia ? window.matchMedia('(max-width: 800px)') : { matches: false };
+function drawerOpen() { return appEl.classList.contains('sb-drawer'); }
+function closeDrawer() {
+  appEl.classList.remove('sb-drawer');
+  backdrop.hidden = true;
+  btnSidebar.setAttribute('aria-expanded', String(!appEl.classList.contains('sb-collapsed') && !narrowMq.matches));
+}
+function toggleSidebar() {
+  if (narrowMq.matches) {
+    const open = !drawerOpen();
+    appEl.classList.toggle('sb-drawer', open);
+    backdrop.hidden = !open;
+    btnSidebar.setAttribute('aria-expanded', String(open));
+  } else {
+    const collapsed = appEl.classList.toggle('sb-collapsed');
+    btnSidebar.setAttribute('aria-expanded', String(!collapsed));
+    try { localStorage.setItem('alldoc-sidebar', collapsed ? 'closed' : 'open'); } catch { /* 저장 실패는 무시 */ }
+  }
+}
+btnSidebar.appendChild(menuIcon());
+btnSidebar.addEventListener('click', toggleSidebar);
+backdrop.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawerOpen()) closeDrawer(); });
+try { if (localStorage.getItem('alldoc-sidebar') === 'closed') { appEl.classList.add('sb-collapsed'); btnSidebar.setAttribute('aria-expanded', 'false'); } } catch { /* 무시 */ }
+if (narrowMq.matches) btnSidebar.setAttribute('aria-expanded', 'false');
+
 // 16단계: 선택 기능 AI 도우미(기본 꺼짐). 글자 문서 탭에서만 켜진다.
-initAi({ getViewer: () => { const a = activeTab(T); return a ? a.viewer : null; }, hasUnsaved: () => anyDirty(T) });
+const ai = initAi({
+  getViewer: () => { const a = activeTab(T); return a ? a.viewer : null; },
+  hasUnsaved: () => anyDirty(T),
+  extendSettings: (sheet) => {
+    const box = document.createElement('div');
+    box.className = 'set-lib';
+    const h = document.createElement('h3');
+    h.textContent = t('보관함(이 기기)');
+    const p = document.createElement('p');
+    p.className = 'tm';
+    p.textContent = t('열거나 만든 문서는 이 기기의 보관함(브라우저 저장소)에 사본이 남습니다. 어디로도 전송되지 않습니다.');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'set-clear-lib';
+    b.textContent = t('보관함 모두 지우기');
+    b.disabled = !libOk;
+    b.addEventListener('click', () => { clearLibrary(); });
+    box.append(h, p, b);
+    sheet.appendChild(box);
+  },
+});
+
+ribbon = mountRibbon({
+  host: ribbonEl,
+  quick: quickbar,
+  getTab: () => activeTab(T),
+  download: downloadTab,
+  askAi: () => ai.ask(),
+  setAutosave,
+  autosaveAvailable: () => libOk,
+});
+
+homeEl = document.createElement('div');
+homeEl.id = 'home';
+homeEl.className = 'home';
+view.appendChild(homeEl);
+mountHome(homeEl, { lib, shell, libOk: () => libOk, openItem: openLibItem, createCard: createFromCard, download: downloadLibItem });
+mountSidebar(sidebarEl, {
+  lib,
+  shell,
+  libOk: () => libOk,
+  goHome: () => activateHome(),
+  askAi: () => { closeDrawer(); ai.ask(); },
+  clearLibrary,
+});
+lib.init().then(() => { libOk = true; shell.set({}); }).catch(() => { libOk = false; shell.set({}); });
+
+applyStaticText();
+applyVisibility();
+refreshState();
 
 // 공유로 열기(Web Share Target): 서비스 워커가 받아 둔 파일을 꺼내 연다. 꺼낸 뒤에는 보관분을 지운다.
 async function consumeShared() {

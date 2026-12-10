@@ -21,7 +21,7 @@ function openStorage() {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 
-export function initAi({ getViewer, hasUnsaved }) {
+export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
   const store = createAiStore(openStorage());
   const btnAi = document.getElementById('btn-ai');
   const btnSettings = document.getElementById('btn-settings');
@@ -124,6 +124,7 @@ export function initAi({ getViewer, hasUnsaved }) {
     close.addEventListener('click', () => ov.remove());
     ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
     sheet.append(head, langBox, onLab, note, keyLab, key, keyState, krow, modelLab, model, risk);
+    if (extendSettings) extendSettings(sheet);
     ov.appendChild(sheet);
     document.body.appendChild(ov);
     on.focus();
@@ -134,7 +135,20 @@ export function initAi({ getViewer, hasUnsaved }) {
     const p = el('aside', { id: 'ai-panel', class: 'ai-panel', 'aria-label': t('AI 도우미'), hidden: true });
     const head = el('header');
     const close = el('button', { type: 'button', id: 'ai-panel-close' }, t('닫기'));
-    head.append(el('h2', {}, t('🤖 AI 도우미')), close);
+    // 넓은 화면에서는 왼쪽/오른쪽 옆 창으로 옮길 수 있다(선택을 이 기기에만 기억한다)
+    const dock = el('button', { type: 'button', id: 'ai-dock', class: 'ai-dock-btn' });
+    const setDock = (left) => {
+      document.body.classList.toggle('ai-left', left);
+      dock.textContent = left ? t('오른쪽으로 옮기기') : t('왼쪽으로 옮기기');
+      try { window.localStorage.setItem('alldoc-ai-dock', left ? 'left' : 'right'); } catch { /* 저장 실패는 무시 */ }
+    };
+    let dockLeft = false;
+    try { dockLeft = window.localStorage.getItem('alldoc-ai-dock') === 'left'; } catch { /* 무시 */ }
+    setDock(dockLeft);
+    dock.addEventListener('click', () => { dockLeft = !dockLeft; setDock(dockLeft); });
+    const headBtns = el('span', { class: 'ai-head-btns' });
+    headBtns.append(dock, close);
+    head.append(el('h2', {}, t('🤖 AI 도우미')), headBtns);
     const skills = el('div', { id: 'ai-skills', class: 'ai-skills' });
     const slash = el('div', { id: 'ai-slash', class: 'ai-slash', role: 'listbox', hidden: true });
     const prompt = el('textarea', { id: 'ai-prompt', rows: '3', placeholder: t('무엇을 할까요? (/ 를 입력하면 스킬 목록)'), 'aria-label': t('AI에게 시킬 일') });
@@ -311,9 +325,16 @@ export function initAi({ getViewer, hasUnsaved }) {
     }
   }
 
+  // 사이드바 "AI 질문": 꺼져 있으면 설정을 열고, 켜져 있으면 AI 창을 연다(글자 문서가 아니면 창이 안내한다)
+  function ask() {
+    if (!store.isEnabled()) { openSettings(); return; }
+    openPanel();
+    refresh();
+  }
+
   btnSettings.addEventListener('click', openSettings);
   btnAi.addEventListener('click', openPanel);
   window.addEventListener('alldoc:state', refresh);
   refresh();
-  return { refresh, store };
+  return { refresh, store, ask, openPanel, openSettings };
 }

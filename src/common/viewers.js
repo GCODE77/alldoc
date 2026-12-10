@@ -23,8 +23,22 @@ function mountTxt(container, { name, bytes, setSaveEnabled }) {
   let base = info.text; // 마지막으로 저장했거나 연 시점의 내용. 같은 내용으로 돌아오면 변경 없음으로 본다
   area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));
   container.appendChild(area);
+  // 실행취소/다시실행: 글상자의 기본 기록을 쓴다
+  const editCmd = (cmd) => {
+    area.focus();
+    try { document.execCommand(cmd); } catch { /* 지원하지 않는 환경 */ }
+    setSaveEnabled && setSaveEnabled(area.value !== base);
+  };
   return {
     canSave: true,
+    undo: () => editCmd('undo'),
+    redo: () => editCmd('redo'),
+    ribbon: () => [
+      { tab: t('홈'), group: t('편집'), items: [
+        { label: t('실행취소'), icon: '↶', run: () => editCmd('undo') },
+        { label: t('다시실행'), icon: '↷', run: () => editCmd('redo') },
+      ] },
+    ],
     // 16단계 AI 도우미용 선택 계약: 전체 글 읽기와 바꾸기(바꾼 뒤 변경 여부를 다시 계산한다)
     getText: () => area.value,
     setText(t) {

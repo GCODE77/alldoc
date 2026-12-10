@@ -37,13 +37,14 @@ export function wrapLabel(text, maxW, fs, maxLines = 12) {
   return out;
 }
 
-const KNOWN = new Set(['rect', 'rounded', 'ellipse', 'rhombus', 'text']);
+const KNOWN = new Set(['rect', 'rounded', 'ellipse', 'rhombus', 'text', 'triangle', 'hexagon', 'parallelogram']);
+const POLY = new Set(['triangle', 'hexagon', 'parallelogram']);
 function shapeOf(style) {
   const sh = style.map.get('shape');
-  if (sh) return sh === 'rhombus' || sh === 'ellipse' || sh === 'text' ? sh : sh === 'rectangle' ? 'rect' : 'unknown';
+  if (sh) return sh === 'rhombus' || sh === 'ellipse' || sh === 'text' || POLY.has(sh) ? sh : sh === 'rectangle' ? 'rect' : 'unknown';
   if (style.map.get('image')) return 'unknown';
   const bare = style.bare[0];
-  if (bare === 'ellipse' || bare === 'rhombus' || bare === 'text') return bare;
+  if (bare === 'ellipse' || bare === 'rhombus' || bare === 'text' || bare === 'triangle') return bare;
   if (bare && !['group', 'container', 'html'].includes(bare)) return 'unknown'; // swimlane, triangle, cloud 등
   return style.map.get('rounded') === '1' ? 'rounded' : 'rect';
 }
@@ -183,7 +184,8 @@ export function layoutPage(page) {
       it.rect = { ...it.rect, x: it.rect.x + ox, y: it.rect.y + oy };
     } else it.pts = it.pts.map((p) => ({ x: p.x + ox, y: p.y + oy }));
   }
-  return { items, width: Math.max(80, Math.ceil(maxX - minX + MARGIN * 2)), height: Math.max(60, Math.ceil(maxY - minY + MARGIN * 2)) };
+  // ox, oy: 모델 좌표 -> 그림 좌표로 옮긴 양(편집 화면이 끌기 좌표를 되돌릴 때 쓴다)
+  return { items, ox, oy, width: Math.max(80, Math.ceil(maxX - minX + MARGIN * 2)), height: Math.max(60, Math.ceil(maxY - minY + MARGIN * 2)) };
 }
 
 function pathMid(pts) {
@@ -234,13 +236,16 @@ export function buildDrawioSvg(layout, opts = {}) {
     const fs = Math.max(6, Math.min(48, safeNum(st.get('fontSize'), FONT_DEFAULT)));
     const g = svgEl('g', { 'data-id': idx, 'data-kind': 'cell', role: 'button', tabindex: 0, 'aria-label': (c.text || (it.kind === 'edge' ? t('(빈 선)') : t('(빈 도형)'))).replace(/\s+/g, ' ').slice(0, 200) + (sel ? t(' (선택됨)') : '') }, undefined, doc);
     const strokeW = Math.max(0.5, Math.min(8, safeNum(st.get('strokeWidth'), 1)));
+    const op = safeNum(st.get('opacity'), 100);
+    if (op >= 0 && op < 100) g.setAttribute('opacity', String(Math.round(op) / 100));
+    const bold = (safeNum(st.get('fontStyle'), 0) & 1) === 1 ? 'bold' : undefined;
     if (it.kind === 'vertex') {
       const r = it.rect;
       const shape = r.shape;
       const unknown = !KNOWN.has(shape);
       const noFill = shape === 'text';
-      const fill = noFill ? 'none' : unknown ? '#e5e7eb' : colorOr(st.get('fillColor'), '#ffffff');
-      const stroke = noFill ? 'none' : unknown ? '#9ca3af' : colorOr(st.get('strokeColor'), '#000000');
+      const fill = noFill ? 'none' : unknown ? '#e5e7eb' : st.get('fillColor') === 'none' ? 'none' : colorOr(st.get('fillColor'), '#ffffff');
+      const stroke = noFill ? 'none' : unknown ? '#9ca3af' : st.get('strokeColor') === 'none' ? 'none' : colorOr(st.get('strokeColor'), '#000000');
       const sw = sel ? strokeW + 2 : strokeW;
       const sstroke = sel ? '#1d4ed8' : stroke;
       const dash = st.get('dashed') === '1' ? '6 4' : undefined;
@@ -249,6 +254,11 @@ export function buildDrawioSvg(layout, opts = {}) {
       else if (shape === 'rhombus') {
         const pts = [[r.x + r.w / 2, r.y], [r.x + r.w, r.y + r.h / 2], [r.x + r.w / 2, r.y + r.h], [r.x, r.y + r.h / 2]].map((p) => p[0] + ',' + p[1]).join(' ');
         g.appendChild(svgEl('polygon', { points: pts, ...common }, undefined, doc));
+      } else if (POLY.has(shape)) {
+        const X = (f) => r.x + r.w * f;
+        const Y = (f) => r.y + r.h * f;
+        const P = shape === 'triangle' ? [[0.5, 0], [1, 1], [0, 1]] : shape === 'hexagon' ? [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]] : [[0.25, 0], [1, 0], [0.75, 1], [0, 1]];
+        g.appendChild(svgEl('polygon', { points: P.map((q) => X(q[0]) + ',' + Y(q[1])).join(' '), ...common }, undefined, doc));
       } else if (noFill && !sel) g.appendChild(svgEl('rect', { x: r.x, y: r.y, width: r.w, height: r.h, fill: 'transparent', stroke: 'none' }, undefined, doc));
       else {
         const rx = shape === 'rounded' ? Math.min(14, r.w / 4, r.h / 4) : 0;
@@ -263,13 +273,13 @@ export function buildDrawioSvg(layout, opts = {}) {
         const top = valign === 'top' ? r.y + 4 : valign === 'bottom' ? r.y + r.h - blockH - 4 : r.y + r.h / 2 - blockH / 2;
         const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
         const tx = align === 'left' ? r.x + 4 : align === 'right' ? r.x + r.w - 4 : r.x + r.w / 2;
-        const t = svgEl('text', { x: tx, y: top + fs, 'font-size': fs, 'text-anchor': anchor, fill: colorOr(st.get('fontColor'), '#111827'), 'font-family': 'sans-serif', 'pointer-events': 'none' }, undefined, doc);
+        const t = svgEl('text', { x: tx, y: top + fs, 'font-size': fs, 'font-weight': bold, 'text-anchor': anchor, fill: colorOr(st.get('fontColor'), '#111827'), 'font-family': 'sans-serif', 'pointer-events': 'none' }, undefined, doc);
         lines.forEach((ln, i) => t.appendChild(svgEl('tspan', { x: tx, y: top + fs + i * lh }, ln, doc)));
         g.appendChild(t);
       }
     } else {
       const pts = it.pts;
-      const stroke = colorOr(st.get('strokeColor'), '#000000');
+      const stroke = st.get('strokeColor') === 'none' ? 'transparent' : colorOr(st.get('strokeColor'), '#000000');
       const sstroke = sel ? '#1d4ed8' : stroke;
       const d = pts.map((p, i) => (i ? 'L' : 'M') + Math.round(p.x * 100) / 100 + ' ' + Math.round(p.y * 100) / 100).join(' ');
       g.appendChild(svgEl('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 16, 'stroke-linejoin': 'round' }, undefined, doc)); // 누르기 쉬운 넓은 영역

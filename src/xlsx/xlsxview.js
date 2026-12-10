@@ -4,6 +4,10 @@ import { t } from '../common/i18n.js';
 import { loadModel, saveModel, displayText, editText, normalizeInput, refOf, colName, MAX_ROW, MAX_COL } from './model.js';
 import { CalcEngine, keyOf, UNCALC, CIRC } from './calc.js';
 import { formatSize } from '../common/fileio.js';
+import { createHistory } from '../ribbon/ribboncore.js';
+
+const ZOOM_MIN = 50;
+const ZOOM_MAX = 200;
 
 const ROW_H = 44; // 손가락 대상 최소 높이
 const HEAD_H = 28;
@@ -23,7 +27,8 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
-export async function mountXlsx(container, { name, bytes, setSaveEnabled, startedAt }) {
+export async function mountXlsx(container, { name, bytes, setSaveEnabled, startedAt, ribbonChanged }) {
+  const changed_ = () => { if (ribbonChanged) ribbonChanged(); };
   const model = await loadModel(bytes);
   const wb = model.wb;
   const engine = new CalcEngine(wb);
@@ -36,13 +41,24 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   info.textContent = name + ' | ' + t('시트 {n}개 | {size}', { n: wb.sheets.length, size: formatSize(bytes.length) });
   const notice = el('div', { class: 'notice', id: 'xl-notice' });
   notice.textContent = t('차트, 그림은 저장 시 보존되지 않을 수 있습니다. 병합 셀은 보기만 지원합니다.');
+  // 아래쪽: 시트 탭 + 추가(+) 와 오른쪽 확대 슬라이더
+  const bottom = el('div', { class: 'xl-bottom' });
   const tabs = el('div', { class: 'xl-tabs', id: 'xl-tabs', role: 'tablist', 'aria-label': t('시트') });
+  const addSheetBtn = el('button', { type: 'button', id: 'xl-add-sheet', class: 'xl-addsheet', 'aria-label': t('시트 추가'), title: t('시트 추가') }, '+');
+  const zoomBox = el('div', { class: 'xl-zoom' });
+  const zOut = el('button', { type: 'button', id: 'xl-zout', 'aria-label': t('축소'), class: 'xl-zbtn' }, '−');
+  const zSlider = el('input', { type: 'range', id: 'xl-zoom', class: 'xl-zslider', min: String(ZOOM_MIN), max: String(ZOOM_MAX), step: '10', value: '100', 'aria-label': t('확대/축소 비율') });
+  const zIn = el('button', { type: 'button', id: 'xl-zin', 'aria-label': t('확대'), class: 'xl-zbtn' }, '+');
+  const zLabel = el('span', { class: 'xl-zlabel', id: 'xl-zlabel' }, '100%');
+  zoomBox.append(zOut, zSlider, zIn, zLabel);
   const fbar = el('div', { class: 'xl-fbar' });
-  const addr = el('span', { class: 'xl-addr', id: 'xl-addr', 'aria-live': 'polite' }, 'A1');
+  // 이름 상자: 셀 주소를 보여 주고, 주소(C5 등)를 쳐서 Enter 를 누르면 그 셀로 간다
+  const addr = el('input', { class: 'xl-addr', id: 'xl-addr', type: 'text', 'aria-label': t('이름 상자(셀 주소)'), autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', value: 'A1' });
+  const fx = el('span', { class: 'xl-fx', 'aria-hidden': 'true' }, 'fx');
   const input = el('input', { class: 'xl-input', id: 'xl-input', type: 'text', 'aria-label': t('셀 내용'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
   const btnOk = el('button', { type: 'button', id: 'xl-ok', class: 'accent' }, t('확인'));
   const btnCancel = el('button', { type: 'button', id: 'xl-cancel' }, t('취소'));
-  fbar.append(addr, input, btnOk, btnCancel);
+  fbar.append(addr, fx, input, btnOk, btnCancel);
   const status = el('div', { class: 'xl-status', id: 'xl-status', role: 'status' });
   const grid = el('div', { class: 'xl-grid', id: 'xl-grid', tabindex: '0', 'aria-label': t('표') });
   const colHead = el('div', { class: 'xl-colhead', id: 'xl-colhead' });
@@ -53,7 +69,8 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   const layer = el('div', { class: 'xl-layer', id: 'xl-layer' });
   body.append(rowHead, layer);
   grid.append(colHead, body);
-  root.append(info, notice, tabs, fbar, status, grid);
+  bottom.append(tabs, addSheetBtn, zoomBox);
+  root.append(info, notice, fbar, status, grid, bottom);
   container.appendChild(root);
 
   // 상태
@@ -65,6 +82,9 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   let cols = 0;
   let totalW = 0;
   let raf = 0;
+  let zf = 1; // 확대 비율(0.5~2)
+  let rowH = ROW_H;
+  const hist = createHistory();
 
   const sheet = () => wb.sheets[si];
 
@@ -82,11 +102,11 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     for (let c = 1; c <= cols; c++) {
       colX[c] = x;
       const w = sh.colWidths[c] ? Math.round(sh.colWidths[c] * 7 + 5) : DEF_COL_W;
-      x += Math.min(MAX_COL_W, Math.max(MIN_COL_W, w));
+      x += Math.round(Math.min(MAX_COL_W, Math.max(MIN_COL_W, w)) * zf);
     }
     colX[cols + 1] = x;
     totalW = x;
-    const h = rows * ROW_H;
+    const h = rows * rowH;
     body.style.height = h + 'px';
     body.style.width = HEAD_W + totalW + 'px';
     colHead.style.width = HEAD_W + totalW + 'px';
@@ -113,7 +133,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     const d = el('div', { class: 'xl-cell', role: 'gridcell' });
     d.dataset.r = String(r);
     d.dataset.c = String(c);
-    d.style.cssText = `left:${left}px;top:${top}px;width:${w}px;height:${h}px;line-height:${ROW_H - 2}px`;
+    d.style.cssText = `left:${left}px;top:${top}px;width:${w}px;height:${h}px;line-height:${rowH - 2}px;font-size:${Math.round(15 * zf * 10) / 10}px`;
     if (m) {
       d.textContent = displayText(m);
       const s = m.s;
@@ -141,8 +161,8 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     const vh = grid.clientHeight;
     const sx = Math.max(0, grid.scrollLeft - HEAD_W);
     const sy = Math.max(0, grid.scrollTop - HEAD_H);
-    const r0 = Math.max(1, Math.floor(sy / ROW_H) - 1);
-    const r1 = Math.min(rows, Math.ceil((sy + vh) / ROW_H) + 1);
+    const r0 = Math.max(1, Math.floor(sy / rowH) - 1);
+    const r1 = Math.min(rows, Math.ceil((sy + vh) / rowH) + 1);
     const c0 = Math.max(1, colAt(sx) - 1);
     const c1 = Math.min(cols, colAt(sx + vw) + 1);
     // 열 머리와 행 머리
@@ -156,7 +176,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     const rf = document.createDocumentFragment();
     for (let r = r0; r <= r1; r++) {
       const h = el('div', { class: 'xl-rh' + (r === sel.r ? ' on' : '') }, String(r));
-      h.style.cssText = `top:${(r - 1) * ROW_H}px;height:${ROW_H}px`;
+      h.style.cssText = `top:${(r - 1) * rowH}px;height:${rowH}px;line-height:${rowH}px`;
       rf.appendChild(h);
     }
     rowHead.replaceChildren(rf);
@@ -167,13 +187,13 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
       if (mg.r2 < r0 || mg.r1 > r1 || mg.c2 < c0 || mg.c1 > c1) continue;
       const m = sh.cells.get(keyOf(mg.r1, mg.c1));
       const w = colX[mg.c2 + 1] - colX[mg.c1];
-      f.appendChild(cellDiv(mg.r1, mg.c1, w, (mg.r2 - mg.r1 + 1) * ROW_H, colX[mg.c1], (mg.r1 - 1) * ROW_H, m, true));
+      f.appendChild(cellDiv(mg.r1, mg.c1, w, (mg.r2 - mg.r1 + 1) * rowH, colX[mg.c1], (mg.r1 - 1) * rowH, m, true));
       for (let r = mg.r1; r <= mg.r2; r++) for (let c = mg.c1; c <= mg.c2; c++) drawn.add(r * 16385 + c);
     }
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         if (drawn.has(r * 16385 + c)) continue;
-        f.appendChild(cellDiv(r, c, colW(c), ROW_H, colX[c], (r - 1) * ROW_H, sh.cells.get(keyOf(r, c)), false));
+        f.appendChild(cellDiv(r, c, colW(c), rowH, colX[c], (r - 1) * rowH, sh.cells.get(keyOf(r, c)), false));
       }
     }
     layer.replaceChildren(f);
@@ -206,7 +226,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     sel = { r, c };
     editing = false;
     const m = sheet().cells.get(keyOf(r, c));
-    addr.textContent = refOf(r, c);
+    addr.value = refOf(r, c);
     input.value = editText(m);
     input.disabled = !!mg;
     btnOk.disabled = !!mg;
@@ -238,9 +258,13 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
       return;
     }
     const text = normalizeInput(input.value, old);
+    const before = editText(old);
+    const at = { si, r: sel.r, c: sel.c };
     const changed = engine.setCell(si, sel.r, sel.c, text);
     for (const ch of changed) dirty.add(ch.si + ':' + ch.key);
     setSaveEnabled(true);
+    hist.push({ undo: () => applyText(at, before), redo: () => applyText(at, text) });
+    changed_();
     editing = false;
     const m = sheet().cells.get(keyOf(sel.r, sel.c));
     input.value = editText(m);
@@ -269,6 +293,78 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   }
   btnCancel.addEventListener('click', cancel);
 
+  // 실행취소/다시실행: 셀 한 칸 수정 단위. 기록 안의 주소는 그 시트(si)와 칸을 가리킨다.
+  function applyText(at, text) {
+    const old = wb.sheets[at.si].cells.get(keyOf(at.r, at.c));
+    const ch = engine.setCell(at.si, at.r, at.c, normalizeInput(text, old));
+    for (const x of ch) dirty.add(x.si + ':' + x.key);
+    setSaveEnabled(true);
+    if (at.si !== si) switchSheet(at.si);
+    select(at.r, at.c);
+    changed_();
+  }
+  function undo() {
+    if (!hist.undo()) setStatus(t('되돌릴 내용이 없습니다.'));
+    else setStatus(t('실행취소했습니다.'));
+    changed_();
+  }
+  function redo() {
+    if (!hist.redo()) setStatus(t('다시 실행할 내용이 없습니다.'));
+    else setStatus(t('다시 실행했습니다.'));
+    changed_();
+  }
+
+  // 이름 상자: 주소를 쳐서 Enter -> 그 셀 선택. 표에 보이는 범위 밖이면 알려 준다.
+  function gotoRef(text) {
+    const mm = /^\s*([A-Za-z]{1,3})\s*(\d{1,7})\s*$/.exec(text);
+    if (!mm) { setStatus(t('셀 주소를 A1 처럼 적어 주세요.'), true); addr.value = refOf(sel.r, sel.c); return; }
+    const c = [...mm[1].toUpperCase()].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+    const r = Number(mm[2]);
+    if (r < 1 || c < 1 || r > rows || c > cols) { setStatus(t('표시 범위 밖입니다(데이터 근처 {ref} 까지).', { ref: refOf(rows, cols) }), true); addr.value = refOf(sel.r, sel.c); return; }
+    select(r, c);
+    grid.scrollLeft = Math.max(0, HEAD_W + colX[c] - grid.clientWidth / 2 + colW(c) / 2);
+    grid.scrollTop = Math.max(0, HEAD_H + (r - 1) * rowH - grid.clientHeight / 2);
+    grid.focus();
+  }
+  addr.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); gotoRef(addr.value); } else if (e.key === 'Escape') { addr.value = refOf(sel.r, sel.c); addr.blur(); }
+  });
+  addr.addEventListener('focus', () => { try { addr.select(); } catch { /* 일부 환경 */ } });
+
+  // 확대/축소: 열 너비, 행 높이, 글자 크기를 비율만큼 바꾼다(저장되는 파일에는 영향이 없다)
+  function setZoomPct(p) {
+    const v = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(p / 10) * 10));
+    zf = v / 100;
+    rowH = Math.max(24, Math.round(ROW_H * zf));
+    zSlider.value = String(v);
+    zLabel.textContent = v + '%';
+    const cx = grid.scrollLeft;
+    const cy = grid.scrollTop;
+    layoutSheet();
+    grid.scrollLeft = cx;
+    grid.scrollTop = cy;
+    render();
+    changed_();
+  }
+  zSlider.addEventListener('input', () => setZoomPct(Number(zSlider.value)));
+  zIn.addEventListener('click', () => setZoomPct(zf * 100 + 10));
+  zOut.addEventListener('click', () => setZoomPct(zf * 100 - 10));
+
+  // 시트 추가: ExcelJS 통합문서에 빈 시트를 더하고 화면 모델에도 넣는다(저장하면 파일에 들어간다)
+  function addSheet() {
+    let n = wb.sheets.length + 1;
+    let nm = t('시트{n}', { n });
+    while (wb.sheets.some((x) => x.name === nm)) nm = t('시트{n}', { n: ++n });
+    const ws = model.ex.addWorksheet(nm);
+    wb.sheets.push({ name: nm, cells: new Map(), maxRow: 0, maxCol: 0, merges: [], colWidths: [], ex: ws });
+    engine.sheetIndex.set(nm, wb.sheets.length - 1);
+    setSaveEnabled(true);
+    switchSheet(wb.sheets.length - 1);
+    setStatus(t('시트 "{name}" 를 추가했습니다.', { name: nm }));
+    changed_();
+  }
+  addSheetBtn.addEventListener('click', addSheet);
+
   // 시트 탭
   function buildTabs() {
     tabs.replaceChildren();
@@ -296,6 +392,23 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   return {
     canSave: false,
     dynamicSave: true,
+    undo,
+    redo,
+    canUndo: () => hist.canUndo(),
+    canRedo: () => hist.canRedo(),
+    // 21단계 리본: 이 뷰어에 실제로 있는 명령만(셀 입력 확정/취소, 시트 추가, 확대/축소)
+    ribbon: () => [
+      { tab: t('홈'), group: t('셀'), items: [
+        { label: t('확인'), icon: '✅', run: () => commit(), title: t('입력창의 내용을 선택한 셀에 넣습니다') },
+        { label: t('취소'), icon: '✖', run: () => cancel() },
+      ] },
+      { tab: t('홈'), group: t('시트'), items: [{ label: t('시트 추가'), icon: '➕', run: () => addSheet() }] },
+      { tab: t('보기'), group: t('확대/축소'), items: [
+        { label: t('확대'), icon: '🔍', run: () => setZoomPct(zf * 100 + 10), disabled: () => zf >= ZOOM_MAX / 100 },
+        { label: t('축소'), icon: '🔎', run: () => setZoomPct(zf * 100 - 10), disabled: () => zf <= ZOOM_MIN / 100 },
+        { label: t('100%'), icon: '⊙', run: () => setZoomPct(100) },
+      ] },
+    ],
     async getSave() {
       const out = await saveModel(model, dirty);
       return { bytes: out, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };

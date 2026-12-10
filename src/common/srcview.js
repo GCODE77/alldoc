@@ -12,7 +12,7 @@ function el(tag, attrs = {}, text) {
 }
 
 // renderPreview(text, previewBox) 가 미리보기 영역을 채운다. 반환값(선택)은 정리 함수.
-export function mountSourceView(container, { name, bytes, setSaveEnabled }, { prefix, mime, label, renderPreview }) {
+export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbonChanged }, { prefix, mime, label, renderPreview }) {
   const info = decodeText(bytes);
   const line = el('div', { class: 'fileinfo', id: prefix + '-info' });
   const eolLabel = info.eol === '\r\n' ? 'CRLF' : 'LF';
@@ -42,6 +42,7 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled }, { pr
     bEdit.setAttribute('aria-selected', String(!isPrev));
     bPrev.classList.toggle('on', isPrev);
     bEdit.classList.toggle('on', !isPrev);
+    if (ribbonChanged) ribbonChanged();
     area.hidden = isPrev;
     preview.hidden = !isPrev;
     if (isPrev) {
@@ -58,8 +59,25 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled }, { pr
   area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));
   show('preview');
 
+  // 실행취소/다시실행: 편집 글상자의 기본 기록을 쓴다(브라우저가 글자 입력을 기록한다). 미리보기 중이면 편집으로 돌아가서 한다.
+  function editCmd(cmd) {
+    show('edit');
+    area.focus();
+    try { document.execCommand(cmd); } catch { /* 지원하지 않는 환경 */ }
+    setSaveEnabled && setSaveEnabled(area.value !== base);
+  }
+
   return {
     canSave: true,
+    undo: () => editCmd('undo'),
+    redo: () => editCmd('redo'),
+    // 21단계 리본: 보기 방식 전환(기존 분할 버튼과 같은 동작). 리본이 있으면 분할 버튼은 CSS 로 숨긴다.
+    ribbon: () => [
+      { tab: t('홈'), group: t('보기 방식'), items: [
+        { label: t('미리보기'), icon: '👁', run: () => show('preview'), active: () => mode === 'preview' },
+        { label: t('편집'), icon: '✏️', run: () => show('edit'), active: () => mode === 'edit' },
+      ] },
+    ],
     // 16단계 AI 도우미용 선택 계약: 원본 글 읽기와 바꾸기(미리보기 중이면 다시 그린다)
     getText: () => area.value,
     setText(t) {
