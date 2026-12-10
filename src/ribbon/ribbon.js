@@ -12,7 +12,7 @@ function el(tag, cls, text) {
   return e;
 }
 
-// ctx: { host(#ribbon), quick(#quickbar), getTab(), download(tab), askAi(), setAutosave(tab, on), autosaveAvailable() }
+// ctx: { host(#ribbon), quick(#quickbar), getTab(), download(tab), askAi(), setAutosave(tab, on), autosaveAvailable(), exportGroups(tab)(23단계 공통 내보내기 그룹) }
 export function mountRibbon(ctx) {
   const { host, quick } = ctx;
 
@@ -36,7 +36,7 @@ export function mountRibbon(ctx) {
   auto.type = 'checkbox';
   auto.id = 'qb-autosave';
   autoLab.append(auto, el('span', null, t('자동 저장')));
-  autoLab.title = t('켜면 고칠 때마다 이 기기 보관함의 사본만 저장합니다. 파일 저장(다운로드)은 저장 버튼으로 합니다.');
+  autoLab.title = t('켜면 고친 문서를 30초마다 이 기기 보관함의 사본에 저장합니다(프로그램이 갑자기 꺼져도 복구할 수 있습니다). 파일 저장(다운로드)은 저장 버튼으로 합니다.');
   const autoState = el('span', 'qb-state');
   autoState.id = 'qb-autostate';
   autoState.setAttribute('role', 'status');
@@ -76,7 +76,9 @@ export function mountRibbon(ctx) {
     const tab = ctx.getTab();
     const viewer = tab && tab.viewer;
     for (const x of document.querySelectorAll('.tab-pane.has-ribbon')) x.classList.remove('has-ribbon');
-    const resolved = viewer ? resolveRibbon(viewer, { extra: aiGroup(viewer) }) : null;
+    let extra = viewer ? aiGroup(viewer) : [];
+    if (tab && typeof ctx.exportGroups === 'function') { try { extra = [...extra, ...ctx.exportGroups(tab)]; } catch { /* 내보내기 그룹 오류가 리본을 막지 않게 */ } }
+    const resolved = viewer ? resolveRibbon(viewer, { extra, always: true }) : null;
     host.hidden = !resolved;
     host.replaceChildren();
     if (tab && resolved) tab.pane.classList.add('has-ribbon');

@@ -1,7 +1,8 @@
 // xlsx 뷰어와 편집기 (2단계). 시트 탭, 가상 스크롤 표, 수식 입력줄, 손가락으로 셀 선택과 편집.
 // 읽기와 저장은 ExcelJS(model.js), 수식 계산은 fast-formula-parser + 자체 의존 그래프(calc.js).
 import { t } from '../common/i18n.js';
-import { loadModel, saveModel, displayText, editText, normalizeInput, refOf, colName, MAX_ROW, MAX_COL } from './model.js';
+import { loadModel, saveModel, displayText, editText, normalizeInput, refOf, colName, isDateFmt, MAX_ROW, MAX_COL } from './model.js';
+import { sanitizeView } from '../common/autosave.js';
 import { CalcEngine, keyOf, UNCALC, CIRC } from './calc.js';
 import { formatSize } from '../common/fileio.js';
 import { createHistory } from '../ribbon/ribboncore.js';
@@ -412,6 +413,40 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     async getSave() {
       const out = await saveModel(model, dirty);
       return { bytes: out, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+    },
+    // 23단계 내보내기: 지금 시트의 사용 범위를 글 2차원 배열로. 숫자는 원래 값(서식 없이), 날짜 서식 칸은 보이는 날짜, 수식은 계산된 값.
+    getSheetRows() {
+      const sh = sheet();
+      if (sh.maxRow * sh.maxCol > 4_000_000) throw new Error(t('시트가 너무 커서 내보내지 못했습니다.'));
+      const rowsOut = [];
+      for (let r = 1; r <= sh.maxRow; r++) {
+        const row = [];
+        for (let c = 1; c <= sh.maxCol; c++) {
+          const m = sh.cells.get(keyOf(r, c));
+          const v = m ? m.v : undefined;
+          if (v === undefined || v === null || v === UNCALC || v === CIRC) row.push('');
+          else if (typeof v === 'number') row.push(m.s && isDateFmt(m.s.fmt) ? displayText(m) : String(Number(v.toPrecision(15))));
+          else if (typeof v === 'boolean') row.push(v ? 'TRUE' : 'FALSE');
+          else row.push(String(v));
+        }
+        rowsOut.push(row);
+      }
+      return { name: sh.name, rows: rowsOut };
+    },
+    // 24단계: 마지막으로 보던 시트와 셀을 기억하고(보관함 사본에 적어 둠) 다시 열 때 그 자리로 돌아간다
+    getViewState() {
+      return { sheet: si, r: sel.r, c: sel.c };
+    },
+    setViewState(vs) {
+      const v = sanitizeView(vs);
+      if (!v) return;
+      const s = Math.min(v.sheet, wb.sheets.length - 1);
+      if (s !== si) switchSheet(s);
+      const r = Math.min(v.r, rows);
+      const c = Math.min(v.c, cols);
+      select(r, c);
+      grid.scrollLeft = Math.max(0, HEAD_W + colX[c] - 120);
+      grid.scrollTop = Math.max(0, HEAD_H + (r - 1) * rowH - 120);
     },
     // 시험과 점검용 읽기 전용 정보
     info() {

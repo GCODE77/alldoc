@@ -5,6 +5,7 @@ import { t } from '../common/i18n.js';
 import { openMindmap, mimeFor, countNodes } from './mmmodel.js';
 import { layoutTree } from './mmlayout.js';
 import { buildSvg } from './mmsvg.js';
+import { serializeSvgElement } from '../export/svgdom.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm } from '../common/ui.js';
 
@@ -287,6 +288,8 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     async getSave() {
       return { bytes: await model.save(), mime: mimeFor(model.format) };
     },
+    // 23단계 내보내기: 지금 시트를 보이는 접힘 상태 그대로, 선택 표시 없이 100% 크기로 만든 SVG 문자열
+    exportSvg: () => serializeSvgElement(buildSvg(layoutTree(cur().root, (n) => folded.has(n)), { zoom: 1, selectedIdx: -1 })),
     getState() {
       return { format: model.format, count: model.count(), sheets: model.sheets.length, sheet: sheetIdx, zoom, drawn: !!svg && !needsDraw, openMs, dirty: model.dirty, readOnly: model.readOnly, selected: sel ? sel.text : null };
     },

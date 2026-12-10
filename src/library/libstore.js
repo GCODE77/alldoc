@@ -1,6 +1,7 @@
 // 파일 라이브러리 저장소: 기기 안 IndexedDB(blob 과 메타). 네트워크를 쓰지 않는다.
 // 백엔드를 주입할 수 있게 해 Node 시험에서는 메모리 백엔드를 쓴다. 파일 바이트와 메타는 한 번의 쓰기(트랜잭션)로 함께 바뀐다.
 import { t } from '../common/i18n.js';
+import { sanitizeView } from '../common/autosave.js';
 import { LIB_CAP_BYTES, validateName, typeOfName, wouldExceed, totalBytes, uniqueName, validateFolderName, descendantIds, folderDepth, FOLDER_MAX_DEPTH, keepExtension } from './libcore.js';
 
 export class LibraryError extends Error {
@@ -131,6 +132,17 @@ export function createLibrary(backend, { cap = LIB_CAP_BYTES, now = () => Date.n
       await backend.write([['files', id, n]], []);
       put(n);
       emit();
+    },
+    // 24단계: 마지막 보기 위치(엑셀 시트·셀)를 사본 정보에 적는다. 목록 화면은 다시 그리지 않는다.
+    async setView(id, view) {
+      const m = meta(id);
+      if (!m) return;
+      const v = sanitizeView(view);
+      if (JSON.stringify(v) === JSON.stringify(m.view || null)) return;
+      const n = { ...m };
+      if (v) n.view = v; else delete n.view;
+      await backend.write([['files', id, n]], []);
+      put(n);
     },
     async rename(id, name) {
       const m = meta(id);

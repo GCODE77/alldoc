@@ -2,7 +2,7 @@
 import { t } from '../common/i18n.js';
 import { mountSourceView } from '../common/srcview.js';
 import { renderMermaid } from './mermaidrender.js';
-import { treeToDom } from './mermaidsafe.js';
+import { treeToDom, treeToString } from './mermaidsafe.js';
 
 export function mountMermaid(container, ctx) {
   const state = { box: null, tree: null, text: null };
@@ -43,6 +43,9 @@ export function mountMermaid(container, ctx) {
   });
   return {
     ...v,
+    // 23단계 내보내기: 마지막으로 만든 미리보기 그림(이미 허용 목록을 거친 트리)을 문자열로
+    exportSvg: () => (state.tree ? treeToString(state.tree) : null),
+    canExportSvg: () => !!state.tree,
     // 숨은 탭에서는 그림을 비우고(글은 남음), 다시 보이면 만들어 둔 트리로 다시 그린다
     onHide() {
       if (state.box && state.tree) state.box.replaceChildren();

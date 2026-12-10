@@ -227,3 +227,35 @@
 .pt-candlist { flex-direction: row; flex-wrap: wrap; margin: 6px 0; }
 .pt-candlist label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
 .pt-root .pills { flex: none; flex-wrap: wrap; overflow-x: visible; }
+
+/* 24단계: 빠른 전환(Ctrl+Shift+P) */
+.switcher-ov { align-items: flex-start; padding-top: 12vh; }
+.switcher { width: min(560px, 94vw); max-height: 70vh; display: flex; flex-direction: column; gap: 4px; }
+.switcher-list { list-style: none; margin: 4px 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.switcher-item { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.switcher-item.on { background: #dbeafe; }
+.switcher-item .sw-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-item .sw-kind { flex: none; font-size: 13px; color: var(--muted); }
+.switcher-empty { padding: 12px 10px; color: var(--muted); }
+.switcher-hint { margin: 0; }
+
+/* 23단계: 인쇄. 화면에서는 인쇄 전용 컨테이너를 숨긴다. 인쇄할 때(printing)는 앱 화면을 숨기고 컨테이너만 보인다. */
+#print-root { display: none; }
+@media print {
+  @page { margin: 14mm; }
+  html.printing body > *:not(#print-root) { display: none !important; }
+  html.printing #print-root { display: block !important; color: #000; background: #fff; font-size: 11pt; line-height: 1.6; }
+  html.printing, html.printing body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  #print-root h1, #print-root h2, #print-root h3 { break-after: avoid; }
+  #print-root pre, #print-root table, #print-root img, #print-root blockquote { break-inside: avoid; }
+  #print-root .pr-pre { white-space: pre-wrap; word-break: break-word; font-family: inherit; margin: 0; }
+  #print-root .pr-line { white-space: pre-wrap; word-break: break-word; min-height: 1.2em; }
+  #print-root table { border-collapse: collapse; }
+  #print-root th, #print-root td { border: 1px solid #888; padding: 2px 6px; }
+  #print-root img { max-width: 100%; height: auto; }
+  #print-root.print-svg .pr-svg { width: 100%; max-height: 260mm; object-fit: contain; }
+  #print-root.print-pages .pr-page { display: block; width: 100%; break-after: page; margin: 0; }
+  /* 화면 그대로 인쇄(발표 자료, 한글, 전자책): 앱의 바깥 장식을 숨기고 열려 있는 문서만 흐르게 한다 */
+  html.print-screen .topbar, html.print-screen .quickbar, html.print-screen .ribbon, html.print-screen .sidebar, html.print-screen .sb-backdrop, html.print-screen #home, html.print-screen #pdftools-host, html.print-screen .tab-pane[hidden], html.print-screen .toast, html.print-screen .overlay { display: none !important; }
+  html.print-screen #app, html.print-screen .shell-body, html.print-screen #view, html.print-screen .tab-pane { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static !important; }
+}

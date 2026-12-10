@@ -8,4 +8,5 @@ import shell from './en/shell.js';
 import ribbon from './en/ribbon.js';
 import diagramedit from './en/diagramedit.js';
 import pdftools from './en/pdftools.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools };
+import exportdict from './en/export.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict };

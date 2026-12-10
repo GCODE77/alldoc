@@ -24,6 +24,9 @@ export const TYPE_INFO = {
   drawio: { group: 'diagram', label: N_('다이어그램'), color: '#2c7a7b', glyph: 'D' },
   mermaid: { group: 'diagram', label: N_('다이어그램'), color: '#2c7a7b', glyph: 'D' },
   excalidraw: { group: 'whiteboard', label: N_('화이트보드'), color: '#975a16', glyph: 'B' },
+  // 23단계 내보내기 결과(편집기로는 열지 않고 내려받기만 한다)
+  png: { group: 'other', label: N_('그림'), color: '#718096', glyph: 'IMG' },
+  svg: { group: 'other', label: N_('그림'), color: '#718096', glyph: 'SVG' },
 };
 const FALLBACK = { group: 'other', label: N_('기타'), color: '#718096', glyph: '?' };
 export function typeInfo(type) {

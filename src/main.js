@@ -22,6 +22,10 @@ import { mountSidebar } from './shell/sidebar.js';
 import { mountHome } from './shell/home.js';
 import { houseIcon, menuIcon, plusIcon, typeBadge } from './shell/icons.js';
 import { mountRibbon } from './ribbon/ribbon.js';
+import { exportGroups } from './export/group.js';
+import { openSwitcher } from './shell/switcher.js';
+import { buildSwitcherItems } from './common/quickswitch.js';
+import { AUTOSAVE_PREF_KEY, SESSION_KEY, autosavePref, backupName, buildSession, isLiveSession, nextDelay, parseSession, planRecovery, shouldAutosave, shouldOffer, BACKUP_PREFIX } from './common/autosave.js';
 initButtonIcons();
 
 const view = document.getElementById('view');
@@ -41,6 +45,10 @@ let ribbon = null; // 21단계 리본(아래에서 만든다)
 // 열린 문서(탭) 목록. 탭마다 { id, name, size, dirty, pane(문서 컨테이너), viewer, shown, saving } 를 가진다.
 // 순수 상태 논리(한도, 활성, 변경 여부)는 common/tabs.js 에 있다.
 const T = createTabState();
+// 24단계: 자동 저장 설정(기본 켜짐, 모든 탭에 같이 적용)과 복구 세션 기록
+let autosaveOn = true;
+try { autosaveOn = autosavePref(localStorage.getItem(AUTOSAVE_PREF_KEY)); } catch { /* 저장소를 못 읽으면 기본값 */ }
+let sessionGuard = false; // 복구 질문에 답하기 전에는 이전 세션 기록을 덮어쓰지 않는다
 let toolsEl = null; // PDF 도구 화면(홈 자리를 대신 차지한다)
 let toolsOpen = false;
 let homeEl = null; // 홈 화면(만들기 카드 + 보관함 표). 활성 탭이 없을 때 보인다
@@ -70,6 +78,7 @@ function refreshState() {
   quickbar.hidden = !a;
   renderTabs();
   if (ribbon) ribbon.refresh();
+  scheduleSession();
   window.dispatchEvent(new CustomEvent('alldoc:state'));
 }
 function setTabDirty(tab, v) {
@@ -77,6 +86,7 @@ function setTabDirty(tab, v) {
   // 자동 저장으로 보관함 사본이 앞서 있거나 다운로드(사본)를 받은 뒤에는, 뷰어가 "원래 내용과 같다"고 해도 저장 전까지 변경 있음으로 둔다
   if (!setTabDirtyState(T, tab.id, !!v || !!tab.forceDirty)) return; // 이미 닫힌 탭
   if (!was && anyDirty(T)) pushGuardState();
+  if (v) tab.editStamp = (tab.editStamp || 0) + 1;
   if (tab.dirty && tab.autosave) scheduleAutosave(tab);
   refreshState();
 }
@@ -147,6 +157,16 @@ function renderTabs() {
   plus.appendChild(plusIcon());
   plus.addEventListener('click', () => activateHome());
   tabbar.appendChild(plus);
+  // 24단계: 빠른 전환(Ctrl+Shift+P). 단축키가 브라우저에 가로채이는 환경을 위해 단추도 둔다.
+  const sw = document.createElement('button');
+  sw.type = 'button';
+  sw.className = 'tab-plus tab-switch';
+  sw.id = 'tab-switch';
+  sw.setAttribute('aria-label', t('빠른 전환 (Ctrl+Shift+P)'));
+  sw.title = t('빠른 전환 (Ctrl+Shift+P)');
+  sw.textContent = '⌕';
+  sw.addEventListener('click', () => showSwitcher());
+  tabbar.appendChild(sw);
   if (activeEl) {
     const l = activeEl.offsetLeft;
     const r = l + activeEl.offsetWidth;
@@ -302,13 +322,18 @@ async function openFile(file, opts = {}) {
   let tab = null;
   try {
     const viewer = await VIEWERS[r.format](pane, { name: file.name, bytes, setSaveEnabled: (v) => { if (tab) setTabDirty(tab, v); }, startedAt, ...makeHooks(() => tab) });
-    tab = addTab(T, { name: file.name, size: bytes.length, type: r.format, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew, libId: opts.libId || null, libP });
+    // 24단계: autosave(전체 설정), fromLib(보관함에서 연 문서: 처음 자동 저장 전에 원본을 따로 둔다), backedUp(복구로 연 문서는 이미 따로 둔 원본을 지키려고 건너뜀)
+    tab = addTab(T, { name: file.name, size: bytes.length, type: r.format, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew, libId: opts.libId || null, libP, autosave: autosaveOn, fromLib: !!opts.libId, backedUp: !!opts.recovered });
     if (opts.libId) lib.touchOpened(opts.libId).catch(() => {});
     else if (libP) libP.then((m) => { if (m && getTabById(tab.id)) { tab.libId = m.id; } }).catch(() => {});
     pendingPane = null;
     applyVisibility();
     refreshState(); // 연 직후에는 변경 없음
+    // 24단계: 마지막으로 보던 자리(엑셀 시트·셀)로 돌아간다. 복구로 열면 세션에 적힌 자리를 우선한다.
+    const vs = opts.view || (opts.libId && lib.get(opts.libId) ? lib.get(opts.libId).view : null);
+    if (vs && typeof viewer.setViewState === 'function') safeCall(() => viewer.setViewState(vs));
     if (opts.isNew) setTabDirty(tab, true); // 새 문서는 저장하기 전까지 변경 있음
+    if (opts.dirty) { tab.forceDirty = true; setTabDirty(tab, true); } // 복구: 저장하지 않은 변경이 있던 문서
   } catch (e) {
     pendingPane = null;
     pane.remove();
@@ -334,11 +359,13 @@ async function closeTab(id) {
     }
   }
   if (!getTabById(id)) return;
+  persistView(tab); // 24단계: 닫기 전에 마지막 보기 위치를 적어 둔다
   if (tab.viewer && typeof tab.viewer.dispose === 'function') safeCall(() => tab.viewer.dispose());
   if (tab.shown && tab.viewer && typeof tab.viewer.onHide === 'function') safeCall(() => tab.viewer.onHide());
   tab.shown = false;
   tab.viewer = null;
   clearTimeout(tab.autosaveTimer);
+  tab.autosaveTimer = null;
   tab.pane.remove();
   if (pendingPane) pendingHidden = true;
   removeTab(T, id);
@@ -471,6 +498,7 @@ async function saveTab(tab, { quiet = false } = {}) {
     tab.isNew = false;
     tab.forceDirty = false;
     clearTimeout(tab.autosaveTimer);
+    tab.autosaveTimer = null;
     setTabDirty(tab, false);
     await syncLibrary(tab, bytes);
     return r;
@@ -507,24 +535,145 @@ async function downloadTab(tab) {
   if (r && r.canceled) throw Object.assign(new Error('canceled'), { canceled: true });
 }
 
-// 자동 저장(기본 꺼짐): 고친 뒤 8초가 지나면 이 기기 보관함의 사본만 갱신한다. 기기 파일(다운로드)은 건드리지 않고 변경 있음도 그대로 둔다.
+// 자동 저장(24단계, 기본 켜짐): 바뀐 문서를 30초마다 이 기기 보관함의 사본에 저장한다(순수 판단은 common/autosave.js).
+// 기기 파일(다운로드)은 건드리지 않고 "변경 있음"도 그대로 둔다. 보관함에서 연 문서는 첫 자동 저장 전에 원본을 "[자동 저장 전] 이름"으로 따로 둔다
+// (보관함 사본이 유일한 사본일 수 있으므로). 원본을 못 두면 그 문서는 자동 저장하지 않는다. 실패하면 간격을 늘리고 같은 오류는 한 번만 알린다.
 function scheduleAutosave(tab) {
-  clearTimeout(tab.autosaveTimer);
-  tab.autosaveTimer = setTimeout(() => { runAutosave(tab).catch(() => {}); }, 8000);
+  if (tab.autosaveTimer) return; // 이미 예약됨: 계속 고치는 중에도 30초마다 저장되도록 다시 미루지 않는다
+  tab.autosaveTimer = setTimeout(() => { tab.autosaveTimer = null; runAutosave(tab).catch(() => {}); }, nextDelay({ fails: tab.autosaveFails || 0 }));
+}
+async function backupOriginal(tab) {
+  if (tab.backedUp || !tab.fromLib || tab.isNew || !tab.libId || tab.name.startsWith(BACKUP_PREFIX)) return;
+  const cur = lib.get(tab.libId);
+  if (!cur) { tab.backedUp = true; return; }
+  const orig = await lib.getBytes(tab.libId);
+  if (!orig) { tab.backedUp = true; return; }
+  const name = backupName(tab.name);
+  const exist = lib.list().find((f) => f.name === name && (f.folderId || null) === (cur.folderId || null));
+  if (exist) await lib.updateBytes(exist.id, orig);
+  else await lib.add({ name, bytes: orig, folderId: cur.folderId || null, type: tab.type });
+  tab.backedUp = true;
 }
 async function runAutosave(tab) {
-  if (!libOk || !tab.autosave || !tab.dirty || tab.saving || !tab.viewer || !tab.viewer.getSave || !getTabById(tab.id)) return;
-  tab.forceDirty = true;
-  const { bytes } = await tab.viewer.getSave();
-  await syncLibrary(tab, bytes);
-  tab.autosavedAt = Date.now();
-  refreshState();
+  const d = shouldAutosave({ enabled: tab.autosave, dirty: tab.dirty, saving: tab.saving, running: tab.autosaving, size: tab.size, libOk, hasGetSave: !!(tab.viewer && tab.viewer.getSave) });
+  if (!getTabById(tab.id)) return;
+  if (!d.run) {
+    if (d.reason === 'too-big' && !tab.bigNoticed) { tab.bigNoticed = true; showToast(t('이 문서는 커서 자동 저장하지 않습니다. 저장 버튼으로 저장해 주세요.'), { kind: 'error' }); }
+    return;
+  }
+  tab.autosaving = true;
+  const stamp = tab.editStamp;
+  try {
+    if (tab.libP) await tab.libP;
+    await backupOriginal(tab);
+    tab.forceDirty = true;
+    const { bytes } = await tab.viewer.getSave();
+    await syncLibraryStrict(tab, bytes);
+    tab.autosavedAt = Date.now();
+    tab.autosaveFails = 0;
+    tab.autosaveWarned = false;
+    writeSession();
+  } catch (e) {
+    tab.autosaveFails = (tab.autosaveFails || 0) + 1;
+    if (!tab.autosaveWarned) {
+      tab.autosaveWarned = true;
+      showToast((e && e.userMessage) || t('자동 저장하지 못했습니다. 저장 버튼으로 직접 저장해 주세요. 다시 시도합니다.'), { kind: 'error' });
+    }
+  } finally {
+    tab.autosaving = false;
+    if (getTabById(tab.id) && tab.dirty && tab.autosave && (tab.editStamp !== stamp || tab.autosaveFails)) scheduleAutosave(tab); // 저장하는 동안 더 고쳤거나 실패했으면 다시 예약
+    refreshState();
+  }
 }
-function setAutosave(tab, on) {
-  tab.autosave = !!on;
-  if (!on) clearTimeout(tab.autosaveTimer);
-  else if (tab.dirty) scheduleAutosave(tab);
+// 자동 저장 켜기/끄기는 모든 탭에 같이 적용하고 기억한다(기본 켜짐)
+function setAutosave(_tab, on) {
+  autosaveOn = !!on;
+  try { localStorage.setItem(AUTOSAVE_PREF_KEY, autosaveOn ? 'on' : 'off'); } catch { /* 저장 실패는 무시 */ }
+  for (const x of T.tabs) {
+    x.autosave = autosaveOn;
+    if (!autosaveOn) { clearTimeout(x.autosaveTimer); x.autosaveTimer = null; } else if (x.dirty) scheduleAutosave(x);
+  }
 }
+
+// ---- 24단계: 복구 세션(열린 탭 목록)과 마지막 보기 위치 ----
+// 세션은 localStorage 에 파일 이름·보관함 id·변경 여부만 적는다(문서 내용은 보관함 사본에 있다). 이름은 이 기기 밖으로 나가지 않는다.
+function persistView(tab) {
+  if (!libOk || !tab || !tab.libId || !tab.viewer || typeof tab.viewer.getViewState !== 'function') return;
+  try {
+    tab.view = tab.viewer.getViewState();
+    lib.setView(tab.libId, tab.view).catch(() => {});
+  } catch { /* 보기 위치는 덤이다 */ }
+}
+function writeSession({ clean = false, live = true } = {}) {
+  if (!sessionGuard || !libOk) return;
+  try {
+    for (const x of T.tabs) {
+      if (x.viewer && typeof x.viewer.getViewState === 'function') { try { x.view = x.viewer.getViewState(); } catch { /* 무시 */ } }
+    }
+    const s = buildSession(T.tabs, T.activeId, Date.now(), { clean, live });
+    if (!s.tabs.length) localStorage.removeItem(SESSION_KEY);
+    else localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch { /* 저장소가 막혀 있으면 복구 기능만 쉰다 */ }
+}
+let sessionTimer = null;
+function scheduleSession() {
+  if (!sessionGuard || sessionTimer) return;
+  sessionTimer = setTimeout(() => { sessionTimer = null; writeSession(); }, 800);
+}
+// 5초마다: 세션 갱신(다른 창이 쓰는 중인지 가리는 신호), 보기 위치 저장
+setInterval(() => {
+  if (!T.tabs.length) return;
+  for (const x of T.tabs) persistView(x);
+  writeSession();
+}, 5000);
+function leaving() {
+  for (const x of T.tabs) persistView(x);
+  writeSession({ clean: !anyDirty(T), live: false }); // 창을 닫는 중: 이 세션을 놓아 준다(다음 실행이 바로 복구를 권할 수 있게)
+}
+window.addEventListener('pagehide', leaving);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving(); });
+
+// 시작할 때: 이전 세션이 비정상 종료였거나 저장하지 않은 변경이 있었으면 복구를 권한다.
+async function offerRecovery() {
+  let session = null;
+  try { session = parseSession(localStorage.getItem(SESSION_KEY)); } catch { /* 무시 */ }
+  const plan = session ? planRecovery(session, lib.list()) : null;
+  // 다른 창이 지금 쓰는 중이면(최근에 갱신됨) 가로채지 않는다
+  if (!session || isLiveSession(session) || !shouldOffer(session, plan)) { sessionGuard = true; return; }
+  let msg = t('열려 있던 문서 {n}개를 다시 열까요?', { n: plan.items.length });
+  if (plan.unsaved) msg += ' ' + t('저장하지 않은 변경이 있던 문서가 {n}개 있습니다. 자동 저장된 내용까지 복구됩니다.', { n: plan.unsaved });
+  if (plan.lost) msg += ' ' + t('그중 {n}개는 자동 저장되기 전이라 마지막 변경이 사라졌을 수 있습니다.', { n: plan.lost });
+  if (plan.missing) msg += ' ' + t('보관함에서 지워진 문서 {n}개는 열 수 없습니다.', { n: plan.missing });
+  const ok = await askConfirm(msg, { okLabel: t('복구'), cancelLabel: t('복구 안 함'), title: t('복구할 문서가 있습니다') });
+  sessionGuard = true;
+  if (!ok) { try { localStorage.removeItem(SESSION_KEY); } catch { /* 무시 */ } return; }
+  for (const it of plan.items) {
+    const bytes = await lib.getBytes(it.libId).catch(() => null);
+    if (!bytes) continue;
+    await requestOpen(new File([bytes], it.name), { libId: it.libId, dirty: it.dirty, recovered: true, view: it.view });
+  }
+  const act = plan.active >= 0 ? plan.items[plan.active] : null;
+  const at = act && T.tabs.find((x) => x.libId === act.libId);
+  if (at) activateTab(at.id);
+  scheduleSession();
+}
+
+// ---- 24단계: 빠른 전환(Ctrl+Shift+P) ----
+function showSwitcher() {
+  openSwitcher({
+    getItems: () => buildSwitcherItems(T.tabs, T.activeId, libOk ? lib.list() : []),
+    onPick: (it) => {
+      if (it.kind === 'tab') activateTab(it.id);
+      else { const m = lib.get(it.id); if (m) openLibItem(m); }
+    },
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === 'P' || e.key === 'p')) {
+    e.preventDefault();
+    showSwitcher();
+  }
+});
 
 // 데스크톱 보조: 드래그 앤 드롭(여러 파일도 각각 새 탭으로)
 view.addEventListener('dragover', (e) => e.preventDefault());
@@ -592,15 +741,18 @@ async function libAdd(name, bytes, type) {
   }
 }
 // 저장한 내용을 보관함 사본에 반영한다(기기 파일 저장이 성공한 뒤에만 부른다). 사본이 지워졌으면 새로 둔다.
+async function syncLibraryStrict(tab, bytes) {
+  if (tab.libP) await tab.libP;
+  if (tab.libId && lib.get(tab.libId)) await lib.updateBytes(tab.libId, bytes);
+  else {
+    const m = await lib.add({ name: tab.name, bytes: bytes.slice(), folderId: null, type: tab.type });
+    tab.libId = m.id;
+  }
+}
 async function syncLibrary(tab, bytes) {
   if (!libOk) return;
   try {
-    if (tab.libP) await tab.libP;
-    if (tab.libId && lib.get(tab.libId)) await lib.updateBytes(tab.libId, bytes);
-    else {
-      const m = await lib.add({ name: tab.name, bytes: bytes.slice(), folderId: null, type: tab.type });
-      tab.libId = m.id;
-    }
+    await syncLibraryStrict(tab, bytes);
   } catch (e) {
     showToast((e && e.userMessage) || t('보관함 사본을 갱신하지 못했습니다. 저장한 파일은 그대로입니다.'), { kind: 'error' });
   }
@@ -608,6 +760,7 @@ async function syncLibrary(tab, bytes) {
 async function openLibItem(m) {
   const exist = T.tabs.find((x) => x.libId === m.id);
   if (exist) { activateTab(exist.id); return; }
+  if (!VIEWERS[m.type]) { downloadLibItem(m); return; } // 내보내기 결과(png, svg)처럼 편집기로 열 수 없는 파일은 내려받는다
   const bytes = await lib.getBytes(m.id).catch(() => null);
   if (!bytes) { showToast(t('보관함에서 파일을 읽지 못했습니다.'), { kind: 'error' }); return; }
   requestOpen(new File([bytes], m.name), { libId: m.id });
@@ -623,6 +776,7 @@ async function clearLibrary() {
   try {
     await lib.clearAll();
     for (const x of T.tabs) { x.libId = null; x.libP = null; }
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* 무시 */ }
     shell.set({ view: 'all', folderId: null });
     showToast(t('보관함을 비웠습니다.'));
   } catch (e) {
@@ -680,6 +834,17 @@ const ai = initAi({
   },
 });
 
+// 23단계 내보내기: 결과 파일은 내려받고(데스크톱은 저장 대화상자) 이 기기 보관함에도 사본을 둔다(보관함 실패는 내려받기를 막지 않는다)
+const exportEnv = {
+  isNative,
+  toast: (m, isErr) => showToast(m, { kind: isErr ? 'error' : 'ok' }),
+  deliver: async (name, bytes, mime, libType) => {
+    const r = await deliver(name, bytes, mime);
+    if (r && r.canceled) return;
+    await libAdd(name, bytes, libType);
+  },
+};
+
 ribbon = mountRibbon({
   host: ribbonEl,
   quick: quickbar,
@@ -688,6 +853,7 @@ ribbon = mountRibbon({
   askAi: () => ai.ask(),
   setAutosave,
   autosaveAvailable: () => libOk,
+  exportGroups: (tab) => exportGroups(tab, exportEnv),
 });
 
 homeEl = document.createElement('div');
@@ -703,7 +869,7 @@ mountSidebar(sidebarEl, {
   askAi: () => { closeDrawer(); ai.ask(); },
   clearLibrary,
 });
-lib.init().then(() => { libOk = true; shell.set({}); }).catch(() => { libOk = false; shell.set({}); });
+lib.init().then(() => { libOk = true; shell.set({}); offerRecovery().catch(() => { sessionGuard = true; }); }).catch(() => { libOk = false; shell.set({}); });
 
 applyStaticText();
 applyVisibility();

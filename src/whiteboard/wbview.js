@@ -5,6 +5,7 @@ import { t } from '../common/i18n.js';
 import { openWhiteboard, WB_MIME } from './wbmodel.js';
 import { layoutScene, buildWhiteboardSvg } from './wbsvg.js';
 import { svgEl } from '../common/svgsafe.js';
+import { serializeSvgElement } from '../export/svgdom.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm } from '../common/ui.js';
 
@@ -316,6 +317,11 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
     async getSave() {
       const out = model.save();
       return { bytes: out, mime: WB_MIME };
+    },
+    // 23단계 내보내기: 전체 장면을 선택 표시 없이 100% 크기로 다시 만든 SVG 문자열
+    exportSvg() {
+      const lay = layoutScene(model);
+      return serializeSvgElement(buildWhiteboardSvg(model, lay, { zoom: 1, selectedIdx: -1, origin: { x: lay.minX, y: lay.minY } }));
     },
     getState() {
       return { format: 'whiteboard', count: model.count(), types, zoom, mode, drawn: !!svg && !needsDraw, openMs, dirty: model.dirty, undoDepth: model.undoStack.length, selected: selIdx >= 0 ? model.getText(selEl()) || String(selEl().type) : null };

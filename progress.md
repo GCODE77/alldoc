@@ -93,3 +93,7 @@
 ## 2026-12-10 22단계 PDF 도구 + md/html 형식 아이콘 [Sonnet · default]
 * 홈 "PDF 도구" 화면(병합·분할·추출·회전·역순·쪽 삭제·빈 쪽·그림->PDF, 입력 합계 200MB, 암호 PDF 거절, 결과 보관함 저장), PDF 리본(형광펜 3색·밑줄·메모·쪽 썸네일 회전/삭제/추출), md/html 공개 로고 아이콘(Markdown mark CC0, HTML5 Logo CC BY 3.0 표기 추가). 새 의존성 없음.
 * npm test 422/422, npm run build 통과, check:licenses 통과, i18n ko/en 840 일치, 섀도 없음. 자세한 내용·한계: reports/stage22_pdftools.md. 커밋/태그/버전 변경 없음.
+
+## 2026-12-10 23~24단계 내보내기·인쇄, 자동 저장·복구 [Sonnet · default]
+* 리본 "파일 > 내보내기": 인쇄/PDF/PNG/SVG/HTML/마크다운/CSV(종류별로 되는 것만), 변환 시험, 자동 저장 30초(기본 켜짐)+복구 안내+xlsx 시트/셀 복원+Ctrl+Shift+P 빠른 전환. 새 의존성 없음.
+* 자세한 내용·한계: reports/stage23_export.md, reports/stage24_autosave.md. 커밋/태그/버전 변경 없음.

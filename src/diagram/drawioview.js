@@ -8,6 +8,7 @@ import { openDrawio, DRAWIO_MIME } from './drawiomodel.js';
 import { layoutPage, buildDrawioSvg } from './drawiosvg.js';
 import { formatSize } from '../common/fileio.js';
 import { svgEl } from '../common/svgsafe.js';
+import { serializeSvgElement } from '../export/svgdom.js';
 import { createHistory } from '../ribbon/ribboncore.js';
 import { EDGE_KINDS, PALETTE, SWATCHES, resizeRect, searchShapes, snap, toHex } from './drawiopalette.js';
 
@@ -697,6 +698,8 @@ export async function mountDrawio(container, { name, bytes, setSaveEnabled, star
     async getSave() {
       return { bytes: model.save(), mime: DRAWIO_MIME };
     },
+    // 23단계 내보내기: 지금 페이지를 선택 표시·손잡이 없이 100% 크기로 다시 만든 SVG 문자열(svgsafe 허용 목록으로 만든 요소를 직렬화)
+    exportSvg: () => serializeSvgElement(buildDrawioSvg(layoutPage(cur()), { zoom: 1, selectedIdx: -1 })),
     undo: () => { if (!hist.undo()) say(t('되돌릴 내용이 없습니다.')); changedRibbon(); },
     redo: () => { if (!hist.redo()) say(t('다시 실행할 내용이 없습니다.')); changedRibbon(); },
     canUndo: () => hist.canUndo(),

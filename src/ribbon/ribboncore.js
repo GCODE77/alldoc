@@ -15,10 +15,16 @@ export function evalFlag(v) {
 }
 
 // 리본 명세를 탭 -> 그룹 -> 항목 구조로 정리한다. 항목에 글자(label)와 실행 함수(run)가 없으면 버린다(가짜 버튼 방지).
-export function resolveRibbon(viewer, { extra = [] } = {}) {
-  if (!viewer || !isFn(viewer.ribbon)) return null;
+// always: 뷰어에 ribbon() 이 없어도 extra 그룹(예: 공통 내보내기)이 있으면 그것만으로 리본을 만든다(23단계).
+export function resolveRibbon(viewer, { extra = [], always = false } = {}) {
+  if (!viewer) return null;
   let spec;
-  try { spec = viewer.ribbon(); } catch { return null; }
+  if (!isFn(viewer.ribbon)) {
+    if (!always) return null;
+    spec = [];
+  } else {
+    try { spec = viewer.ribbon(); } catch { if (!always) return null; spec = []; }
+  }
   if (!Array.isArray(spec)) return null;
   const tabs = [];
   const byTab = new Map();

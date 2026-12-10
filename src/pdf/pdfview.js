@@ -601,6 +601,26 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         { tab: t('보기'), group: t('변환'), items: [{ label: t('한글로 변환'), icon: '한', disabled: noEdit, run: () => bConv.click() }] },
       ];
     },
+    // 23단계 인쇄: 쪽을 그림(JPEG)으로 만들어 돌려준다(원본 PDF 쪽 기준, 아직 저장하지 않은 주석은 들어가지 않는다). 최대 200쪽.
+    async printPages({ maxPages = 200, scale = 1.5 } = {}) {
+      const out = [];
+      const n = Math.min(pdf.numPages, maxPages);
+      for (let i = 0; i < n; i++) {
+        const vp = pageInfos[i].page.getViewport({ scale });
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.floor(vp.width));
+        c.height = Math.max(1, Math.floor(vp.height));
+        const g = c.getContext('2d');
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, c.width, c.height);
+        await pageInfos[i].page.render({ canvasContext: g, viewport: vp }).promise;
+        const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.88));
+        c.width = 0;
+        c.height = 0;
+        if (blob) out.push({ blob, w: vp.width, h: vp.height });
+      }
+      return out;
+    },
     // 시험과 점검용 읽기 전용 정보
     info() {
       return { pages: pdf.numPages, items: items.length, zoom };

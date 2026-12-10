@@ -20,7 +20,6 @@ export default {
   "입력창의 내용을 선택한 셀에 넣습니다": "Put the contents of the input box into the selected cell",
   "자동 저장": "Auto-save",
   "자동 저장됨 {time}": "Auto-saved {time}",
-  "켜면 고칠 때마다 이 기기 보관함의 사본만 저장합니다. 파일 저장(다운로드)은 저장 버튼으로 합니다.": "When on, each edit saves only the copy in this device's library. Saving the file (download) is still done with the Save button.",
   "표시 범위 밖입니다(데이터 근처 {ref} 까지).": "Outside the displayed range (up to {ref} near the data).",
   "확대/축소": "Zoom",
   "확대/축소 비율": "Zoom level",
