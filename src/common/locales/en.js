@@ -7,4 +7,5 @@ import graph from './en/graph.js';
 import shell from './en/shell.js';
 import ribbon from './en/ribbon.js';
 import diagramedit from './en/diagramedit.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit };
+import pdftools from './en/pdftools.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools };

@@ -24,6 +24,8 @@
 | pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms) | 글꼴과 데이터 | BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 | Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation | pdfjs-dist 6.5.438 패키지 안 파일 | src/assets/licenses/pdfjs-assets.LICENSE (scripts/prepare_assets.mjs 가 생성) |
 | Capacitor 6.2.4 (@capacitor/core는 웹 번들, @capacitor/android는 APK) | 라이브러리 | MIT | Copyright (c) 2017-present Drifty Co. | https://github.com/ionic-team/capacitor | src/assets/licenses/capacitor.LICENSE |
 | 안드로이드 앱 구성요소(APK 안에만): AndroidX 외 Apache Cordova Android 10.1.1, Kotlin 1.9.10, kotlinx-coroutines 1.6.4, JetBrains annotations, Guava listenablefuture | 라이브러리 | Apache-2.0 | The Android Open Source Project, The Apache Software Foundation, JetBrains 외 | https://developer.android.com/jetpack/androidx | src/assets/licenses/android-libs.LICENSE (개별 배포본 라이선스 파일 대조는 미확인) |
+| Markdown mark (마크다운 파일 형식 아이콘) | 아이콘 | CC0 1.0 (퍼블릭 도메인 헌정, 표시 의무 없음) | dcurtis/markdown-mark | https://github.com/dcurtis/markdown-mark | src/assets/licenses/format-icons.LICENSE |
+| HTML5 Logo (HTML 파일 형식 아이콘) | 아이콘 | CC BY 3.0 | **HTML5 Logo by W3C, CC BY 3.0** (저작자 표시 필수) | https://www.w3.org/html/logo/ | src/assets/licenses/format-icons.LICENSE |
 
 Liberation 글꼴 4개(GPL-2.0 + 글꼴 예외)는 정책(GPL은 오너 승인 전 불가)에 따라 번들하지 않았다. quickjs(PDF 스크립트)와 nowasm 대체 스크립트도 쓰지 않아 제외했다. 1단계 미해결(pdf.js 글꼴 자산 라이선스 미확인)은 이 결정으로 종결한다.
 

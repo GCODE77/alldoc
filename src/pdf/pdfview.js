@@ -4,7 +4,7 @@ import { t } from '../common/i18n.js';
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
-import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT } from './save.js';
+import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT, HL_COLORS, UNDERLINE_COLOR, cssColor } from './save.js';
 import { openSignaturePad } from './signpad.js';
 import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
@@ -69,7 +69,7 @@ function askText({ title, initial = '', withSize = false, readOnly = false }) {
   });
 }
 
-export async function mountPdf(container, { name, bytes, setSaveEnabled, startedAt, exportFile, remount, toast, openAsTab }) {
+export async function mountPdf(container, { name, bytes, setSaveEnabled, startedAt, exportFile, remount, toast, openAsTab, ribbonChanged }) {
   const t0 = startedAt || performance.now();
   // 글꼴 자산(CMap, 표준 글꼴, wasm)은 같은 출처의 public/pdfjs 에서 읽는다(오프라인 동작, 외부 요청 0건)
   const assetBase = new URL(import.meta.env.BASE_URL + 'pdfjs/', document.baseURI).href;
@@ -106,6 +106,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   let nextId = 1;
   let tool = null;
   let zoom = 1;
+  let hlColor = 'yellow'; // 형광펜 색: yellow | green | sky
+  const ribbonRefresh = () => { if (ribbonChanged) ribbonChanged(); };
 
   // ----- DOM -----
   const wrap = el('div', { id: 'pdf-viewer' });
@@ -113,33 +115,36 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const toolDefs = [
     ['text', t('텍스트')],
     ['highlight', t('형광펜')],
+    ['underline', t('밑줄')],
     ['memo', t('메모')],
     ['signature', t('서명')],
     ['delete', t('삭제')],
   ];
   const toolButtons = {};
   // 한 줄 가로 스크롤 도구 막대: 편집 도구가 앞, 보기 도구가 뒤. 도구를 고르면 아래 한 줄 안내가 바뀐다.
+  // 리본이 있으면(.has-ribbon) pdf-toolbar-dup 단추는 숨기고 리본의 같은 명령을 쓴다.
   const HINTS = {
     text: t('글자를 넣을 곳을 터치하세요'),
     highlight: t('강조할 부분을 손가락으로 끌어 칠하세요'),
+    underline: t('밑줄을 그을 글줄을 따라 손가락으로 끄세요'),
     memo: t('메모를 달 곳을 터치하세요'),
     signature: t('서명할 곳을 터치하세요'),
     delete: t('지울 항목을 터치하세요'),
   };
   for (const [key, label] of toolDefs) {
-    const b = el('button', { type: 'button', id: 'tool-' + key, 'aria-pressed': 'false' }, label);
+    const b = el('button', { type: 'button', id: 'tool-' + key, class: 'pdf-toolbar-dup', 'aria-pressed': 'false' }, label);
     b.addEventListener('click', () => setTool(tool === key ? null : key));
     toolbar.appendChild(b);
     toolButtons[key] = b;
   }
-  const bZoomOut = el('button', { type: 'button', id: 'zoom-out', 'aria-label': t('축소') }, t('축소'));
-  const bZoomIn = el('button', { type: 'button', id: 'zoom-in', 'aria-label': t('확대') }, t('확대'));
-  const bFit = el('button', { type: 'button', id: 'zoom-fit' }, t('폭맞춤'));
+  const bZoomOut = el('button', { type: 'button', id: 'zoom-out', class: 'pdf-toolbar-dup', 'aria-label': t('축소') }, t('축소'));
+  const bZoomIn = el('button', { type: 'button', id: 'zoom-in', class: 'pdf-toolbar-dup', 'aria-label': t('확대') }, t('확대'));
+  const bFit = el('button', { type: 'button', id: 'zoom-fit', class: 'pdf-toolbar-dup' }, t('폭맞춤'));
   const bPrev = el('button', { type: 'button', id: 'page-prev', 'aria-label': t('이전 쪽') }, t('이전'));
   const bNext = el('button', { type: 'button', id: 'page-next', 'aria-label': t('다음 쪽') }, t('다음'));
   const pageLabel = el('span', { id: 'page-label', class: 'page-label' }, '1 / ' + pdf.numPages);
-  const bPages = el('button', { type: 'button', id: 'pdf-pages-btn' }, t('쪽 관리'));
-  const bConv = el('button', { type: 'button', id: 'pdf-to-hwpx-btn' }, t('한글로 변환'));
+  const bPages = el('button', { type: 'button', id: 'pdf-pages-btn', class: 'pdf-toolbar-dup' }, t('쪽 관리'));
+  const bConv = el('button', { type: 'button', id: 'pdf-to-hwpx-btn', class: 'pdf-toolbar-dup' }, t('한글로 변환'));
   toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext, bPages, bConv);
   wrap.appendChild(toolbar);
   const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, t('도구를 고르면 사용법이 여기에 나옵니다'));
@@ -197,7 +202,6 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       renderItems(i);
     });
   }
-
   for (let i = 0; i < pageInfos.length; i++) {
     const pe = el('div', { class: 'pdf-page', 'data-page': String(i) });
     const canvas = el('canvas', { class: 'pdf-canvas' });
@@ -339,6 +343,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     for (const [k, b] of Object.entries(toolButtons)) b.setAttribute('aria-pressed', k === tl ? 'true' : 'false');
     wrap.className = tl ? 'tool-' + tl : '';
     hint.textContent = tl ? HINTS[tl] : t('도구를 고르면 사용법이 여기에 나옵니다');
+    ribbonRefresh();
   }
 
   const toPdf = (i, px, py) => {
@@ -359,6 +364,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   // ----- 쪽 관리(병합, 분할, 추출, 회전, 삭제, 순서) -----
   let mgr = null;
   bPages.addEventListener('click', async () => {
+    if (mgr) return;
     if (items.length > 0) {
       hint.textContent = t('글자나 형광펜 등 편집한 내용이 있습니다. 먼저 저장한 뒤 쪽 관리를 쓰세요.');
       if (toast) toast(hint.textContent, true);
@@ -382,7 +388,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       askText,
       exportFile,
       fail: (m) => toast && toast(m, true),
-      onChange: () => changed(),
+      onChange: () => { changed(); ribbonRefresh(); },
+      onSelect: () => ribbonRefresh(),
       onApply: (out, unsaved) => {
         mgr = null;
         remount(out, unsaved);
@@ -391,8 +398,10 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         mgr = null;
         wrap.style.display = '';
         changed();
+        ribbonRefresh();
       },
     });
+    ribbonRefresh();
   });
 
   function renderItems(i) {
@@ -410,6 +419,12 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         node = el('div', { class: 'pdf-item item-highlight' });
         const a = toPx(i, Math.min(it.rect[0], it.rect[2]), Math.max(it.rect[1], it.rect[3]));
         node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px`;
+        node.style.background = cssColor(HL_COLORS[it.color] || HL_COLORS.yellow);
+        node.style.opacity = '0.4';
+      } else if (it.type === 'underline') {
+        node = el('div', { class: 'pdf-item item-underline' });
+        const a = toPx(i, Math.min(it.rect[0], it.rect[2]), Math.max(it.rect[1], it.rect[3]));
+        node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px;border-bottom:2px solid ${cssColor(UNDERLINE_COLOR)}`;
       } else if (it.type === 'memo') {
         node = el('div', { class: 'pdf-item item-memo' }, t('메'));
         const p = toPx(i, it.x, it.yTop);
@@ -439,14 +454,15 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       const r = ov.getBoundingClientRect();
       return { px: e.clientX - r.left, py: e.clientY - r.top };
     };
+    const dragTool = () => tool === 'highlight' || tool === 'underline';
     ov.addEventListener('pointerdown', (e) => {
       if (!tool || tool === 'delete') return;
       if (pageInfos[i].rotate !== 0) return;
       const p = local(e);
       down = { ...p, t: performance.now(), moved: false };
-      if (tool === 'highlight') {
+      if (dragTool()) {
         try { ov.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 등 */ }
-        live = el('div', { class: 'pdf-item item-highlight live' });
+        live = el('div', { class: 'pdf-item live ' + (tool === 'underline' ? 'item-underline' : 'item-highlight') });
         live.style.cssText = `left:${p.px}px;top:${p.py}px;width:0;height:0`;
         ov.appendChild(live);
       }
@@ -455,7 +471,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       if (!down) return;
       const p = local(e);
       if (Math.hypot(p.px - down.px, p.py - down.py) > 8) down.moved = true;
-      if (tool === 'highlight' && live) {
+      if (dragTool() && live) {
         live.style.left = Math.min(down.px, p.px) + 'px';
         live.style.top = Math.min(down.py, p.py) + 'px';
         live.style.width = Math.abs(p.px - down.px) + 'px';
@@ -474,7 +490,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       const p = local(e);
       const d = down;
       down = null;
-      if (tool === 'highlight') {
+      if (dragTool()) {
         if (live) live.remove();
         live = null;
         if (Math.abs(p.px - d.px) < 4) return; // 너비 4px 미만(세로 끌기, 단순 터치)은 만들지 않는다
@@ -488,7 +504,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         }
         const a = toPdf(i, Math.min(d.px, p.px), y0);
         const b = toPdf(i, Math.max(d.px, p.px), y1);
-        addItem({ type: 'highlight', page: i, rect: [a.x, b.yTop, b.x, a.yTop] });
+        const rect = [a.x, b.yTop, b.x, a.yTop];
+        addItem(tool === 'underline' ? { type: 'underline', page: i, rect } : { type: 'highlight', page: i, rect, color: hlColor });
         return;
       }
       if (d.moved) return; // 스크롤이나 끌기는 배치로 보지 않는다
@@ -546,6 +563,43 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       });
       const out = await applyEdits(bytes, model, { fontBytes });
       return { bytes: out, mime: 'application/pdf' };
+    },
+    // 21단계 리본(계약 선택 항목): 주석 / 쪽 / 보기. 쪽 관리 화면이 열려 있는 동안에는 주석 도구를 끈다.
+    ribbon() {
+      const noEdit = () => !!mgr;
+      const hl = (key, label) => ({
+        label,
+        icon: '■',
+        color: cssColor(HL_COLORS[key]),
+        title: t('형광펜: {color}', { color: label }),
+        active: () => tool === 'highlight' && hlColor === key,
+        disabled: noEdit,
+        run: () => {
+          const off = tool === 'highlight' && hlColor === key;
+          hlColor = key;
+          setTool(off ? null : 'highlight');
+        },
+      });
+      const tl = (key, label, icon) => ({ label, icon, active: () => tool === key, disabled: noEdit, run: () => setTool(tool === key ? null : key) });
+      const sel = () => (mgr ? mgr.selCount() : 0);
+      const pg = (label, icon, fn, title) => ({ label, icon, title, disabled: () => !mgr || sel() === 0, run: () => fn() });
+      return [
+        { tab: t('주석'), group: t('형광펜'), items: [hl('yellow', t('노랑')), hl('green', t('초록')), hl('sky', t('하늘'))] },
+        { tab: t('주석'), group: t('표시'), items: [tl('underline', t('밑줄'), 'U̲'), tl('memo', t('메모'), '📝'), tl('text', t('텍스트'), 'T'), tl('signature', t('서명'), '✍'), tl('delete', t('지우기'), '✕')] },
+        { tab: t('쪽'), group: t('썸네일'), items: [{ label: mgr ? t('쪽 닫기') : t('썸네일'), icon: '▦', title: t('쪽 썸네일을 열고 쪽을 골라 회전, 삭제, 추출'), run: () => (mgr ? mgr.closeUi() : bPages.click()) }] },
+        { tab: t('쪽'), group: t('선택한 쪽'), items: [
+          pg(t('오른쪽 회전'), '↻', () => mgr.rotate(90)),
+          pg(t('왼쪽 회전'), '↺', () => mgr.rotate(-90)),
+          pg(t('삭제'), '✕', () => mgr.remove()),
+          pg(t('추출'), '⎙', () => mgr.extract(), t('고른 쪽만 새 PDF 로 내려받기')),
+        ] },
+        { tab: t('보기'), group: t('확대'), items: [
+          { label: t('축소'), icon: '➖', disabled: noEdit, run: () => setZoom(zoom / 1.25) },
+          { label: t('확대'), icon: '➕', disabled: noEdit, run: () => setZoom(zoom * 1.25) },
+          { label: t('폭맞춤'), icon: '↔', disabled: noEdit, run: () => setZoom(1) },
+        ] },
+        { tab: t('보기'), group: t('변환'), items: [{ label: t('한글로 변환'), icon: '한', disabled: noEdit, run: () => bConv.click() }] },
+      ];
     },
     // 시험과 점검용 읽기 전용 정보
     info() {

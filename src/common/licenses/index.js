@@ -19,6 +19,7 @@ import lRhwp from '../../assets/licenses/rhwp.LICENSE?raw';
 import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
 import lMarkdown from '../../assets/licenses/markdown-it-bundle.LICENSE?raw';
 import lMermaid from '../../assets/licenses/mermaid-bundle.LICENSE?raw';
+import lFormatIcons from '../../assets/licenses/format-icons.LICENSE?raw';
 
 export const NOTICES = [
   {
@@ -99,6 +100,22 @@ export const NOTICES = [
     copyright: t('Copyright (c) 2025-2026 Edward Kim 외 rhwp 기여자'),
     source: 'https://github.com/edwardkim/rhwp',
     text: lRhwp,
+  },
+  {
+    name: t('Markdown mark (마크다운 형식 아이콘)'),
+    kind: t('아이콘'),
+    license: 'CC0 1.0',
+    copyright: t('Dustin Curtis(dcurtis/markdown-mark), 퍼블릭 도메인 헌정 — 표시 의무 없음'),
+    source: 'https://github.com/dcurtis/markdown-mark',
+    text: lFormatIcons,
+  },
+  {
+    name: t('HTML5 Logo (HTML 형식 아이콘)'),
+    kind: t('아이콘'),
+    license: 'CC BY 3.0',
+    copyright: 'HTML5 Logo by W3C, CC BY 3.0',
+    source: 'https://www.w3.org/html/logo/',
+    text: lFormatIcons,
   },
   {
     name: 'Capacitor 6.2.4 (@capacitor/core, @capacitor/android)',

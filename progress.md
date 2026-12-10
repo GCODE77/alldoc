@@ -89,3 +89,7 @@
 ## 2026-12-10 20~22단계 UI 개편(앱 셸, 홈, 리본, drawio 편집기) [Sonnet · default]
 * 탭 막대/사이드바/홈/IndexedDB 보관함(500MB), 빠른 막대+리본(계약 선택 확장), xlsx 이름 상자·시트 탭·확대, AI 패널 도킹, drawio 편집기(팔레트·서식 패널·페이지 탭·실행취소). npm test 409/409, i18n ko/en 746 일치, 섀도 없음.
 * 못한 것/한계: reports/stage20_shell.md, reports/stage21_ribbon.md 참고. 커밋/태그/버전 변경 없음.
+
+## 2026-12-10 22단계 PDF 도구 + md/html 형식 아이콘 [Sonnet · default]
+* 홈 "PDF 도구" 화면(병합·분할·추출·회전·역순·쪽 삭제·빈 쪽·그림->PDF, 입력 합계 200MB, 암호 PDF 거절, 결과 보관함 저장), PDF 리본(형광펜 3색·밑줄·메모·쪽 썸네일 회전/삭제/추출), md/html 공개 로고 아이콘(Markdown mark CC0, HTML5 Logo CC BY 3.0 표기 추가). 새 의존성 없음.
+* npm test 422/422, npm run build 통과, check:licenses 통과, i18n ko/en 840 일치, 섀도 없음. 자세한 내용·한계: reports/stage22_pdftools.md. 커밋/태그/버전 변경 없음.

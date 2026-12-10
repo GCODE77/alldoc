@@ -61,6 +61,7 @@ export function mountRibbon(ctx) {
     if (item.title) b.title = item.title;
     const ic = el('span', 'rb-ico', item.icon || '•');
     ic.setAttribute('aria-hidden', 'true');
+    if (typeof item.color === 'string' && /^rgb\(\d{1,3},\d{1,3},\d{1,3}\)$|^#[0-9a-f]{3,8}$/i.test(item.color)) ic.style.color = item.color;
     b.append(ic, el('span', 'rb-label', item.label));
     b.addEventListener('click', () => call(() => item.run()));
     return b;

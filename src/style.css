@@ -136,7 +136,7 @@ textarea#txt-editor {
 .pdf-page { flex: none; margin-inline: auto; position: relative; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); max-width: none; }
 .pdf-canvas { display: block; }
 .pdf-overlay { position: absolute; inset: 0; }
-.tool-highlight .pdf-overlay { touch-action: none; cursor: crosshair; }
+.tool-highlight .pdf-overlay, .tool-underline .pdf-overlay { touch-action: none; cursor: crosshair; }
 .tool-text .pdf-overlay, .tool-memo .pdf-overlay, .tool-signature .pdf-overlay { cursor: copy; }
 .pdf-item { position: absolute; pointer-events: none; }
 .tool-delete .pdf-item { pointer-events: auto; outline: 2px dashed var(--err); cursor: pointer; }
@@ -145,6 +145,8 @@ textarea#txt-editor {
 .item-text { white-space: pre; color: #000; font-family: 'NanumGothicBundled', sans-serif; }
 .item-highlight { background: rgba(255, 235, 0, 0.4); mix-blend-mode: multiply; }
 .item-highlight.live { outline: 1px dashed #b38f00; }
+.item-underline { background: transparent; }
+.item-underline.live { outline: 1px dashed #b91c1c; }
 .item-memo { background: #ffe433; border: 1px solid #000; display: flex; align-items: center; justify-content: center; color: #000; cursor: pointer; }
 .item-signature { object-fit: fill; }
 .dialog-text { width: 100%; min-height: 120px; margin: 10px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; }

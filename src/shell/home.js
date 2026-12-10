@@ -4,7 +4,7 @@ import { askChoice, askConfirm, askText, showToast } from '../common/ui.js';
 import { formatSize } from '../common/fileio.js';
 import { GROUPS, flattenFolders, folderPath, formatDate, keepExtension, typeInfo, validateName } from '../library/libcore.js';
 import { visibleItems } from './shellstate.js';
-import { folderIcon, openMenu, searchIcon, starIcon, typeBadge } from './icons.js';
+import { folderIcon, openMenu, searchIcon, starIcon, toolsIcon, typeBadge } from './icons.js';
 import { isDesktop, isNative } from '../common/native.js';
 
 function el(tag, cls, text) {
@@ -26,6 +26,7 @@ export const CARDS = [
   { id: 'excalidraw', kind: 'tpl', type: 'excalidraw', title: N_('화이트보드'), ext: '.excalidraw' },
   { id: 'hwpx', kind: 'tpl', type: 'hwpx', title: N_('한글'), ext: '.hwpx' },
   { id: 'txt', kind: 'tpl', type: 'txt', title: N_('텍스트'), ext: '.txt', ai: true },
+  { id: 'pdftools', kind: 'pdftools', icon: 'tools', title: N_('PDF 도구'), sub: N_('병합·분할·정리') },
   { id: 'open', kind: 'open', title: N_('로컬 파일 열기'), ext: '.docx .xlsx .pptx .pdf .hwp .md .html …' },
 ];
 
@@ -46,10 +47,10 @@ export function mountHome(host, ctx) {
     const ic = el('span', 'ccard-ico');
     ic.setAttribute('aria-hidden', 'true');
     if (c.type) ic.appendChild(typeBadge(c.type));
-    else ic.appendChild(folderIcon());
+    else ic.appendChild(c.icon === 'tools' ? toolsIcon() : folderIcon());
     b.appendChild(ic);
     const tx = el('span', 'ccard-text');
-    tx.append(el('strong', null, t(c.title)), el('span', 'ccard-ext', c.ext));
+    tx.append(el('strong', null, t(c.title)), el('span', 'ccard-ext', c.sub ? t(c.sub) : c.ext));
     b.appendChild(tx);
     if (c.ai) {
       const ai = el('span', 'ai-badge', 'AI');

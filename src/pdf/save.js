@@ -3,7 +3,8 @@
 //
 // 편집 항목 모델
 //   { type:'text',      page, x, yTop, size, text }                   글자 (페이지 내용으로 기록, 나눔고딕 임베딩)
-//   { type:'highlight', page, rect:[x1,y1,x2,y2] }                    형광펜 (Highlight 주석 + 외형 스트림)
+//   { type:'highlight', page, rect:[x1,y1,x2,y2], color? }            형광펜 (Highlight 주석 + 외형 스트림). color: 'yellow'(기본) | 'green' | 'sky'
+//   { type:'underline', page, rect:[x1,y1,x2,y2] }                    밑줄 (Underline 주석 + 외형 스트림, 사각형 아래 가장자리에 선)
 //   { type:'memo',      page, x, yTop, text }                         메모 (Text 주석 + 외형 스트림, 내용은 UTF-16)
 //   { type:'signature', page, x, yTop, width, height, png:Uint8Array }  손글씨 서명 (PNG 이미지 삽입)
 //
@@ -21,15 +22,40 @@ function addAnnot(doc, page, dict) {
   return ref;
 }
 
-function addHighlight(doc, page, [ax, ay, bx, by]) {
+// 형광펜 색(RGB 0~1). 화면의 겹침 층(CSS)도 같은 값에서 만든다(cssColor).
+export const HL_COLORS = {
+  yellow: [1, 1, 0],
+  green: [0.4, 0.9, 0.3],
+  sky: [0.35, 0.75, 1],
+};
+export const UNDERLINE_COLOR = [0.85, 0.1, 0.1];
+export const cssColor = ([r, g, b]) => `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
+const num = (v) => Math.round(v * 1000) / 1000;
+
+function addHighlight(doc, page, [ax, ay, bx, by], colorName = 'yellow') {
+  const c = HL_COLORS[colorName] || HL_COLORS.yellow;
   const x1 = Math.min(ax, bx), x2 = Math.max(ax, bx), y1 = Math.min(ay, by), y2 = Math.max(ay, by);
   const gs = doc.context.obj({ Type: 'ExtGState', ca: 0.4, CA: 0.4, BM: 'Multiply' });
-  const ap = doc.context.stream(`/GS0 gs 1 1 0 rg ${x1} ${y1} ${x2 - x1} ${y2 - y1} re f`, {
+  const ap = doc.context.stream(`/GS0 gs ${c.map(num).join(' ')} rg ${x1} ${y1} ${x2 - x1} ${y2 - y1} re f`, {
     Type: 'XObject', Subtype: 'Form', BBox: [x1, y1, x2, y2], Resources: { ExtGState: { GS0: gs } },
   });
   addAnnot(doc, page, {
     Type: 'Annot', Subtype: 'Highlight', Rect: [x1, y1, x2, y2],
-    QuadPoints: [x1, y2, x2, y2, x1, y1, x2, y1], C: [1, 1, 0], CA: 0.4, F: 4,
+    QuadPoints: [x1, y2, x2, y2, x1, y1, x2, y1], C: c, CA: 0.4, F: 4,
+    AP: { N: doc.context.register(ap) },
+  });
+}
+
+function addUnderline(doc, page, [ax, ay, bx, by]) {
+  const x1 = Math.min(ax, bx), x2 = Math.max(ax, bx), y1 = Math.min(ay, by), y2 = Math.max(ay, by);
+  const c = UNDERLINE_COLOR;
+  const ly = y1 + 1; // 사각형 아래 가장자리 바로 위
+  const ap = doc.context.stream(`${c.map(num).join(' ')} RG 1 w ${x1} ${ly} m ${x2} ${ly} l S`, {
+    Type: 'XObject', Subtype: 'Form', BBox: [x1, y1, x2, y2],
+  });
+  addAnnot(doc, page, {
+    Type: 'Annot', Subtype: 'Underline', Rect: [x1, y1, x2, y2],
+    QuadPoints: [x1, y2, x2, y2, x1, y1, x2, y1], C: c, F: 4,
     AP: { N: doc.context.register(ap) },
   });
 }
@@ -68,7 +94,9 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
         page.drawText(line, { x: it.x, y: it.yTop - asc - i * it.size * TEXT_LINE_HEIGHT, size: it.size, font, color: rgb(0, 0, 0) });
       });
     } else if (it.type === 'highlight') {
-      addHighlight(doc, page, it.rect);
+      addHighlight(doc, page, it.rect, it.color);
+    } else if (it.type === 'underline') {
+      addUnderline(doc, page, it.rect);
     } else if (it.type === 'memo') {
       addMemo(doc, page, it.x, it.yTop, it.text);
     } else if (it.type === 'signature') {

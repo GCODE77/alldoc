@@ -41,6 +41,8 @@ let ribbon = null; // 21단계 리본(아래에서 만든다)
 // 열린 문서(탭) 목록. 탭마다 { id, name, size, dirty, pane(문서 컨테이너), viewer, shown, saving } 를 가진다.
 // 순수 상태 논리(한도, 활성, 변경 여부)는 common/tabs.js 에 있다.
 const T = createTabState();
+let toolsEl = null; // PDF 도구 화면(홈 자리를 대신 차지한다)
+let toolsOpen = false;
 let homeEl = null; // 홈 화면(만들기 카드 + 보관함 표). 활성 탭이 없을 때 보인다
 let pendingPane = null; // 열리는 중인 문서의 컨테이너(아직 탭이 아니다)
 let pendingHidden = false; // 열리는 동안 사용자가 다른 탭으로 옮겼으면 true
@@ -169,12 +171,15 @@ function applyVisibility() {
     }
   }
   if (pendingPane) pendingPane.hidden = pendingHidden;
-  // 홈은 활성 탭이 없고 열리는 중인 문서도 없을 때만 보인다
-  if (homeEl) homeEl.hidden = !(T.activeId == null && !(pendingPane && !pendingHidden));
+  // 홈은 활성 탭이 없고 열리는 중인 문서도 없을 때만 보인다. PDF 도구 화면은 그 자리를 대신 차지한다(22단계).
+  const onHome = T.activeId == null && !(pendingPane && !pendingHidden);
+  if (homeEl) homeEl.hidden = !onHome || toolsOpen;
+  if (toolsEl) toolsEl.hidden = !onHome || !toolsOpen;
 }
 
 function activateTab(id) {
   if (pendingPane) pendingHidden = true;
+  toolsOpen = false;
   if (!setActive(T, id)) return;
   applyVisibility();
   refreshState();
@@ -183,6 +188,7 @@ function activateTab(id) {
 function activateHome() {
   if (pendingPane) pendingHidden = true;
   T.activeId = null;
+  toolsOpen = false;
   closeDrawer();
   applyVisibility();
   refreshState();
@@ -340,9 +346,34 @@ async function closeTab(id) {
   refreshState();
 }
 
+// 22단계 PDF 도구 화면: 처음 열 때 코드를 받아 와 붙인다. 결과는 보관함에 사본을 두고, 다운로드/탭 열기는 기존 경로를 쓴다.
+async function openPdfTools() {
+  if (!toolsEl) {
+    const { mountPdfTools } = await import('./pdf/toolsui.js');
+    toolsEl = document.createElement('div');
+    toolsEl.id = 'pdftools-host';
+    toolsEl.className = 'home';
+    toolsEl.hidden = true;
+    view.appendChild(toolsEl);
+    mountPdfTools(toolsEl, {
+      deliver: (name, bytes, mime) => deliver(name, bytes, mime).catch((e) => { showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' }); }),
+      store: (name, bytes) => libAdd(name, bytes, 'pdf'),
+      openAsTab: (name, bytes, mime) => requestOpen(new File([bytes.slice()], name, { type: mime || '' })),
+      toast: (m, isError) => showToast(m, { kind: isError ? 'error' : 'ok' }),
+      goHome: () => activateHome(),
+    });
+  }
+  T.activeId = null;
+  toolsOpen = true;
+  closeDrawer();
+  applyVisibility();
+  refreshState();
+}
+
 // 새로 만들기: 홈의 카드(워드·엑셀은 officedocs, 나머지는 템플릿)를 고르면 새 탭(변경 있음)으로 연다
 async function createFromCard(card) {
   if (card.kind === 'open') { btnOpen.click(); return; }
+  if (card.kind === 'pdftools') { openPdfTools().catch(() => {}); return; }
   try {
     const taken = T.tabs.map((x) => x.name);
     const r = card.kind === 'office' ? await buildOfficeDoc(card.id, taken) : await buildTemplate(card.id, taken);

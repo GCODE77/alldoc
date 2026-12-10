@@ -139,6 +139,7 @@ export function openPageManager(host, ctx) {
     count.textContent = t('{total}쪽 중 {sel}쪽 선택', { total: list.length, sel: picked.size });
     if (!hint.dataset.sticky) say(none ? t('쪽을 눌러 고른 뒤 위 작업을 누르세요') : t('{n}쪽 선택됨. 회전, 삭제, 이동, 추출을 쓸 수 있습니다', { n: picked.size }));
     delete hint.dataset.sticky;
+    if (ctx.onSelect) ctx.onSelect();
   }
   const sayKeep = (msg) => { say(msg); hint.dataset.sticky = '1'; };
 
@@ -225,6 +226,12 @@ export function openPageManager(host, ctx) {
   refresh();
   return {
     changed,
+    // 리본에서 쓰는 명령(선택한 쪽이 없으면 아무 일도 하지 않고 안내만 한다)
+    selCount: () => picked.size,
+    rotate: (delta) => act(() => { list = rotateItems(list, picked, delta); touched(); }),
+    remove: () => bDel.click(),
+    extract: () => doExtract(),
+    closeUi: () => doClose(),
     // 저장 버튼이 눌렸을 때 현재 배열로 PDF 를 만든다. 저장 뒤에는 "저장 안 됨" 이 아니게 표시한다.
     async build() {
       const out = await buildPdf(sources, list);
