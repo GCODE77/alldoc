@@ -83,3 +83,5 @@
 * Electron 45.7.0 + electron-builder 26.18.0 [Sonnet · high]. 리드 재검증: npm test 381/381, 아이콘 파일 변화 없음, 설치 파일(127MiB)은 저장소 제외 확인.
 * 열린 문제(오너 결정): 설치 파일에 들어가는 Chromium 은 FFmpeg 등 LGPL 구성요소를 포함해 라이선스 정책(MIT/Apache/BSD/ISC) 밖. 승인 전 exe 배포 안 함.
 * 실제 설치·파일 연결·제거는 미확인.
+
+- 2026-12-10: LGPL 예외 승인됨 → v1.14.0 릴리스에 PC 설치 파일 첨부.

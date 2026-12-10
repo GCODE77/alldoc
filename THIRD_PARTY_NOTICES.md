@@ -71,3 +71,10 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 * 설치 파일에 LICENSE.electron.txt, LICENSES.chromium.html 이 그대로 들어가고, 이 파일(THIRD_PARTY_NOTICES.md)도 resources 폴더에 같이 넣는다.
 * check:licenses 는 배포(production) 의존성만 검사하므로 electron, electron-builder(devDependencies)는 검사 대상이 아니다. 둘 다 MIT 임을 npm 메타로 확인했다.
 * 설치 파일은 코드 서명이 없다(Windows SmartScreen 경고가 뜬다. docs/RELEASE.md 참고).
+
+## PC 앱(Electron) 예외 — 2026-12-10 소유자 승인
+
+PC 설치 파일(AllDoc-Setup-*.exe)은 Electron(MIT)에 포함된 Chromium을 함께 배포합니다.
+Chromium에는 LGPL-2.1 구성요소(FFmpeg 등)가 포함되어 있으며, 소유자 승인으로 예외 허용합니다.
+각 구성요소의 라이선스 원문은 설치 폴더의 `LICENSES.chromium.html`, `LICENSE.electron.txt`에 들어 있습니다.
+웹·APK 빌드에는 해당하지 않습니다.
