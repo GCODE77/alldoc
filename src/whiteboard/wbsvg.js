@@ -286,11 +286,25 @@ export function buildWhiteboardSvg(model, layout, opts = {}) {
     for (const n of out) g.appendChild(n);
     svg.appendChild(g);
   }
-  const sel = opts.selectedIdx >= 0 ? layout.items.filter((i) => i.target === opts.selectedIdx || i.idx === opts.selectedIdx) : [];
-  const main = sel.find((i) => i.idx === opts.selectedIdx) || sel[0];
-  if (main) {
-    const b = main.box;
-    svg.appendChild(svgEl('rect', { x: b.x - 6, y: b.y - 6, width: b.w + 12, height: b.h + 12, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'pointer-events': 'none', 'data-kind': 'selection' }, undefined, doc));
+  // 선택 표시: 여러 개(selectedSet, 배열 번호 집합)면 각각 점선 상자, 하나(selectedIdx)면 기존처럼 한 상자
+  const many = opts.selectedSet instanceof Set && opts.selectedSet.size ? opts.selectedSet : null;
+  if (many) {
+    for (const i of layout.items) {
+      if (!many.has(i.idx) || (i.el.type === 'text' && i.target !== i.idx)) continue;
+      const b = i.box;
+      svg.appendChild(svgEl('rect', { x: b.x - 6, y: b.y - 6, width: b.w + 12, height: b.h + 12, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'pointer-events': 'none', 'data-kind': 'selection' }, undefined, doc));
+    }
+  } else {
+    const sel = opts.selectedIdx >= 0 ? layout.items.filter((i) => i.target === opts.selectedIdx || i.idx === opts.selectedIdx) : [];
+    const main = sel.find((i) => i.idx === opts.selectedIdx) || sel[0];
+    if (main) {
+      const b = main.box;
+      svg.appendChild(svgEl('rect', { x: b.x - 6, y: b.y - 6, width: b.w + 12, height: b.h + 12, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'pointer-events': 'none', 'data-kind': 'selection' }, undefined, doc));
+    }
+  }
+  if (opts.marquee) {
+    const m = opts.marquee;
+    svg.appendChild(svgEl('rect', { x: m.x, y: m.y, width: m.w, height: m.h, fill: 'rgba(29,78,216,0.08)', stroke: '#1d4ed8', 'stroke-width': 1, 'pointer-events': 'none', 'data-kind': 'marquee' }, undefined, doc));
   }
   return svg;
 }

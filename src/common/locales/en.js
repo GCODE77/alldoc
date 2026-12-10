@@ -12,4 +12,5 @@ import pdftools from './en/pdftools.js';
 import exportdict from './en/export.js';
 import slides from './en/slides.js';
 import hwpedit from './en/hwpedit.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit };
+import unify from './en/unify.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify };

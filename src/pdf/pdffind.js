@@ -1,0 +1,72 @@
+// PDF 글자 찾기 계산(28단계, 자체 설계). DOM 이 없고 pdf.js 도 부르지 않는다(Node 시험 가능).
+// pdf.js 의 getTextContent() 항목 [{str, transform:[a,b,c,d,e,f], width, height, hasEOL}] 을 받아
+// 쪽 전체 글, 찾은 자리(글 위치), 쪽 크기에 대한 비율 상자(0~1)를 돌려준다. 회전하지 않은 쪽만 상자를 만든다.
+
+export const MAX_HITS = 2000;
+
+export function pageText(items) {
+  let text = '';
+  const spans = [];
+  for (const it of items || []) {
+    if (!it || typeof it.str !== 'string') continue;
+    spans.push({ start: text.length, len: it.str.length, it });
+    text += it.str;
+    if (it.hasEOL) text += ' ';
+  }
+  return { text, spans };
+}
+
+// 대소문자 구분 없이 겹치지 않게 모두 찾는다
+export function findAll(text, query, max = MAX_HITS) {
+  const q = String(query || '');
+  if (!q.trim()) return [];
+  let hay = text.toLowerCase();
+  let needle = q.toLowerCase();
+  if (hay.length !== text.length) {
+    hay = text;
+    needle = q;
+  }
+  const out = [];
+  let from = 0;
+  while (out.length < max) {
+    const i = hay.indexOf(needle, from);
+    if (i < 0) break;
+    out.push({ start: i, end: i + needle.length });
+    from = i + Math.max(1, needle.length);
+  }
+  return out;
+}
+
+const fin = (n) => (Number.isFinite(n) ? n : 0);
+const clamp01 = (n) => Math.max(0, Math.min(1, n));
+
+// 글 범위 [start, end) 가 겹치는 항목마다 상자 하나(쪽 너비/높이에 대한 비율). view 는 쪽의 [x0, y0, x1, y1].
+export function boxesOf(spans, start, end, view) {
+  const pw = view[2] - view[0];
+  const ph = view[3] - view[1];
+  if (!(pw > 0) || !(ph > 0)) return [];
+  const out = [];
+  for (const sp of spans) {
+    const a = Math.max(start, sp.start) - sp.start;
+    const b = Math.min(end, sp.start + sp.len) - sp.start;
+    if (b <= a || sp.len <= 0) continue;
+    const it = sp.it;
+    const tr = Array.isArray(it.transform) ? it.transform : [1, 0, 0, 1, 0, 0];
+    const h = Math.abs(fin(it.height)) || Math.abs(fin(tr[3])) || 10;
+    const x = fin(tr[4]) + (fin(it.width) * a) / sp.len;
+    const w = (fin(it.width) * (b - a)) / sp.len;
+    const yTop = fin(tr[5]) + h * 0.85;
+    const l = clamp01((x - view[0]) / pw);
+    const tp = clamp01((view[3] - yTop) / ph);
+    out.push({ l, t: tp, w: Math.min(1 - l, Math.max(0.002, w / pw)), h: Math.min(1 - tp, Math.max(0.002, (h * 1.1) / ph)) });
+  }
+  return out;
+}
+
+// 쪽 번호 입력 해석: 1..n 안의 정수만(공백 허용), 아니면 null
+export function parsePageNo(s, n) {
+  const m = /^\s*(\d{1,6})\s*$/.exec(String(s == null ? '' : s));
+  if (!m) return null;
+  const v = Number(m[1]);
+  return v >= 1 && v <= n ? v - 1 : null;
+}

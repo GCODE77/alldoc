@@ -190,6 +190,21 @@ export function setAttr(el, name, value) {
     a.value = cleanXmlText(value);
   } else el.attrs.push({ name, value: cleanXmlText(value), ws: ' ', raw });
 }
+// 속성 하나를 지운다(없으면 아무 일 없음). 28단계.
+export function delAttr(el, name) {
+  const i = el.attrs.findIndex((x) => x.name === name);
+  if (i >= 0) el.attrs.splice(i, 1);
+}
+// beforeEl 바로 앞에 child 를 넣는다(들여쓰기는 앞 공백 글을 따라 한다). beforeEl 이 없으면 맨 끝. 28단계.
+export function insertBeforeEl(parent, child, beforeEl) {
+  parent.selfClosing = false;
+  const idx = beforeEl ? parent.children.indexOf(beforeEl) : -1;
+  if (idx < 0) { parent.children.push(child); return; }
+  const prev = parent.children[idx - 1];
+  const ins = [child];
+  if (prev && prev.type === 'text' && /^\s+$/.test(prev.raw)) ins.push({ type: 'text', raw: prev.raw });
+  parent.children.splice(idx, 0, ...ins);
+}
 export function textOf(el) {
   let s = '';
   for (const c of el.children) {

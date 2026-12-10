@@ -1,56 +1,6 @@
 // 형식별 뷰어 레지스트리.
 // 각 뷰어는 mount(container, ctx)를 구현하고 { canSave, getSave() } 를 돌려준다.
-import { decodeText, encodeText } from '../txt/txt.js';
-import { formatSize } from './fileio.js';
-import { t } from './i18n.js';
-
-function el(tag, attrs = {}, text) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function mountTxt(container, { name, bytes, setSaveEnabled }) {
-  const info = decodeText(bytes);
-  const line = el('div', { class: 'fileinfo', id: 'txt-info' });
-  const eolLabel = info.eol === '\r\n' ? 'CRLF' : 'LF';
-  line.textContent = name + ' | ' + t('인코딩 {enc}', { enc: info.encoding.toUpperCase() }) + ' | ' + t('줄바꿈 {eol}', { eol: eolLabel }) + ' | ' + formatSize(bytes.length);
-  container.appendChild(line);
-  if (info.note) container.appendChild(el('div', { class: 'notice', id: 'txt-note' }, info.note));
-  const area = el('textarea', { id: 'txt-editor', 'aria-label': t('텍스트 편집'), spellcheck: 'false' });
-  area.value = info.text;
-  let base = info.text; // 마지막으로 저장했거나 연 시점의 내용. 같은 내용으로 돌아오면 변경 없음으로 본다
-  area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));
-  container.appendChild(area);
-  // 실행취소/다시실행: 글상자의 기본 기록을 쓴다
-  const editCmd = (cmd) => {
-    area.focus();
-    try { document.execCommand(cmd); } catch { /* 지원하지 않는 환경 */ }
-    setSaveEnabled && setSaveEnabled(area.value !== base);
-  };
-  return {
-    canSave: true,
-    undo: () => editCmd('undo'),
-    redo: () => editCmd('redo'),
-    ribbon: () => [
-      { tab: t('홈'), group: t('편집'), items: [
-        { label: t('실행취소'), icon: '↶', run: () => editCmd('undo') },
-        { label: t('다시실행'), icon: '↷', run: () => editCmd('redo') },
-      ] },
-    ],
-    // 16단계 AI 도우미용 선택 계약: 전체 글 읽기와 바꾸기(바꾼 뒤 변경 여부를 다시 계산한다)
-    getText: () => area.value,
-    setText(t) {
-      area.value = String(t);
-      setSaveEnabled && setSaveEnabled(area.value !== base);
-    },
-    getSave() {
-      base = area.value;
-      return { bytes: encodeText(area.value, info.eol), mime: 'text/plain;charset=utf-8' };
-    },
-  };
-}
+import { mountTxt } from '../txt/txtview.js'; // 28단계: 찾기/바꾸기 리본이 있는 텍스트 편집기
 
 export const VIEWERS = {
   txt: mountTxt,

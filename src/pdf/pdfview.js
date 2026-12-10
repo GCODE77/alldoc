@@ -8,6 +8,8 @@ import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT, HL_COLORS, UNDERLINE_COLOR, cs
 import { openSignaturePad } from './signpad.js';
 import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
+import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
+import { askText as askLine } from '../common/ui.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -149,6 +151,16 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   wrap.appendChild(toolbar);
   const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, t('도구를 고르면 사용법이 여기에 나옵니다'));
   wrap.appendChild(hint);
+  // 28단계: 글자 찾기 줄(보기 탭의 검색 단추나 Ctrl+F 로 열기)
+  const findBar = el('div', { id: 'pdf-find', class: 'pdf-find', role: 'search' });
+  findBar.hidden = true;
+  const findIn = el('input', { type: 'search', id: 'pdf-find-input', class: 'pdf-find-in', 'aria-label': t('PDF 안에서 찾기'), placeholder: t('찾을 글자'), autocomplete: 'off' });
+  const fPrev = el('button', { type: 'button', id: 'pdf-find-prev', 'aria-label': t('이전 결과') }, '▲');
+  const fNext = el('button', { type: 'button', id: 'pdf-find-next', 'aria-label': t('다음 결과') }, '▼');
+  const fCount = el('span', { id: 'pdf-find-count', class: 'pdf-find-count', role: 'status' });
+  const fClose = el('button', { type: 'button', id: 'pdf-find-close', 'aria-label': t('찾기 닫기') }, '✕');
+  findBar.append(findIn, fPrev, fNext, fCount, fClose);
+  wrap.appendChild(findBar);
 
   const info = el('div', { class: 'fileinfo', id: 'pdf-info' }, name + ' | ' + t('{n}쪽 | {size}', { n: pdf.numPages, size: formatSize(bytes.length) }));
   wrap.appendChild(info);
@@ -181,7 +193,11 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     }
   });
   const pagesEl = el('div', { id: 'pdf-pages', class: 'pdf-pages' });
-  wrap.appendChild(pagesEl);
+  const thumbs = el('aside', { id: 'pdf-thumbs', class: 'pdf-thumbs', 'aria-label': t('쪽 미리보기') });
+  thumbs.hidden = true;
+  const pdfBody = el('div', { class: 'pdf-body', id: 'pdf-body' });
+  pdfBody.append(thumbs, pagesEl);
+  wrap.appendChild(pdfBody);
   container.appendChild(wrap);
 
   // ----- 배치 -----
@@ -293,7 +309,9 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     return best;
   };
   const updateLabel = () => {
-    pageLabel.textContent = currentPage() + 1 + ' / ' + pdf.numPages;
+    const cp = currentPage();
+    pageLabel.textContent = cp + 1 + ' / ' + pdf.numPages;
+    if (thumbsOn) markThumb(cp);
   };
   window.addEventListener('scroll', updateLabel, { passive: true });
   bPrev.addEventListener('click', () => {
@@ -541,6 +559,185 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     });
   }
 
+  // ----- 쪽 이동, 글자 찾기, 썸네일 패널 (28단계) -----
+  function goPage(i) {
+    const n = Math.max(0, Math.min(pdf.numPages - 1, i));
+    pageEls[n].scrollIntoView({ block: 'start' });
+    updateLabel();
+  }
+  async function askGoto() {
+    const v = await askLine(t('쪽 이동'), { initial: String(currentPage() + 1), hint: t('1부터 {n} 사이의 쪽 번호', { n: pdf.numPages }), okLabel: t('이동'), validate: (x) => (parsePageNo(x, pdf.numPages) == null ? t('1부터 {n} 사이의 숫자를 넣어 주세요.', { n: pdf.numPages }) : '') });
+    const i = v == null ? null : parsePageNo(v, pdf.numPages);
+    if (i != null) goPage(i);
+  }
+  const textCache = new Map();
+  let hits = [];
+  let hitPos = -1;
+  let searchSeq = 0;
+  async function pageTextOf(i) {
+    if (!textCache.has(i)) {
+      const tc = await pageInfos[i].page.getTextContent();
+      textCache.set(i, pageText(tc.items));
+    }
+    return textCache.get(i);
+  }
+  function clearHitLayers() {
+    for (const pe of pageEls) for (const l of pe.querySelectorAll('.pdf-find-layer')) l.remove();
+  }
+  function paintHits() {
+    clearHitLayers();
+    const byPage = new Map();
+    hits.forEach((h, k) => {
+      if (!byPage.has(h.page)) byPage.set(h.page, []);
+      byPage.get(h.page).push([h, k]);
+    });
+    for (const [pi, list] of byPage) {
+      const layer = el('div', { class: 'pdf-find-layer', 'aria-hidden': 'true' });
+      for (const [h, k] of list) {
+        for (const b of h.boxes) {
+          const d = el('div', { class: 'pdf-find-box' + (k === hitPos ? ' on' : ''), 'data-hit': String(k) });
+          d.style.left = (b.l * 100).toFixed(3) + '%';
+          d.style.top = (b.t * 100).toFixed(3) + '%';
+          d.style.width = (b.w * 100).toFixed(3) + '%';
+          d.style.height = (b.h * 100).toFixed(3) + '%';
+          layer.appendChild(d);
+        }
+      }
+      pageEls[pi].insertBefore(layer, pageEls[pi].querySelector('.pdf-overlay'));
+    }
+  }
+  function gotoHit(k) {
+    if (!hits.length) return;
+    hitPos = ((k % hits.length) + hits.length) % hits.length;
+    paintHits();
+    fCount.textContent = hitPos + 1 + ' / ' + hits.length + (hits.length >= MAX_HITS ? '+' : '');
+    const box = pagesEl.querySelector('.pdf-find-box.on');
+    if (box) box.scrollIntoView({ block: 'center', inline: 'nearest' });
+    else pageEls[hits[hitPos].page].scrollIntoView({ block: 'start' });
+    updateLabel();
+  }
+  async function runFind(q) {
+    const seq = ++searchSeq;
+    hits = [];
+    hitPos = -1;
+    clearHitLayers();
+    q = String(q || '').trim();
+    if (!q) {
+      fCount.textContent = '';
+      return;
+    }
+    fCount.textContent = t('찾는 중...');
+    const from = currentPage();
+    for (let i = 0; i < pdf.numPages && hits.length < MAX_HITS; i++) {
+      let pt = null;
+      try {
+        pt = await pageTextOf(i);
+      } catch {
+        pt = null;
+      }
+      if (seq !== searchSeq) return;
+      if (!pt) continue;
+      for (const m of findAll(pt.text, q, MAX_HITS - hits.length)) hits.push({ page: i, boxes: pageInfos[i].rotate === 0 ? boxesOf(pt.spans, m.start, m.end, pageInfos[i].view) : [] });
+    }
+    if (seq !== searchSeq) return;
+    if (!hits.length) {
+      fCount.textContent = t('찾지 못했습니다');
+      return;
+    }
+    const k = hits.findIndex((h) => h.page >= from);
+    gotoHit(k < 0 ? 0 : k);
+  }
+  function openFind() {
+    findBar.hidden = false;
+    findIn.focus();
+    findIn.select();
+    ribbonRefresh();
+  }
+  function closeFind() {
+    findBar.hidden = true;
+    searchSeq++;
+    hits = [];
+    hitPos = -1;
+    clearHitLayers();
+    fCount.textContent = '';
+    ribbonRefresh();
+  }
+  let findTimer = 0;
+  findIn.addEventListener('input', () => {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => runFind(findIn.value), 250);
+  });
+  findIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(findTimer);
+      if (hits.length && findIn.value.trim()) gotoHit(hitPos + (e.shiftKey ? -1 : 1));
+      else runFind(findIn.value);
+    } else if (e.key === 'Escape') closeFind();
+  });
+  fNext.addEventListener('click', () => gotoHit(hitPos + 1));
+  fPrev.addEventListener('click', () => gotoHit(hitPos - 1));
+  fClose.addEventListener('click', closeFind);
+  wrap.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFind();
+    }
+  });
+  let thumbsOn = false;
+  let thumbBuilt = false;
+  function markThumb(cp) {
+    for (const b of thumbs.children) b.classList.toggle('cur', Number(b.dataset.page) === cp);
+  }
+  async function drawThumb(i, b) {
+    const pi = pageInfos[i];
+    const c = b.querySelector('canvas');
+    const vp0 = pi.page.getViewport({ scale: 1 });
+    const vp = pi.page.getViewport({ scale: 110 / Math.max(1, vp0.width) });
+    c.width = Math.max(1, Math.floor(vp.width));
+    c.height = Math.max(1, Math.floor(vp.height));
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, c.width, c.height);
+    try {
+      await pi.page.render({ canvasContext: g, viewport: vp }).promise;
+    } catch {
+      /* 그리지 못한 썸네일은 흰 칸으로 둔다 */
+    }
+  }
+  function buildThumbs() {
+    if (thumbBuilt) return;
+    thumbBuilt = true;
+    const tio = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          tio.unobserve(en.target);
+          drawThumb(Number(en.target.dataset.page), en.target);
+        }
+      },
+      { root: thumbs, rootMargin: '300px' },
+    );
+    pageInfos.forEach((pi, i) => {
+      const b = el('button', { type: 'button', class: 'pdf-thumb', 'data-page': String(i), 'aria-label': t('{n}쪽으로 이동', { n: i + 1 }) });
+      b.append(el('canvas', { width: '110', height: '142' }), el('span', {}, String(i + 1)));
+      b.addEventListener('click', () => goPage(i));
+      thumbs.appendChild(b);
+      tio.observe(b);
+    });
+  }
+  function toggleThumbs() {
+    thumbsOn = !thumbsOn;
+    thumbs.hidden = !thumbsOn;
+    pdfBody.classList.toggle('with-thumbs', thumbsOn);
+    if (thumbsOn) {
+      buildThumbs();
+      markThumb(currentPage());
+    }
+    relayout();
+    ribbonRefresh();
+  }
+
   let fontBytesCache = null;
   async function getFontBytes() {
     if (!fontBytesCache) {
@@ -598,6 +795,19 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           { label: t('확대'), icon: '➕', disabled: noEdit, run: () => setZoom(zoom * 1.25) },
           { label: t('폭맞춤'), icon: '↔', disabled: noEdit, run: () => setZoom(1) },
         ] },
+        { tab: t('보기'), group: t('찾기'), items: [
+          { label: t('찾기'), icon: '🔍', title: t('PDF 안의 글자 찾기(Ctrl+F)'), active: () => !findBar.hidden, run: () => (findBar.hidden ? openFind() : closeFind()) },
+          { label: t('이전 결과'), icon: '▲', small: true, disabled: () => !hits.length, run: () => gotoHit(hitPos - 1) },
+          { label: t('다음 결과'), icon: '▼', small: true, disabled: () => !hits.length, run: () => gotoHit(hitPos + 1) },
+        ] },
+        { tab: t('보기'), group: t('쪽 이동'), items: [
+          { label: t('처음'), icon: '⏮', small: true, run: () => goPage(0) },
+          { label: t('이전 쪽'), icon: '◀', small: true, run: () => goPage(currentPage() - 1) },
+          { label: t('다음 쪽'), icon: '▶', small: true, run: () => goPage(currentPage() + 1) },
+          { label: t('마지막'), icon: '⏭', small: true, run: () => goPage(pdf.numPages - 1) },
+          { label: t('쪽 번호로'), icon: '#', title: t('쪽 번호를 넣어 이동'), run: askGoto },
+        ], row: true },
+        { tab: t('보기'), group: t('패널'), items: [{ label: t('쪽 미리보기'), icon: '▤', title: t('왼쪽에 쪽 썸네일 목록 열고 닫기'), active: () => thumbsOn, run: toggleThumbs }] },
         { tab: t('보기'), group: t('변환'), items: [{ label: t('한글로 변환'), icon: '한', disabled: noEdit, run: () => bConv.click() }] },
       ];
     },

@@ -7,7 +7,8 @@
 import { t } from '../common/i18n.js';
 import JSZip from 'jszip';
 import { readZipParts } from '../common/zipgate.js';
-import { cleanXmlText, elChildren, getAttr, insertChildEl, localName, newEl, parseXml, removeChildEl, serializeXml, setAttr, textOf } from './xmlmini.js';
+import { cleanXmlText, delAttr, elChildren, escapeText, getAttr, insertBeforeEl, insertChildEl, localName, newEl, parseXml, removeChildEl, serializeXml, setAttr, textOf } from './xmlmini.js';
+import { safeLink } from '../common/svgsafe.js';
 
 export const MM_MIMES = { xmind: 'application/vnd.xmind.workbook', mm: 'application/x-freemind', opml: 'text/x-opml' };
 export const MAX_TEXT_BYTES = 8 * 1024 * 1024; // 구조 파일 하나의 상한
@@ -34,7 +35,8 @@ function randId(prefix = '') {
 
 // 공통 가지: { text, children[], parent, folded, color, fill, ro(글 수정 불가), virtual(가상 루트), src, loc }
 function mk(text, src, parent) {
-  return { text, children: [], parent: parent || null, folded: false, color: '', fill: '', ro: false, virtual: false, src, loc: null };
+  // 28단계 필드: bold, size(글자 크기 pt, 0 이면 기본), lineColor/lineStyle(이 가지로 들어오는 선), memo/memoRich(메모), link
+  return { text, children: [], parent: parent || null, folded: false, color: '', fill: '', ro: false, virtual: false, src, loc: null, bold: false, size: 0, lineColor: '', lineStyle: '', memo: '', memoRich: false, link: '' };
 }
 
 export function countNodes(root) {
@@ -83,8 +85,24 @@ function xmindFromTopic(t, parent, list, ownerTopic, key) {
     if (typeof props['fo:color'] === 'string') n.color = props['fo:color'];
   }
   n.folded = !!t && t.branch === 'folded';
+  if (props && typeof props === 'object') {
+    n.bold = /bold/i.test(String(props['fo:font-weight'] || ''));
+    const fs0 = parseFloat(props['fo:font-size']);
+    n.size = Number.isFinite(fs0) && fs0 > 0 && fs0 <= 200 ? fs0 : 0;
+    if (typeof props['line-color'] === 'string') n.lineColor = props['line-color'];
+    const lc = String(props['line-class'] || '');
+    n.lineStyle = /curve/i.test(lc) ? 'curve' : /straight/i.test(lc) ? 'straight' : /elbow/i.test(lc) ? 'elbow' : '';
+  }
+  if (t && typeof t.href === 'string') n.link = t.href;
+  const nt = t && t.notes;
+  if (nt && typeof nt === 'object') {
+    if (nt.plain && typeof nt.plain.content === 'string') n.memo = nt.plain.content;
+    n.memoRich = Object.keys(nt).some((k) => k !== 'plain');
+  }
   return n;
 }
+const XM_LINE = { curve: 'org.xmind.branchConnection.curve', straight: 'org.xmind.branchConnection.straight', elbow: 'org.xmind.branchConnection.elbow' };
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 function buildXmindTree(topic) {
   const root = xmindFromTopic(topic, null, null, null, null);
   const st = [root];
@@ -165,11 +183,37 @@ async function openXmind(bytes) {
         const i = n.loc.list.indexOf(n.src);
         if (i >= 0) n.loc.list.splice(i, 1);
       },
-      // 새 가지를 부모의 화면 목록(attached 뒤, detached 앞)에 맞춰 넣을 위치
-      childIndex(parent, c) {
-        void parent;
-        void c;
-        return -1;
+      format(n, p) {
+        const t = n.src;
+        if (!t.style || typeof t.style !== 'object') t.style = { id: randId(), properties: {} };
+        if (!t.style.properties || typeof t.style.properties !== 'object') t.style.properties = {};
+        const pr = t.style.properties;
+        const put = (k, v) => { if (v === '' || v == null) delete pr[k]; else pr[k] = v; };
+        if ('bold' in p) put('fo:font-weight', p.bold ? 'bold' : '');
+        if ('color' in p) put('fo:color', p.color);
+        if ('fill' in p) put('svg:fill', p.fill);
+        if ('size' in p) put('fo:font-size', p.size ? p.size + 'pt' : '');
+        if ('lineColor' in p) put('line-color', p.lineColor);
+        if ('lineStyle' in p) put('line-class', p.lineStyle ? XM_LINE[p.lineStyle] : '');
+      },
+      memo(n, text) {
+        if (text) n.src.notes = { plain: { content: text } };
+        else delete n.src.notes;
+      },
+      link(n, url) {
+        if (url) n.src.href = url;
+        else delete n.src.href;
+      },
+      move(n, oldParent, np, idx) {
+        void oldParent;
+        const i = n.loc.list.indexOf(n.src);
+        if (i >= 0) n.loc.list.splice(i, 1);
+        if (!np.src.children || typeof np.src.children !== 'object') np.src.children = {};
+        if (!Array.isArray(np.src.children.attached)) np.src.children.attached = [];
+        const arr = np.src.children.attached;
+        const before = np.children.slice(0, idx).filter((c) => !xmindDetachedFlag(c)).length;
+        arr.splice(Math.min(before, arr.length), 0, n.src);
+        n.loc = { owner: np.src, key: 'attached', list: arr };
       },
     };
     return model;
@@ -270,7 +314,40 @@ function buildMm(el, parent) {
   n.color = getAttr(el, 'COLOR') || '';
   n.fill = getAttr(el, 'BACKGROUND_COLOR') || '';
   n.folded = getAttr(el, 'FOLDED') === 'true';
+  const f = elChildren(el, 'font')[0];
+  if (f) {
+    n.bold = getAttr(f, 'BOLD') === 'true';
+    const sz = Number(getAttr(f, 'SIZE'));
+    n.size = Number.isFinite(sz) && sz > 0 && sz <= 200 ? sz : 0;
+  }
+  const ed = elChildren(el, 'edge')[0];
+  if (ed) {
+    n.lineColor = getAttr(ed, 'COLOR') || '';
+    const st = getAttr(ed, 'STYLE');
+    n.lineStyle = st === 'linear' || st === 'sharp_linear' ? 'straight' : st === 'horizontal' || st === 'rectangular' ? 'elbow' : st === 'bezier' || st === 'sharp_bezier' ? 'curve' : '';
+  }
+  n.link = getAttr(el, 'LINK') || '';
+  const note = elChildren(el, 'richcontent').find((r) => getAttr(r, 'TYPE') === 'NOTE');
+  if (note) {
+    n.memo = textOf(note).replace(/[ \t\r\n]*\n[ \t\r\n]*/g, '\n').trim();
+    // 단순한 글(p, br 만)이 아니면 서식 있는 메모: 고치면 글자만 남는다
+    n.memoRich = hasRichTags(note);
+  }
   return n;
+}
+function hasRichTags(el) {
+  const OK = new Set(['html', 'head', 'body', 'p', 'br']);
+  const st = [el];
+  while (st.length) {
+    const x = st.pop();
+    for (const c of x.children) {
+      if (c.type !== 'el') continue;
+      if (!OK.has(localName(c.name).toLowerCase())) return true;
+      if (c.attrs.length && localName(c.name).toLowerCase() !== 'html') return true;
+      st.push(c);
+    }
+  }
+  return false;
 }
 function buildGeneric(rootEl, childName, mkNode) {
   const root = mkNode(rootEl, null);
@@ -320,6 +397,43 @@ async function openMm(bytes) {
     remove(n) {
       removeChildEl(n.parent.src, n.src);
     },
+    format(n, p) {
+      const el = n.src;
+      const attr = (name, v) => { if (v) setAttr(el, name, v); else delAttr(el, name); };
+      if ('color' in p) attr('COLOR', p.color);
+      if ('fill' in p) attr('BACKGROUND_COLOR', p.fill);
+      if ('bold' in p || 'size' in p) {
+        let f = elChildren(el, 'font')[0];
+        if (!f) { f = newEl('font', [['NAME', 'SansSerif'], ['SIZE', '12']]); insertBeforeEl(el, f, elChildren(el)[0] || null); }
+        if ('bold' in p) { if (p.bold) setAttr(f, 'BOLD', 'true'); else delAttr(f, 'BOLD'); }
+        if ('size' in p) setAttr(f, 'SIZE', String(p.size || 12));
+      }
+      if ('lineColor' in p || 'lineStyle' in p) {
+        let ed = elChildren(el, 'edge')[0];
+        if (!ed) { ed = newEl('edge', []); insertBeforeEl(el, ed, elChildren(el)[0] || null); }
+        if ('lineColor' in p) { if (p.lineColor) setAttr(ed, 'COLOR', p.lineColor); else delAttr(ed, 'COLOR'); }
+        if ('lineStyle' in p) { if (p.lineStyle) setAttr(ed, 'STYLE', ({ curve: 'bezier', straight: 'linear', elbow: 'horizontal' })[p.lineStyle]); else delAttr(ed, 'STYLE'); }
+      }
+    },
+    memo(n, text) {
+      const el = n.src;
+      const old = elChildren(el, 'richcontent').find((r) => getAttr(r, 'TYPE') === 'NOTE');
+      if (old) removeChildEl(el, old);
+      if (!text) return;
+      const ps = text.split('\n').map((l) => '<p>' + escapeText(l) + '</p>').join('');
+      const rc = parseXml('<richcontent TYPE="NOTE"><html><head></head><body>' + ps + '</body></html></richcontent>').root;
+      insertBeforeEl(el, rc, elChildren(el)[0] || null);
+    },
+    link(n, url) {
+      if (url) setAttr(n.src, 'LINK', url);
+      else delAttr(n.src, 'LINK');
+    },
+    move(n, oldParent, np, idx) {
+      removeChildEl(oldParent.src, n.src);
+      const before = np.children[idx];
+      if (before) insertBeforeEl(np.src, n.src, before.src);
+      else insertChildEl(np.src, n.src, null, 'node');
+    },
   };
   return model;
 }
@@ -337,6 +451,8 @@ const olText = (el) => {
 function buildOpml(el, parent) {
   const n = mk(olText(el), el, parent);
   n.folded = false;
+  n.memo = getAttr(el, '_note') || '';
+  n.link = getAttr(el, 'url') || '';
   return n;
 }
 async function openOpml(bytes) {
@@ -371,6 +487,20 @@ async function openOpml(bytes) {
     },
     remove(n) {
       removeChildEl(n.parent.src, n.src);
+    },
+    memo(n, text) {
+      if (text) setAttr(n.src, '_note', text);
+      else delAttr(n.src, '_note');
+    },
+    link(n, url) {
+      if (url) setAttr(n.src, 'url', url);
+      else delAttr(n.src, 'url');
+    },
+    move(n, oldParent, np, idx) {
+      removeChildEl(oldParent.src, n.src);
+      const before = np.children[idx];
+      if (before) insertBeforeEl(np.src, n.src, before.src);
+      else insertChildEl(np.src, n.src, null, 'outline');
     },
   };
   return model;
@@ -440,6 +570,82 @@ function attachApi(model) {
     arr.splice(arr.indexOf(n), 1);
     model.dirty = true;
     return n.parent;
+  };
+  // ---- 28단계: 서식, 메모, 링크, 이동 ----
+  model.canFormat = (n) => !model.readOnly && !!model.ops && !!model.ops.format && !n.virtual;
+  model.canMemo = (n) => !model.readOnly && !!model.ops && !!model.ops.memo && !n.virtual;
+  model.canLink = (n) => !model.readOnly && !!model.ops && !!model.ops.link && !n.virtual;
+  // 이 가지를 np 아래로 옮길 수 있는가(자기 자신과 자기 아래로는 불가, xmind 의 떠 있는 주제는 불가)
+  model.canMove = (n, np) => {
+    if (model.readOnly || !model.ops || !model.ops.move || !n || !np || !n.parent || n.virtual) return false;
+    if (model.format === 'xmind' && (xmindDetachedFlag(n) || np.virtual)) return false;
+    for (let p = np; p; p = p.parent) if (p === n) return false;
+    return true;
+  };
+  const cleanColor = (c) => (c === '' || c == null ? '' : COLOR_RE.test(c) ? String(c).toLowerCase() : null);
+  // patch: { bold, color, fill, size, lineColor, lineStyle }. 바뀐 게 있으면 true.
+  model.setFormat = (n, patch) => {
+    must();
+    if (!model.canFormat(n)) throw userError('no format', t('이 가지에는 서식을 줄 수 없습니다.'));
+    const p = {};
+    const badColor = () => userError('bad color', t('색은 #RRGGBB 형식이어야 합니다.'));
+    if ('bold' in patch) p.bold = !!patch.bold;
+    if ('color' in patch) { p.color = cleanColor(patch.color); if (p.color === null) throw badColor(); }
+    if ('fill' in patch) { p.fill = cleanColor(patch.fill); if (p.fill === null) throw badColor(); }
+    if ('lineColor' in patch) { p.lineColor = cleanColor(patch.lineColor); if (p.lineColor === null) throw badColor(); }
+    if ('size' in patch) { const z = Number(patch.size) || 0; p.size = z > 0 ? Math.max(6, Math.min(72, Math.round(z))) : 0; }
+    if ('lineStyle' in patch) {
+      if (patch.lineStyle && !['curve', 'straight', 'elbow'].includes(patch.lineStyle)) throw userError('bad style', t('알 수 없는 선 모양입니다.'));
+      p.lineStyle = patch.lineStyle || '';
+    }
+    let changed = false;
+    for (const k of Object.keys(p)) if (n[k] !== p[k] && !(!n[k] && !p[k])) changed = true;
+    if (!changed) return false;
+    model.ops.format(n, p);
+    Object.assign(n, p);
+    model.dirty = true;
+    return true;
+  };
+  model.setMemo = (n, text) => {
+    must();
+    if (!model.canMemo(n)) throw userError('no memo', t('이 가지에는 메모를 달 수 없습니다.'));
+    const s = String(text ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').slice(0, 20000);
+    if (s === n.memo && !n.memoRich) return false;
+    model.ops.memo(n, s);
+    n.memo = s;
+    n.memoRich = false;
+    model.dirty = true;
+    return true;
+  };
+  model.setLink = (n, url) => {
+    must();
+    if (!model.canLink(n)) throw userError('no link', t('이 가지에는 링크를 달 수 없습니다.'));
+    let v = String(url ?? '').trim();
+    if (v) {
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v;
+      v = safeLink(v);
+      if (!v) throw userError('bad link', t('링크는 http, https, mailto 주소만 넣을 수 있습니다.'));
+    }
+    if (v === n.link) return false;
+    model.ops.link(n, v);
+    n.link = v;
+    model.dirty = true;
+    return true;
+  };
+  // n 을 np 의 index 번째 자식 자리로 옮긴다(index 는 n 을 뺀 뒤의 자식 목록 기준). 옮겼으면 true.
+  model.move = (n, np, index) => {
+    must();
+    if (!model.canMove(n, np)) throw userError('cannot move', t('여기로는 옮길 수 없습니다.'));
+    const oldP = n.parent;
+    const oi = oldP.children.indexOf(n);
+    oldP.children.splice(oi, 1);
+    const idx = Math.max(0, Math.min(np.children.length, index | 0));
+    if (oldP === np && idx === oi) { oldP.children.splice(oi, 0, n); return false; }
+    model.ops.move(n, oldP, np, idx);
+    np.children.splice(idx, 0, n);
+    n.parent = np;
+    model.dirty = true;
+    return true;
   };
   model.save = async () => {
     if (model.format === 'xmind') return saveXmind(model);

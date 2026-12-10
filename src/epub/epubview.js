@@ -3,7 +3,7 @@
 import { openEpub, loadChapter, setParagraph, saveEpub, readImage, resolveHref, EPUB_MIME } from './epubmodel.js';
 import { renderChapter, bindParagraphs } from './epubsafe.js';
 import { formatSize } from '../common/fileio.js';
-import { t } from '../common/i18n.js';
+import { t, N_ } from '../common/i18n.js';
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
@@ -12,7 +12,11 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
-export async function mountEpub(container, { name, bytes, setSaveEnabled, startedAt }) {
+const FONT_SIZES = [13, 15, 17, 20, 24, 28];
+const LINE_HEIGHTS = [1.4, 1.6, 1.8, 2.0, 2.4];
+const DEVICES = [['full', N_('전체 너비')], ['phone', N_('휴대폰 (375px)')], ['tablet', N_('태블릿 (768px)')]];
+
+export async function mountEpub(container, { name, bytes, setSaveEnabled, startedAt, ribbonChanged }) {
   const model = await openEpub(bytes);
   const N = model.chapters.length;
   let cur = -1;
@@ -20,15 +24,19 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
   let seq = 0;
   let blobUrls = [];
   let disposed = false;
+  let fontSize = 17;
+  let lineHeight = 1.8;
+  let device = 'full';
+  const notify = (light) => { if (ribbonChanged) ribbonChanged(light); };
 
   const root = el('div', { class: 'ep-root', id: 'ep-root' });
   const info = el('div', { class: 'fileinfo', id: 'ep-info' }, name + ' | ' + (model.title ? model.title + ' | ' : '') + t('장 {n}개', { n: N }) + ' | ' + t('목차 {n}개', { n: model.toc.length }) + ' | ' + formatSize(bytes.length));
   const notice = el('div', { class: 'notice', id: 'ep-notice' }, t('글자만 수정할 수 있습니다. 문단을 누르면 고칠 수 있고, 그림\u00b7서식\u00b7책의 글꼴과 색은 바꾸지 않습니다(책의 CSS 는 적용하지 않고 외부 주소는 불러오지 않습니다).'));
   const nav = el('div', { class: 'ep-nav', id: 'ep-nav' });
-  const bToc = el('button', { type: 'button', id: 'ep-toc-btn', 'aria-expanded': 'false', 'aria-controls': 'ep-toc' }, t('목차'));
-  const bPrev = el('button', { type: 'button', id: 'ep-prev' }, t('이전 장'));
+  const bToc = el('button', { type: 'button', id: 'ep-toc-btn', class: 'ep-dup', 'aria-expanded': 'false', 'aria-controls': 'ep-toc' }, t('목차'));
+  const bPrev = el('button', { type: 'button', id: 'ep-prev', class: 'ep-dup' }, t('이전 장'));
   const pos = el('span', { class: 'ep-pos', id: 'ep-pos', role: 'status' });
-  const bNext = el('button', { type: 'button', id: 'ep-next' }, t('다음 장'));
+  const bNext = el('button', { type: 'button', id: 'ep-next', class: 'ep-dup' }, t('다음 장'));
   nav.append(bToc, bPrev, pos, bNext);
   const tocBox = el('div', { class: 'ep-toc', id: 'ep-toc', hidden: '' });
   const body = el('div', { class: 'ep-body', id: 'ep-body', 'aria-label': t('장 본문') });
@@ -59,7 +67,22 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
     tocBox.hidden = !open;
     bToc.setAttribute('aria-expanded', String(open));
     bToc.classList.toggle('on', open);
+    notify(true);
   }
+  // 보기 설정(28단계): 글자 크기, 줄 간격, 단말기 크기. 책 내용은 건드리지 않고 화면 모양만 바꾼다.
+  function applyView() {
+    body.style.fontSize = fontSize + 'px';
+    body.style.lineHeight = String(lineHeight);
+    body.classList.remove('ep-dev-phone', 'ep-dev-tablet');
+    if (device !== 'full') body.classList.add('ep-dev-' + device);
+    notify(true);
+  }
+  const stepSize = (d) => {
+    const i = FONT_SIZES.indexOf(fontSize);
+    const base = i < 0 ? FONT_SIZES.findIndex((x) => x >= fontSize) : i;
+    fontSize = FONT_SIZES[Math.max(0, Math.min(FONT_SIZES.length - 1, (base < 0 ? FONT_SIZES.length - 1 : base) + d))];
+    applyView();
+  };
   bToc.addEventListener('click', () => setToc(tocBox.hidden));
 
   function revoke() {
@@ -205,6 +228,7 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
     status.textContent = t('편집을 취소했습니다.');
   });
 
+  applyView();
   await go(0);
   const openMs = Math.round(performance.now() - (startedAt || performance.now()));
 
@@ -215,7 +239,40 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
       return { bytes: await saveEpub(model), mime: EPUB_MIME };
     },
     getState() {
-      return { chapters: N, toc: model.toc.length, tocKind: model.tocKind, cur, openMs, dirty: model.dirty };
+      return { chapters: N, toc: model.toc.length, tocKind: model.tocKind, cur, openMs, dirty: model.dirty, fontSize, lineHeight, device, tocOpen: !tocBox.hidden };
+    },
+    // 28단계 리본: 홈(문단 고치기, 목차), 보기(장 이동, 글자 크기, 줄 간격, 단말기 크기 미리보기)
+    ribbon() {
+      const home = t('홈');
+      const vw = t('보기');
+      return [
+        { tab: home, group: t('문단'), items: [
+          { label: t('문단 고치기'), icon: '✎', title: t('본문의 문단을 누른 뒤 아래 칸에서 글자를 고칩니다'), run: () => input.focus(), disabled: () => sel < 0 },
+          { label: t('확인'), icon: '✔', run: commit, disabled: () => sel < 0 },
+          { label: t('취소'), icon: '✕', run: () => btnCancel.click(), disabled: () => sel < 0 },
+        ] },
+        { tab: home, group: t('목차'), items: [
+          { label: t('목차 패널'), icon: '☰', title: t('장 목록 열고 닫기'), active: () => !tocBox.hidden, run: () => setToc(tocBox.hidden) },
+        ] },
+        { tab: home, group: t('장 이동'), items: [
+          { label: t('처음 장'), icon: '⏮', small: true, run: () => go(0), disabled: () => cur <= 0 },
+          { label: t('이전 장'), icon: '◀', small: true, run: () => go(cur - 1), disabled: () => cur <= 0 },
+          { label: t('다음 장'), icon: '▶', small: true, run: () => go(cur + 1), disabled: () => cur >= N - 1 },
+          { label: t('마지막 장'), icon: '⏭', small: true, run: () => go(N - 1), disabled: () => cur >= N - 1 },
+        ], row: true },
+        { tab: vw, group: t('글자'), items: [
+          { kind: 'select', label: t('글자 크기'), options: () => FONT_SIZES.map((x) => ({ value: String(x), label: x + 'px' })), value: () => String(fontSize), run: (v) => { fontSize = Number(v); applyView(); }, width: 72 },
+          { label: t('크게'), icon: 'A+', small: true, run: () => stepSize(1), disabled: () => fontSize >= FONT_SIZES[FONT_SIZES.length - 1] },
+          { label: t('작게'), icon: 'A-', small: true, run: () => stepSize(-1), disabled: () => fontSize <= FONT_SIZES[0] },
+          { kind: 'select', label: t('줄 간격'), options: () => LINE_HEIGHTS.map((x) => ({ value: String(x), label: String(x) })), value: () => String(lineHeight), run: (v) => { lineHeight = Number(v); applyView(); }, width: 64 },
+        ], row: true },
+        { tab: vw, group: t('단말기 크기'), items: [
+          { kind: 'menu', label: t('단말기 미리보기'), icon: '📱', title: t('휴대폰이나 태블릿 너비로 본문이 어떻게 보이는지 확인'), items: () => DEVICES.map(([v, l]) => ({ label: t(l), active: () => device === v, run: () => { device = v; applyView(); } })) },
+        ] },
+        { tab: vw, group: t('패널'), items: [
+          { label: t('목차 패널'), icon: '☰', active: () => !tocBox.hidden, run: () => setToc(tocBox.hidden) },
+        ] },
+      ];
     },
     dispose() {
       disposed = true;

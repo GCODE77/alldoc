@@ -1,8 +1,11 @@
-// 마크다운, HTML 뷰어가 함께 쓰는 틀: 정보 줄 + [미리보기 | 편집] 분할 버튼 + 편집 글상자 + 미리보기 영역.
-// 저장은 txt 뷰어와 같다(원본 인코딩 해석, 줄바꿈 유지, UTF-8 로 저장).
+// 마크다운, HTML, Mermaid 뷰어가 함께 쓰는 틀(28단계 확장): 정보 줄 + 보기 방식 단추 + 편집 글상자 + 미리보기 + (선택) 시각 편집 + (선택) 개요 패널.
+// 보기 방식: preview(미리보기) / edit(원본) / split(분할: 원본과 미리보기를 나란히) / visual(시각 편집, 지정한 뷰어만).
+// 저장은 txt 뷰어와 같다(원본 인코딩 해석, 줄바꿈 유지, UTF-8 로 저장). 원본 글은 건드린 곳만 달라진다.
+// opts: { prefix, mime, label, renderPreview(text, box) -> cleanup?, modes, startMode, visual, outline(text), statusText(text), ribbonGroups(api) }
+//   visual: { mount(box, text, { onDirty }) -> { getText(), isDirty(), exec?(...), dispose() } }
 import { decodeText, encodeText } from '../txt/txt.js';
 import { formatSize } from './fileio.js';
-import { t } from './i18n.js';
+import { N_, t } from './i18n.js';
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
@@ -11,8 +14,12 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
-// renderPreview(text, previewBox) 가 미리보기 영역을 채운다. 반환값(선택)은 정리 함수.
-export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbonChanged }, { prefix, mime, label, renderPreview }) {
+const MODE_LABEL = { preview: N_('미리보기'), edit: N_('원본'), split: N_('분할'), visual: N_('시각 편집') };
+const MODE_ICON = { preview: '👁', edit: '✏️', split: '◫', visual: '🖋' };
+
+export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbonChanged }, opts) {
+  const { prefix, mime, label, renderPreview } = opts;
+  const modes = opts.modes || ['preview', 'edit', 'split'];
   const info = decodeText(bytes);
   const line = el('div', { class: 'fileinfo', id: prefix + '-info' });
   const eolLabel = info.eol === '\r\n' ? 'CRLF' : 'LF';
@@ -21,76 +28,219 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
   if (info.note) container.appendChild(el('div', { class: 'notice', id: prefix + '-note' }, info.note));
 
   const seg = el('div', { class: 'segmented', role: 'tablist', 'aria-label': t('보기 방식') });
-  const bPrev = el('button', { type: 'button', role: 'tab', id: prefix + '-btn-preview', class: 'seg-btn' }, t('미리보기'));
-  const bEdit = el('button', { type: 'button', role: 'tab', id: prefix + '-btn-edit', class: 'seg-btn' }, t('편집'));
-  seg.append(bPrev, bEdit);
+  const segBtns = {};
+  for (const m of modes) {
+    const b = el('button', { type: 'button', role: 'tab', id: prefix + '-btn-' + m, class: 'seg-btn' }, t(MODE_LABEL[m]));
+    b.addEventListener('click', () => show(m));
+    seg.appendChild(b);
+    segBtns[m] = b;
+  }
   container.appendChild(seg);
 
+  const body = el('div', { class: 'src-body', id: prefix + '-body' });
+  const side = el('aside', { class: 'src-outline', id: prefix + '-outline', 'aria-label': t('개요') });
+  side.hidden = true;
+  const panes = el('div', { class: 'src-panes' });
   const area = el('textarea', { id: prefix + '-editor', class: 'src-editor', 'aria-label': t('{label} 원본 편집', { label }), spellcheck: 'false' });
   area.value = info.text;
   const preview = el('div', { class: 'src-preview', id: prefix + '-preview' });
-  container.append(area, preview);
+  const vbox = el('div', { class: 'src-visual', id: prefix + '-visual' });
+  vbox.hidden = true;
+  panes.append(area, preview, vbox);
+  body.append(side, panes);
+  container.appendChild(body);
+  const statusEl = el('div', { class: 'src-status', id: prefix + '-status', role: 'status' });
+  if (opts.statusText) container.appendChild(statusEl);
 
   let base = info.text; // 마지막으로 저장했거나 연 시점의 내용
   let cleanup = null;
   let mode = '';
+  let vctl = null;
+  let panelOn = false;
+  let timer = null;
+  let disposed = false;
+
+  const dirtyNow = () => area.value !== base || !!(vctl && vctl.isDirty());
+  const refreshSave = () => setSaveEnabled && setSaveEnabled(dirtyNow());
+  const notify = (light) => { if (ribbonChanged) ribbonChanged(light); };
+
+  function stopPreview() {
+    if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
+    preview.textContent = '';
+  }
+  function drawPreview() {
+    stopPreview();
+    cleanup = renderPreview(area.value, preview) || null;
+  }
+  function updateSide() {
+    side.replaceChildren();
+    if (!opts.outline || !panelOn) return;
+    const items = opts.outline(area.value);
+    if (!items.length) { side.appendChild(el('p', { class: 'src-outline-empty' }, t('제목이 없습니다.'))); return; }
+    items.forEach((it, i) => {
+      const b = el('button', { type: 'button', class: 'src-outline-item', 'data-level': String(it.level) }, it.text || t('(빈 제목)'));
+      b.style.paddingLeft = 8 + (it.level - 1) * 14 + 'px';
+      b.addEventListener('click', () => goTo(it, i));
+      side.appendChild(b);
+    });
+  }
+  function updateStatus() {
+    if (opts.statusText) statusEl.textContent = opts.statusText(area.value);
+  }
+
+  function leaveVisual() {
+    if (!vctl) return;
+    if (vctl.isDirty()) {
+      area.value = vctl.getText();
+    }
+    try { vctl.dispose(); } catch { /* 무시 */ }
+    vctl = null;
+    vbox.textContent = '';
+    vbox.hidden = true;
+  }
+
   function show(next) {
+    if (disposed || !modes.includes(next)) return;
     if (next === mode) return;
+    if (mode === 'visual') leaveVisual();
     mode = next;
-    const isPrev = next === 'preview';
-    bPrev.setAttribute('aria-selected', String(isPrev));
-    bEdit.setAttribute('aria-selected', String(!isPrev));
-    bPrev.classList.toggle('on', isPrev);
-    bEdit.classList.toggle('on', !isPrev);
-    if (ribbonChanged) ribbonChanged();
-    area.hidden = isPrev;
-    preview.hidden = !isPrev;
-    if (isPrev) {
-      if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
-      preview.textContent = '';
-      cleanup = renderPreview(area.value, preview) || null;
-    } else {
-      if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
-      preview.textContent = ''; // 편집 중에는 미리보기를 비워 둔다(HTML 은 iframe 도 제거)
+    for (const m of modes) {
+      const on = m === next;
+      segBtns[m].setAttribute('aria-selected', String(on));
+      segBtns[m].classList.toggle('on', on);
+    }
+    body.dataset.mode = next;
+    area.hidden = !(next === 'edit' || next === 'split');
+    preview.hidden = !(next === 'preview' || next === 'split');
+    vbox.hidden = next !== 'visual';
+    if (next === 'preview' || next === 'split') drawPreview();
+    else stopPreview(); // 편집 중에는 미리보기를 비워 둔다(HTML 은 iframe 도 제거)
+    if (next === 'visual' && opts.visual) {
+      vctl = opts.visual.mount(vbox, area.value, { onDirty: () => { refreshSave(); notify(true); } });
+    }
+    updateSide();
+    updateStatus();
+    refreshSave();
+    notify();
+  }
+
+  area.addEventListener('input', () => {
+    refreshSave();
+    updateStatus();
+    if (panelOn) updateSide();
+    if (mode === 'split') {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!disposed && mode === 'split') drawPreview(); }, 250);
+    }
+    notify(true);
+  });
+  area.addEventListener('keyup', () => notify(true));
+  area.addEventListener('click', () => notify(true));
+
+  // 글상자 한 범위를 바꾼다. execCommand 로 바꿔야 브라우저의 실행취소 기록이 이어진다(안 되면 값을 직접 바꾼다).
+  function replaceRange(from, to, insert, selStart, selEnd) {
+    const before = area.value;
+    const expected = before.slice(0, from) + insert + before.slice(to);
+    area.focus();
+    area.setSelectionRange(from, to);
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, insert); } catch { ok = false; }
+    if (!ok || area.value !== expected) {
+      area.value = expected;
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    area.setSelectionRange(selStart, selEnd);
+  }
+  // 서식 명령은 원본이 보이는 보기에서만 글상자를 바꾼다. 미리보기/시각 편집 중이면 원본(분할 우선)으로 옮긴다.
+  function applyEdit(ed) {
+    if (!ed) return false;
+    if (mode === 'preview' || mode === 'visual') show(modes.includes('split') ? 'split' : 'edit');
+    replaceRange(ed.from, ed.to, ed.insert, ed.selStart, ed.selEnd);
+    return true;
+  }
+  const sel = () => [area.selectionStart, area.selectionEnd];
+
+  function goTo(it, idx) {
+    if (!area.hidden) {
+      area.focus();
+      area.setSelectionRange(it.offset, it.offset);
+      const lh = parseFloat(getComputedStyle(area).lineHeight) || 24;
+      area.scrollTop = Math.max(0, it.line * lh - area.clientHeight / 3);
+    }
+    if (!preview.hidden) {
+      const hs = [...preview.querySelectorAll('h1,h2,h3,h4,h5,h6')];
+      const h = (hs[idx] && hs[idx].textContent.trim() === it.text) ? hs[idx] : hs.find((x) => x.textContent.trim() === it.text);
+      if (h) preview.scrollTop = Math.max(0, h.offsetTop - preview.offsetTop - 8);
     }
   }
-  bPrev.addEventListener('click', () => show('preview'));
-  bEdit.addEventListener('click', () => show('edit'));
-  area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));
-  show('preview');
 
-  // 실행취소/다시실행: 편집 글상자의 기본 기록을 쓴다(브라우저가 글자 입력을 기록한다). 미리보기 중이면 편집으로 돌아가서 한다.
+  // 실행취소/다시실행: 편집 글상자의 기본 기록을 쓴다. 미리보기 중이면 원본으로 돌아가서 한다.
   function editCmd(cmd) {
-    show('edit');
+    if (mode === 'preview') show(modes.includes('split') ? 'split' : 'edit');
+    if (mode === 'visual') {
+      if (vctl && vctl.exec) vctl.exec(cmd);
+      refreshSave();
+      return;
+    }
     area.focus();
     try { document.execCommand(cmd); } catch { /* 지원하지 않는 환경 */ }
-    setSaveEnabled && setSaveEnabled(area.value !== base);
+    refreshSave();
+    notify(true);
   }
+
+  const api = {
+    area,
+    preview,
+    show,
+    getMode: () => mode,
+    applyEdit,
+    replaceRange,
+    sel,
+    getVisual: () => vctl,
+    togglePanel() { panelOn = !panelOn; side.hidden = !panelOn; body.classList.toggle('with-outline', panelOn); updateSide(); notify(true); },
+    isPanelOn: () => panelOn,
+    refreshPreview: () => { if (mode === 'preview' || mode === 'split') drawPreview(); },
+    refreshSave,
+    notify,
+  };
+  if (opts.setApi) opts.setApi(api);
+  show(opts.startMode || 'preview');
+
+  const viewGroup = () => {
+    const items = modes.map((m) => ({ label: t(MODE_LABEL[m]), icon: MODE_ICON[m], run: () => show(m), active: () => mode === m }));
+    const g = [{ tab: t('보기'), group: t('보기 방식'), items }];
+    if (opts.outline) g.push({ tab: t('보기'), group: t('패널'), items: [{ label: t('개요'), icon: '☰', title: t('제목 목록 패널 열고 닫기'), run: () => api.togglePanel(), active: () => panelOn }] });
+    return g;
+  };
 
   return {
     canSave: true,
     undo: () => editCmd('undo'),
     redo: () => editCmd('redo'),
-    // 21단계 리본: 보기 방식 전환(기존 분할 버튼과 같은 동작). 리본이 있으면 분할 버튼은 CSS 로 숨긴다.
-    ribbon: () => [
-      { tab: t('홈'), group: t('보기 방식'), items: [
-        { label: t('미리보기'), icon: '👁', run: () => show('preview'), active: () => mode === 'preview' },
-        { label: t('편집'), icon: '✏️', run: () => show('edit'), active: () => mode === 'edit' },
-      ] },
-    ],
+    api,
+    // 21단계 리본에 28단계 형식별 그룹(opts.ribbonGroups)을 앞에 두고, 보기 방식과 개요 패널을 보기 탭에 둔다.
+    ribbon: () => [...(opts.ribbonGroups ? opts.ribbonGroups(api, { undo: () => editCmd('undo'), redo: () => editCmd('redo') }) : []), ...viewGroup()],
     // 16단계 AI 도우미용 선택 계약: 원본 글 읽기와 바꾸기(미리보기 중이면 다시 그린다)
-    getText: () => area.value,
-    setText(t) {
-      area.value = String(t);
-      setSaveEnabled && setSaveEnabled(area.value !== base);
-      const m = mode;
-      if (m === 'preview') { mode = ''; show(m); }
+    getText: () => (mode === 'visual' && vctl && vctl.isDirty() ? vctl.getText() : area.value),
+    setText(text) {
+      if (mode === 'visual') show('edit');
+      area.value = String(text);
+      refreshSave();
+      updateSide();
+      updateStatus();
+      if (mode === 'preview' || mode === 'split') drawPreview();
     },
     getSave() {
+      if (mode === 'visual' && vctl && vctl.isDirty()) area.value = vctl.getText();
       base = area.value;
       return { bytes: encodeText(area.value, info.eol), mime };
     },
+    onHide() { if (mode === 'preview' || mode === 'split') { if (opts.onHide) opts.onHide(); } },
+    onShow() { if (opts.onShow) opts.onShow(); },
     dispose() {
+      disposed = true;
+      clearTimeout(timer);
+      if (vctl) { try { vctl.dispose(); } catch { /* 무시 */ } vctl = null; }
       if (cleanup) { try { cleanup(); } catch { /* 무시 */ } cleanup = null; }
     },
   };

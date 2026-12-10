@@ -53,21 +53,41 @@ export function lineWidth(s) {
   return w;
 }
 
-// root: 공통 가지, isFolded(node): 접힘 여부. 결과 { nodes:[{node,idx,parent(idx),x,y,w,h,depth,lines,kids,folded}], width, height }
-export function layoutTree(root, isFolded) {
+export const INDICATOR_W = 16; // 메모/링크 표시가 차지하는 폭
+
+// 한 가지의 글자 크기 배율(글자 크기 pt 가 있으면 그 크기, 없으면 기본)
+export function scaleOf(n) {
+  return n.size ? (n.size * 4) / 3 / FONT : 1;
+}
+
+// root: 공통 가지, isFolded(node): 접힘 여부, opts.dir: 'right'(기본) | 'left' | 'both'(양쪽).
+// 결과 { nodes:[{node,idx,parent(idx),x,y,w,h,depth,lines,kids,folded,side('r'|'l'),fs,lh}], width, height, byNode, dir }
+export function layoutTree(root, isFolded, opts = {}) {
+  const dir = opts.dir === 'left' || opts.dir === 'both' ? opts.dir : 'right';
+  if (dir === 'both' && root.children.length >= 2 && !(root.children.length > 0 && isFolded(root))) return layoutBoth(root, isFolded);
+  const r = layoutRight(root, isFolded, null);
+  if (dir === 'left') return mirror(r, 'left');
+  return { ...r, dir: 'right' };
+}
+
+// 오른쪽으로만 펼치는 기본 배치. rootKids 가 있으면 루트의 자식을 그 목록으로 바꿔 계산한다(양쪽 배치용).
+function layoutRight(root, isFolded, rootKids) {
   const list = [];
   const info = new Map();
+  const kidsOf = (n) => (n === root && rootKids ? rootKids : n.children);
   // 1) 크기와 깊이
   const walk = (n, depth, parentIdx) => {
     const lines = wrapText(n.text);
-    const w = Math.max(MIN_W, Math.ceil(Math.max(...lines.map(lineWidth))) + PAD_X * 2);
-    const h = Math.max(36, lines.length * LINE_H + PAD_Y * 2);
+    const f = scaleOf(n);
+    const extra = (n.memo ? INDICATOR_W : 0) + (n.link ? INDICATOR_W : 0);
+    const w = Math.max(MIN_W, Math.ceil(Math.max(...lines.map(lineWidth)) * f * (n.bold ? 1.06 : 1)) + PAD_X * 2 + extra);
+    const h = Math.max(36, Math.ceil(lines.length * LINE_H * f) + PAD_Y * 2);
     const folded = n.children.length > 0 && !!isFolded(n);
-    const rec = { node: n, idx: list.length, parent: parentIdx, x: 0, y: 0, w, h, depth, lines, kids: n.children.length, folded, sub: 0, kidIdx: [] };
+    const rec = { node: n, idx: list.length, parent: parentIdx, x: 0, y: 0, w, h, depth, lines, kids: n.children.length, folded, sub: 0, kidIdx: [], side: 'r', fs: Math.round(FONT * f * 100) / 100, lh: Math.round(LINE_H * f * 100) / 100 };
     list.push(rec);
     info.set(n, rec);
     if (!folded) {
-      for (const c of n.children) {
+      for (const c of kidsOf(n)) {
         const r = walk(c, depth + 1, rec.idx);
         rec.kidIdx.push(r.idx);
       }
@@ -119,4 +139,55 @@ export function layoutTree(root, isFolded) {
   const width = colX[last] + colW[last] + MARGIN + 24;
   const height = list[0].sub + MARGIN * 2;
   return { nodes: list, width: Math.ceil(width), height: Math.ceil(height), byNode: info };
+}
+
+// 좌우를 뒤집는다(루트가 오른쪽, 가지가 왼쪽으로)
+function mirror(r, dir) {
+  for (const rec of r.nodes) {
+    rec.x = r.width - rec.x - rec.w;
+    rec.side = 'l';
+  }
+  return { ...r, dir };
+}
+
+// 양쪽: 루트 자식의 앞 절반은 오른쪽, 나머지는 왼쪽(루트 가운데에 맞춤)
+function layoutBoth(root, isFolded) {
+  const kids = root.children;
+  const k = Math.ceil(kids.length / 2);
+  const R = layoutRight(root, isFolded, kids.slice(0, k));
+  const L = mirror(layoutRight(root, isFolded, kids.slice(k)), 'left');
+  const rr = R.nodes[0];
+  const lr = L.nodes[0];
+  const dx = rr.x - lr.x;
+  const dy = rr.y - lr.y;
+  const nodes = R.nodes.slice();
+  const base = nodes.length;
+  for (const rec of L.nodes) {
+    if (rec.idx === 0) continue;
+    rec.x += dx;
+    rec.y += dy;
+    rec.idx = base + rec.idx - 1;
+    rec.parent = rec.parent === 0 ? 0 : base + rec.parent - 1;
+    nodes.push(rec);
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const rec of nodes) {
+    minX = Math.min(minX, rec.x);
+    minY = Math.min(minY, rec.y);
+    maxX = Math.max(maxX, rec.x + rec.w);
+    maxY = Math.max(maxY, rec.y + rec.h);
+  }
+  const sx = MARGIN - minX;
+  const sy = MARGIN - minY;
+  const byNode = new Map();
+  for (const rec of nodes) {
+    rec.x += sx;
+    rec.y += sy;
+    byNode.set(rec.node, rec);
+  }
+  rr.side = 'r';
+  return { nodes, width: Math.ceil(maxX - minX + MARGIN * 2 + 24), height: Math.ceil(maxY - minY + MARGIN * 2), byNode, dir: 'both' };
 }
