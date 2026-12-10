@@ -1,0 +1,301 @@
+// 엑셀·CSV·TSV 편집기(25단계). 화면은 Univer(Apache-2.0)가 그리고, 이 파일은 우리 뷰어 계약(저장, 변경 표시,
+// 내보내기용 시트 읽기, 보기 위치)에 맞춰 준다. Univer 는 처음 열 때만 내려받는 별도 청크(univer/host.js)다.
+// 읽기/저장 변환은 univer/convert.js(xlsx), univer/csv.js(csv, tsv). 변환하지 못하는 것은 저장 전에 알려 준다.
+import ExcelJS from 'exceljs';
+import { t, getLang } from '../common/i18n.js';
+import { formatSize } from '../common/fileio.js';
+import { askConfirm } from '../common/ui.js';
+import { sanitizeView } from '../common/autosave.js';
+import { excelToSnapshot, snapshotToXlsxBytes, sheetToRows, MAX_CELLS } from './univer/convert.js';
+import { csvToSnapshot, snapshotToCsvBytes, MAX_CSV_CELLS } from './univer/csv.js';
+import { scanLossy } from './univer/lossy.js';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// 잃게 되는 요소 코드 -> 사람이 읽는 문구
+export function lossLabel(code, n) {
+  switch (code) {
+    case 'charts': return t('차트 {n}개', { n });
+    case 'images': return t('그림 {n}개', { n });
+    case 'shapes': return t('도형·글상자 {n}개', { n });
+    case 'pivots': return t('피벗 테이블 {n}개', { n });
+    case 'slicers': return t('슬라이서/타임라인');
+    case 'macros': return t('매크로(VBA)');
+    case 'externalLinks': return t('다른 통합문서 연결 {n}개', { n });
+    case 'threadedComments': return t('스레드 댓글(일반 메모로 남습니다)');
+    case 'formControls': return t('양식 컨트롤');
+    case 'embedded': return t('포함된 개체(OLE)');
+    case 'cellImages': return t('셀 안 그림');
+    case 'sparklines': return t('스파크라인 {n}개', { n });
+    case 'protection': return t('시트/통합문서 보호');
+    case 'tables': return t('표 개체(셀 내용은 유지, 표 서식과 필터 단추는 사라짐)');
+    case 'richText': return t('셀 안 일부 글자 서식');
+    case 'arrayFormula': return t('배열 수식(동적 배열 수식으로 바뀜)');
+    case 'outline': return t('행/열 묶기(윤곽)');
+    case 'conditionalFormat': return t('일부 조건부 서식(아이콘 집합, 데이터 막대 등)');
+    case 'dataValidation': return t('일부 데이터 유효성 검사');
+    case 'splitView': return t('창 나누기');
+    case 'date1904': return t('1904 날짜 체계(1900 체계로 바뀜)');
+    default: return code;
+  }
+}
+// 코드 목록 합치기(같은 코드는 한 번, 개수는 큰 값)
+export function mergeLoss(...lists) {
+  const m = new Map();
+  for (const list of lists) for (const x of list || []) {
+    const it = typeof x === 'string' ? { code: x, n: 0 } : x;
+    const prev = m.get(it.code);
+    if (!prev || it.n > prev.n) m.set(it.code, it);
+  }
+  return [...m.values()];
+}
+
+export function isDatePattern(p) {
+  if (!p) return false;
+  const stripped = String(p).replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').replace(/\\./g, '');
+  return /[ymdhs]/i.test(stripped);
+}
+
+// 뷰어 높이: 문서 영역의 남는 공간을 모두 쓴다(창 크기, 알림줄이 바뀌면 다시 잰다)
+function makeFit(root, host) {
+  return () => {
+    const top = root.getBoundingClientRect().top;
+    const h = Math.max(320, Math.floor(window.innerHeight - top - 6));
+    root.style.height = h + 'px';
+    const noteH = Array.from(root.children).filter((x) => x !== host).reduce((a, x) => a + x.offsetHeight + 6, 0);
+    host.style.height = Math.max(260, h - noteH) + 'px';
+  };
+}
+
+export async function mountSheets(container, { name, bytes, setSaveEnabled, startedAt, ribbonChanged }, kind = 'xlsx') {
+  const isCsv = kind === 'csv' || kind === 'tsv';
+  let snapshot;
+  let lossy = [];
+  let csvMeta = null;
+  if (isCsv) {
+    try {
+      const r = csvToSnapshot(bytes, { name, ext: kind, sheetName: name.replace(/\.[^.]+$/, '').slice(0, 31) || 'Sheet1' });
+      snapshot = r.snapshot;
+      csvMeta = r.meta;
+    } catch (e) {
+      const err = new Error('csv read failed: ' + ((e && e.message) || e));
+      err.userMessage = e && e.code === 'too_many_cells' ? t('셀이 너무 많아 열지 못했습니다(최대 {max}칸).', { max: MAX_CSV_CELLS.toLocaleString() }) : t('파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.');
+      throw err;
+    }
+  } else {
+    const ex = new ExcelJS.Workbook();
+    try {
+      await ex.xlsx.load(bytes);
+    } catch (e) {
+      const err = new Error('xlsx 읽기 실패: ' + ((e && e.message) || e));
+      err.userMessage = t('엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.');
+      throw err;
+    }
+    if (!ex.worksheets.length) {
+      const err = new Error('시트 없음');
+      err.userMessage = t('엑셀 파일에 시트가 없습니다.');
+      throw err;
+    }
+    let conv;
+    try {
+      conv = excelToSnapshot(ex, { name });
+    } catch (e) {
+      const err = new Error('convert failed: ' + ((e && e.message) || e));
+      err.userMessage = e && e.code === 'too_many_cells' ? t('셀이 너무 많아 열지 못했습니다(최대 {max}칸).', { max: MAX_CELLS.toLocaleString() }) : t('엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.');
+      throw err;
+    }
+    snapshot = conv.snapshot;
+    lossy = mergeLoss(await scanLossy(bytes).catch(() => []), conv.lost);
+  }
+  const definedNames = (snapshot.custom && snapshot.custom.xlNames) || [];
+
+  // 화면 뼈대
+  const root = el('div', { class: 'sv-root', id: 'sv-root' });
+  const nSheets = Object.keys(snapshot.sheets).length;
+  const info = el('div', { class: 'fileinfo', id: 'sv-info' });
+  info.textContent = isCsv
+    ? name + ' | ' + t('{n}행 | {size}', { n: csvMeta.rows, size: formatSize(bytes.length) }) + (csvMeta.note ? ' | ' + csvMeta.note : '')
+    : name + ' | ' + t('시트 {n}개 | {size}', { n: nSheets, size: formatSize(bytes.length) });
+  const notices = [];
+  if (isCsv) notices.push(t('CSV/TSV 는 값만 저장됩니다. 서식, 수식(계산된 값만 저장), 여러 시트는 저장되지 않습니다.'));
+  const lossText = lossy.length ? lossy.map((x) => lossLabel(x.code, x.n)).join(', ') : '';
+  if (lossText) notices.push(t('저장하면 사라지는 내용이 있습니다: {list}. 원본 파일은 바뀌지 않고 수정본은 새 이름으로 저장됩니다.', { list: lossText }));
+  const noteEls = notices.map((m, i) => el('div', { class: 'notice', id: 'sv-notice' + (i ? i : '') }, m));
+  const host = el('div', { class: 'sv-host', id: 'sv-host' });
+  root.append(info, ...noteEls, host);
+  container.appendChild(root);
+  const fit = makeFit(root, host);
+  fit();
+
+  // Univer 는 이 시점에 처음 내려받는다
+  let hostApi;
+  try {
+    const mod = await import('./univer/host.js');
+    hostApi = await mod.createSheetHost({ container: host, lang: getLang(), snapshot, mobile: window.innerWidth < 700 });
+    hostApi.isEditCommand = mod.isEditCommand;
+  } catch (e) {
+    root.remove();
+    const err = new Error('univer failed: ' + ((e && e.message) || e));
+    err.userMessage = t('표 편집기를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 열어 주세요.');
+    throw err;
+  }
+  const { univerAPI, workbook } = hostApi;
+  // 이름 정의는 Univer 명령으로 넣는다(문서 형식이 명령 쪽 소유라서). 넣은 뒤 실행취소 기록은 비운다.
+  for (const dn of definedNames) {
+    try { workbook.insertDefinedName(dn.name, dn.ref.split(',')[0]); } catch { /* 이름이 잘못되면 건너뜀 */ }
+  }
+  let loaded = false;
+  const sub = univerAPI.addEvent(univerAPI.Event.CommandExecuted, (ev) => {
+    if (!loaded) return;
+    const cmd = ev && (ev.command || ev);
+    if (hostApi.isEditCommand(cmd)) {
+      if (setSaveEnabled) setSaveEnabled(true);
+      if (ribbonChanged) ribbonChanged();
+    }
+  });
+  loaded = true;
+  const openMs = Math.round(performance.now() - (startedAt || performance.now()));
+  let warned = false;
+
+  const onResize = () => fit();
+  window.addEventListener('resize', onResize);
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => fit()) : null;
+  if (ro) ro.observe(document.documentElement);
+
+  const activeSheetId = () => workbook.getActiveSheet().getSheetId();
+  function sheetIndex() {
+    const sheets = workbook.getSheets();
+    const id = activeSheetId();
+    return Math.max(0, sheets.findIndex((s) => s.getSheetId() === id));
+  }
+
+  const formulaOf = (sid, r, c) => {
+    try {
+      const sh = workbook.getSheetBySheetId(sid);
+      const f = sh && sh.getRange(r, c).getFormula();
+      return f || null;
+    } catch { return null; }
+  };
+
+  // 저장 전 경고(한 번만 묻는다): 잃는 내용, CSV 의 서식·수식·여러 시트
+  async function confirmSave() {
+    if (warned) return true;
+    let items = lossy.map((x) => lossLabel(x.code, x.n));
+    if (isCsv) {
+      const snap = workbook.save();
+      const ids = snap.sheetOrder || Object.keys(snap.sheets);
+      let formulas = 0;
+      let styled = 0;
+      for (const sid of ids) {
+        for (const rc of Object.values((snap.sheets[sid] || {}).cellData || {})) {
+          for (const c of Object.values(rc || {})) {
+            if (c && c.f) formulas++;
+            if (c && c.s && typeof c.s === 'object' ? Object.keys(c.s).some((k) => k !== 'n') : (c && typeof c.s === 'string')) styled++;
+          }
+        }
+      }
+      if (ids.length > 1) items.push(t('둘째 시트부터는 저장되지 않음(첫 시트만 저장)'));
+      if (formulas) items.push(t('수식 {n}개는 계산된 값으로 저장', { n: formulas }));
+      if (styled) items.push(t('서식은 저장되지 않음'));
+    } else if (hostApi.lostByEdit) items = items.concat(hostApi.lostByEdit);
+    if (!items.length) { warned = true; return true; }
+    const ok = await askConfirm(t('저장하면 다음 내용은 파일에 남지 않습니다: {list}.', { list: items.join(', ') }) + ' ' + t('원본 파일은 바뀌지 않고 수정본은 새 이름으로 저장됩니다. 계속할까요?'), { okLabel: t('저장'), cancelLabel: t('취소'), title: t('저장하면 사라지는 내용이 있습니다') });
+    if (ok) warned = true;
+    return ok;
+  }
+
+  const api = {
+    canSave: false,
+    dynamicSave: true,
+    lossyWarn: lossy.length > 0,
+    confirmSave,
+    undo: () => { univerAPI.undo(); },
+    redo: () => { univerAPI.redo(); },
+    ribbon: () => [],
+    async getSave() {
+      const snap = workbook.save();
+      if (isCsv) {
+        const sid = (snap.sheetOrder && snap.sheetOrder[0]) || Object.keys(snap.sheets)[0];
+        return { bytes: snapshotToCsvBytes(snap, sid, csvMeta), mime: kind === 'tsv' ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8' };
+      }
+      return { bytes: await snapshotToXlsxBytes(snap, { formulaOf }), mime: XLSX_MIME };
+    },
+    // 23단계 내보내기: 지금 시트의 사용 범위를 글 2차원 배열로(날짜 서식 칸은 보이는 날짜)
+    getSheetRows() {
+      const snap = workbook.save();
+      const sid = activeSheetId();
+      const sh = snap.sheets[sid];
+      const rows = sheetToRows(snap, sid);
+      const cellCount = rows.reduce((a, r) => a + r.length, 0);
+      if (cellCount > 4_000_000) throw new Error(t('시트가 너무 커서 내보내지 못했습니다.'));
+      // 날짜 서식 칸은 화면에 보이는 글로 바꾼다
+      const styleOf = (s) => (typeof s === 'string' ? snap.styles && snap.styles[s] : s);
+      let disp = null;
+      for (const [ri, rc] of Object.entries(sh.cellData || {})) {
+        for (const [ci, c] of Object.entries(rc || {})) {
+          const st = c && c.s ? styleOf(c.s) : null;
+          if (!st || !st.n || typeof c.v !== 'number' || !isDatePattern(st.n.pattern)) continue;
+          if (rows[ri] === undefined || rows[ri][ci] === undefined) continue;
+          if (!disp) disp = workbook.getActiveSheet().getRange(0, 0, Math.max(1, rows.length), Math.max(1, (rows[0] || []).length)).getDisplayValues();
+          if (disp[ri] && disp[ri][ci] !== undefined) rows[ri][ci] = String(disp[ri][ci]);
+        }
+      }
+      return { name: workbook.getActiveSheet().getSheetName(), rows };
+    },
+    getViewState() {
+      try {
+        const cell = workbook.getActiveCell();
+        return { sheet: sheetIndex(), r: (cell ? cell.getRow() : 0) + 1, c: (cell ? cell.getColumn() : 0) + 1 };
+      } catch { return { sheet: 0, r: 1, c: 1 }; }
+    },
+    setViewState(vs) {
+      const v = sanitizeView(vs);
+      if (!v) return;
+      try {
+        const sheets = workbook.getSheets();
+        const sh = sheets[Math.min(v.sheet, sheets.length - 1)];
+        if (sh && sh.getSheetId() !== activeSheetId()) workbook.setActiveSheet(sh);
+        const target = workbook.getActiveSheet();
+        target.getRange(v.r - 1, v.c - 1).activate();
+        if (typeof target.scrollToCell === 'function') target.scrollToCell(Math.max(0, v.r - 1), Math.max(0, v.c - 1));
+      } catch { /* 보기 위치는 덤이다 */ }
+    },
+    onShow() {
+      fit();
+      // 숨겨져 있는 동안 크기를 못 잰 캔버스를 다시 맞춘다
+      setTimeout(() => { fit(); window.dispatchEvent(new Event('resize')); }, 30);
+    },
+    dispose() {
+      window.removeEventListener('resize', onResize);
+      if (ro) ro.disconnect();
+      try { sub.dispose(); } catch { /* 이미 정리됨 */ }
+      hostApi.dispose();
+    },
+    // 시험과 점검용 읽기 전용 정보
+    info() {
+      const snap = workbook.save();
+      return { kind, sheets: workbook.getSheets().map((s) => s.getSheetName()), sheet: sheetIndex(), openMs, lossy: lossy.map((x) => x.code), sheetCount: (snap.sheetOrder || []).length };
+    },
+    getCellText(sheetName, ref) {
+      const s = workbook.getSheets().find((x) => x.getSheetName() === sheetName);
+      if (!s) return undefined;
+      const v = s.getRange(ref).getDisplayValue ? s.getRange(ref).getDisplayValue() : s.getRange(ref).getValue();
+      return v == null ? '' : String(v);
+    },
+    _univer: hostApi,
+  };
+  fit();
+  if (import.meta.env && import.meta.env.DEV) window.__sv = api; // 개발 서버에서만(빌드에서는 지워짐): 브라우저 점검용
+  return api;
+}
+
+export const mountXlsx = (container, ctx) => mountSheets(container, ctx, 'xlsx');
+export const mountCsv = (container, ctx) => mountSheets(container, ctx, 'csv');
+export const mountTsv = (container, ctx) => mountSheets(container, ctx, 'tsv');

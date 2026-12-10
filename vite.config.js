@@ -19,9 +19,18 @@ function swPlugin() {
     },
     generateBundle(_o, bundle) {
       const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
-      const holder = chunks.find((c) => c.moduleIds.some((m) => /[\/]src[\/]diagram[\/]mermaidrender\.js$/.test(m)));
-      if (!holder) return;
-      const roots = new Set(holder.dynamicImports.filter((f) => chunks.some((c) => c.fileName === f && c.moduleIds.some((m) => /node_modules[\/]mermaid[\/]/.test(m)))));
+      // 25단계: Univer(엑셀/CSV 편집기)도 같은 방식으로 지연 전용. 불러오는 쪽 = sheetview.js, 뿌리 = univer/host.js 를 담은 청크.
+      const groups = [
+        [/[\/]src[\/]diagram[\/]mermaidrender\.js$/, /node_modules[\/]mermaid[\/]/],
+        [/[\/]src[\/]xlsx[\/]sheetview\.js$/, /[\/]src[\/]xlsx[\/]univer[\/]host\.js$/],
+      ];
+      const roots = new Set();
+      for (const [holderRe, rootRe] of groups) {
+        const holder = chunks.find((c) => c.moduleIds.some((m) => holderRe.test(m)));
+        if (!holder) continue;
+        for (const f of holder.dynamicImports) if (chunks.some((c) => c.fileName === f && c.moduleIds.some((m) => rootRe.test(m)))) roots.add(f);
+      }
+      if (!roots.size) return;
       const byName = new Map(chunks.map((c) => [c.fileName, c]));
       const reach = (starts, blocked) => {
         const seen = new Set();
@@ -70,7 +79,7 @@ function swPlugin() {
       fs.writeFileSync(path.join(outDir, 'sw.js'), tpl.replaceAll('__VERSION__', version).replaceAll('__PRECACHE__', JSON.stringify(urls)).replaceAll('__LAZY__', JSON.stringify(lazyUrls)));
       const total = files.reduce((a, f) => a + fs.statSync(path.join(outDir, f)).size, 0);
       const lazyBytes = [...lazyOnly].reduce((a, f) => a + (fs.existsSync(path.join(outDir, f)) ? fs.statSync(path.join(outDir, f)).size : 0), 0);
-      console.log('[sw] 미리 캐시 ' + files.length + '개, ' + total + ' 바이트, 버전 ' + version + ' / 지연 전용(mermaid) ' + lazyOnly.size + '개, ' + lazyBytes + ' 바이트');
+      console.log('[sw] 미리 캐시 ' + files.length + '개, ' + total + ' 바이트, 버전 ' + version + ' / 지연 전용(mermaid, Univer)' + lazyOnly.size + '개, ' + lazyBytes + ' 바이트');
     },
   };
 }

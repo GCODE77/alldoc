@@ -19,6 +19,7 @@ import lRhwp from '../../assets/licenses/rhwp.LICENSE?raw';
 import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
 import lMarkdown from '../../assets/licenses/markdown-it-bundle.LICENSE?raw';
 import lMermaid from '../../assets/licenses/mermaid-bundle.LICENSE?raw';
+import lUniver from '../../assets/licenses/univer-bundle.LICENSE?raw';
 import lFormatIcons from '../../assets/licenses/format-icons.LICENSE?raw';
 
 export const NOTICES = [
@@ -92,6 +93,14 @@ export const NOTICES = [
     copyright: t('Copyright (c) 2014-2022 Knut Sveidqvist 외 Mermaid 기여자, 원문 아래 수록'),
     source: 'https://github.com/mermaid-js/mermaid',
     text: lMermaid,
+  },
+  {
+    name: t('Univer 0.25.1 (@univerjs/* 52개)와 의존 패키지(react 19, rxjs, radix-ui, numfmt, opentype.js 등) (엑셀/CSV 편집기)'),
+    kind: t('라이브러리'),
+    license: t('Apache-2.0 (Univer), MIT, ISC, BSD-3-Clause 등. 독점 @univerjs-pro 패키지는 쓰지 않음'),
+    copyright: t('Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록. 이음오피스(Mainfunc, Inc., Apache-2.0)의 create-univer.ts 를 옮겨 쓴 파일 1개와 그 NOTICE 포함'),
+    source: 'https://github.com/dream-num/univer',
+    text: lUniver,
   },
   {
     name: t('rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)'),

@@ -412,3 +412,9 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .fcard-desc { font-size: 13px; color: var(--muted); line-height: 1.35; }
 .home-tips { list-style: none; padding: 0; margin: 14px 0 0; text-align: left; font-size: 14px; }
 .home-tips li { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+
+/* 25단계: Univer 표 편집기(엑셀, CSV, TSV). 높이는 sheetview.js 가 창 크기에 맞춰 정한다. */
+.sv-root { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 320px; }
+.sv-host { position: relative; flex: none; width: 100%; min-height: 260px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.sv-root .notice { flex: none; }
+.sv-root .fileinfo { flex: none; }

@@ -97,3 +97,7 @@
 ## 2026-12-10 23~24단계 내보내기·인쇄, 자동 저장·복구 [Sonnet · default]
 * 리본 "파일 > 내보내기": 인쇄/PDF/PNG/SVG/HTML/마크다운/CSV(종류별로 되는 것만), 변환 시험, 자동 저장 30초(기본 켜짐)+복구 안내+xlsx 시트/셀 복원+Ctrl+Shift+P 빠른 전환. 새 의존성 없음.
 * 자세한 내용·한계: reports/stage23_export.md, reports/stage24_autosave.md. 커밋/태그/버전 변경 없음.
+
+## 2026-12-10 25단계 엑셀/CSV 편집기를 Univer 로 교체 [Sonnet · default]
+* Univer 0.25.1(Apache-2.0, 개별 preset 10개)로 엑셀 보기를 교체: 한국어 클래식 리본, 수식줄, 시트 탭, 확대, 필터/정렬/조건부 서식/유효성/찾기 바꾸기/메모/하이퍼링크. csv/tsv 도 같은 편집기로 열고 같은 형식으로 저장. xlsx 변환(값, 수식, 서식, 병합, 크기, 틀 고정, 여러 시트, 링크, 메모, 유효성, 조건부 서식, 필터, 이름 정의), 사라지는 내용은 저장 전 경고, 지연 청크(서비스 워커 미리 캐시 제외), 이음오피스 create-univer 를 옮긴 파일 1개와 라이선스 고지.
+* npm test 485/485, npm run build 통과, check:licenses 통과, i18n ko/en 908 일치. 자세한 내용·한계: reports/stage25_sheets.md. 커밋/태그/버전 변경 없음.

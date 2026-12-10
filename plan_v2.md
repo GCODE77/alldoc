@@ -183,3 +183,31 @@
 | 10 | Ctrl+Shift+P 가 일부 브라우저에서 예약 | 탭 막대 검색 단추(⌕)도 제공 |
 | 11 | 큰 PDF/그림 때문에 메모리 | PNG 변 8192/3300만 화소 제한, PDF 500쪽 한도, 인쇄용 PDF 쪽 200쪽 |
 | 12 | 한글 깨짐 | 글꼴을 subset 없이 내장(파일 약 0.7MB), 시험과 브라우저 재열기로 확인 |
+
+## 25단계: 엑셀 편집기를 Univer 로 교체 (리본·서식·필터·정렬·조건부서식·유효성·찾기·메모·그림·표)
+
+### 계획
+* 오너 요청: 이음오피스 수준의 엑셀(전체 리본, 수식 입력줄, 시트 탭, 확대). 참고 원본(`_ref/ieumoffice`, Apache-2.0)은 Univer(@univerjs/*, Apache-2.0)로 만든다. 참고 결과: 그쪽 xlsx 변환은 Rust 엔진이라 이식할 TS 변환 코드가 없고, Univer 구성 도우미(`create-univer.ts`: 개별 preset 을 합치는 작은 함수)만 적용 가능. 그래서 ExcelJS<->Univer 스냅숏 변환은 새로 쓰고, 도우미만 출처를 밝혀 옮긴다.
+* 의존성(모두 정확한 버전 0.25.1 고정): `@univerjs/preset-sheets-{core,filter,sort,conditional-formatting,data-validation,find-replace,note,drawing,table,hyper-link}` + core/engine-render/themes, peer 로 react/react-dom 19.2.4, rxjs 7.8.2. **`@univerjs/presets` 메타 패키지는 쓰지 않는다**(독점 `@univerjs-pro/*` 를 끌어옴). 라이선스: 전부 Apache-2.0/MIT/ISC/BSD(검사 통과, `@univerjs/telemetry` 만 license 필드 없음 -> LICENSE 파일 확인 후 OVERRIDES).
+* 구조: `src/xlsx/univer/` — `convert.js`(순수, Node 시험: ExcelJS 모델 <-> Univer 스냅숏), `csv.js`(csv/tsv 읽기/쓰기), `host.js`(Univer 생성·플러그인·언어, 지연 청크), `lossy.js`(원본 zip 을 읽어 보존 못 하는 기능 목록), `sheetview.js`(뷰어 계약). 기존 `xlsxview.js`/`model.js`/`calc.js` 는 시험이 쓰는 동안 남기고 뷰어 연결만 새 것으로 바꾼다.
+* 뷰어 계약 유지: `canSave`, `dynamicSave`, `getSave()`, 변경 표시(`setSaveEnabled`: Univer 명령 실행 이벤트로), `getSheetRows()`(인쇄·CSV 내보내기), `getViewState/setViewState`(시트·셀), 실행취소/다시실행, `dispose()`.
+* .csv/.tsv 는 새 형식 `csv`/`tsv` 로 판별해 같은 편집기로 열고 같은 확장자로 저장(UTF-8, 열 때 BOM/EUC-KR 감지, 수식 주입 방지는 저장 시 기존 규칙). 시트 1개, 서식·수식은 저장하지 않음(저장 전 안내).
+* 언어: `alldoc-lang` 이 ko 면 Univer ko-KR 팩, en 이면 en-US. 언어 팩은 해당 언어만 지연 로드.
+* 지연 로딩: Univer 는 엑셀/CSV 를 열 때만 내려받는 별도 청크. 서비스 워커 미리 캐시에서 빼서(mermaid 방식을 일반화) 첫 사용 때 받아 저장.
+* CSP 불변. 네트워크 요청 0건 확인(내장 브라우저 요청 목록), 원격 글꼴·CDN 없음.
+* 저장 방식: Univer 스냅숏 -> ExcelJS 새 통합문서 -> xlsx. 원본에 있던 차트·피벗·도형·슬라이서·외부 연결·매크로 등 변환 못 하는 부분은 원본 zip 목록으로 미리 알아내어 **첫 저장 전에 경고**(저장 파일은 항상 새 이름 `_edited`, 원본은 건드리지 않음).
+
+### 자체 반박 검토
+| # | 위험 | 대응 |
+|---|---|---|
+| 1 | 왕복 변환에서 값/수식/서식 손실 | 시험: samples/xlsx 전부 열기->스냅숏->저장->다시 열기 후 값·수식·병합·열 너비·행 높이·글꼴·채움·테두리·정렬·표시 형식·틀 고정·시트 순서 비교. 변환 못 하는 요소는 `lossy.js` 가 목록화하고 저장 전에 경고 |
+| 2 | 번들 크기가 커져 첫 화면이 느려짐 | Univer 는 동적 import 별도 청크, 홈/다른 형식은 안 받음. 크기를 보고서에 기록. 서비스 워커는 지연 전용으로 분류 |
+| 3 | 라이선스(독점 패키지, 라이선스 표기 없음) | presets 메타 패키지 금지, check_licenses 통과, 예외는 이유 기록, THIRD_PARTY_NOTICES·앱 안 라이선스 화면에 Univer 와 이음오피스 NOTICE 수록 |
+| 4 | 셀 내용/메모/하이퍼링크를 통한 XSS | Univer 는 캔버스 그리기(셀 글은 DOM 이 아님). 하이퍼링크는 `javascript:`·`data:` 등 http/https/mailto/내부 참조만 허용(변환 때 걸러냄). 메모는 글만. 우리 코드는 셀 내용을 innerHTML 에 넣지 않음 |
+| 5 | 수식으로 CSV 주입, 원격 호출 | csv 저장은 기존 csvGuard. 수식 함수 중 외부 호출(WEBSERVICE 등)은 Univer 엔진에 구현 없음(점검), 네트워크 플러그인은 등록하되 요청 0건을 시험 |
+| 6 | 모바일(375px)에서 리본이 안 맞음 | 컨테이너 100% 높이, 리본은 가로 스크롤, 터치 확인은 375px 에뮬레이션으로(실기기 미확인은 명시). 필요하면 collapsed 리본 |
+| 7 | CSP(eval 금지)에서 Univer 가 동작하지 않음 | 빌드본(CSP 메타 포함)에서 직접 열어 확인. 막히면 원인 기록 |
+| 8 | Univer CSS 가 앱 전체 스타일을 오염 | 빌드본에서 홈/다른 탭 화면을 비교 확인, 필요 시 `.xl-root` 범위로 한정 |
+| 9 | 큰 파일(5MB)로 멈춤 | 열기 시간 측정·기록, 시트 크기 상한(셀 수) 초과 시 거절 안내 |
+| 10 | 자동 저장과 변경 표시 불일치 | Univer 명령 이벤트(실행취소 포함)로 dirty, 저장 직후 base 갱신, 시험 |
+| 11 | 날짜/1904 기준/수식 캐시값 | 날짜는 일련번호+표시 형식 유지, 1904 기준 통합문서는 변환 시 안내, 캐시값은 Univer 가 다시 계산 |

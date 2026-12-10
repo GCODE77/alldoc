@@ -23,6 +23,7 @@ export const OVERRIDES = {
   'path-scurry@1.11.1': { license: 'MIT', why: '표기 BlueOak-1.0.0(관대한 허가형): @capacitor/cli 빌드 도구 전용, 앱에 포함되지 않음. 오너 확인 필요' },
   'chainsaw@0.1.0': { license: 'MIT', why: '표기 MIT/X11 는 MIT 와 같은 문구(X11 변형). exceljs unzipper 사용' },
   'khroma@2.1.0': { license: 'MIT', why: 'package.json 에 license 필드 없음. 패키지 안 license 파일이 MIT(Fabio Spampinato, Andrew Maney)임을 확인함. mermaid 11 이 사용. 오너 확인 필요' },
+  '@univerjs/telemetry@0.25.1': { license: 'Apache-2.0', why: 'package.json 에 license 필드 없음. 패키지 안 LICENSE 파일과 소스 머리말이 Apache-2.0(DreamNum)임을 확인함. 내용은 서비스 식별자 선언뿐(네트워크 코드 없음). Univer 가 사용' },
   'robust-predicates@3.0.3': { license: 'MIT', why: '표기 Unlicense(퍼블릭 도메인 헌정): d3-delaunay 의 delaunator 가 사용하고 mermaid 11 의 d3 묶음에 포함. 오너 확인 필요' },
   'buffers@0.1.1': { license: 'MIT', why: 'package.json 에 license 필드 없음. 저장소 표기 MIT/X11(substack/node-buffers). exceljs unzipper 사용. 오너 확인 필요' },
 };

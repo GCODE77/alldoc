@@ -58,7 +58,9 @@ export const VIEWERS = {
   md: async (container, ctx) => (await import('../md/mdview.js')).mountMd(container, ctx),
   html: async (container, ctx) => (await import('../html/htmlview.js')).mountHtml(container, ctx),
   pdf: async (container, ctx) => (await import('../pdf/pdfview.js')).mountPdf(container, ctx),
-  xlsx: async (container, ctx) => (await import('../xlsx/xlsxview.js')).mountXlsx(container, ctx),
+  xlsx: async (container, ctx) => (await import('../xlsx/sheetview.js')).mountXlsx(container, ctx),
+  csv: async (container, ctx) => (await import('../xlsx/sheetview.js')).mountCsv(container, ctx),
+  tsv: async (container, ctx) => (await import('../xlsx/sheetview.js')).mountTsv(container, ctx),
   // 한글은 rhwp(WASM)라서 한글 파일을 열 때만 내려받는다
   hwpx: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwpx'),
   hwp: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwp'),

@@ -67,7 +67,7 @@ async function makePdf(tab) {
     return imagesToPdf([{ png, w, h }], { title: tab.name });
   }
   const fontBytes = await loadFont();
-  if (tab.type === 'xlsx') return treeToPdf(rowsToTree(sheetRows(tab).rows), { fontBytes, title: tab.name, baseSize: 10 });
+  if (tab.type === 'xlsx' || tab.type === 'csv' || tab.type === 'tsv') return treeToPdf(rowsToTree(sheetRows(tab).rows), { fontBytes, title: tab.name, baseSize: 10 });
   return treeToPdf(toTree(await textSource(tab)), { fontBytes, title: tab.name });
 }
 
@@ -120,7 +120,7 @@ async function doPrint(tab, env) {
     await printContent(img, { title, urls: [url], cls: 'print-svg' });
     return;
   }
-  if (tab.type === 'xlsx') {
+  if (tab.type === 'xlsx' || tab.type === 'csv' || tab.type === 'tsv') {
     await printContent(rowsToTable(sheetRows(tab).rows), { title });
     return;
   }

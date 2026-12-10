@@ -12,6 +12,8 @@ export const TYPE_INFO = {
   txt: { group: 'doc', label: N_('텍스트'), color: '#5b6475', glyph: 'T' },
   epub: { group: 'doc', label: N_('전자책'), color: '#8a5a2b', glyph: 'E' },
   xlsx: { group: 'sheet', label: N_('엑셀'), color: '#2f855a', glyph: 'X' },
+  csv: { group: 'sheet', label: N_('CSV 표'), color: '#38a169', glyph: 'CSV' },
+  tsv: { group: 'sheet', label: N_('TSV 표'), color: '#38a169', glyph: 'TSV' },
   pptx: { group: 'slide', label: N_('PPT'), color: '#dd6b20', glyph: 'P' },
   pdf: { group: 'pdf', label: N_('PDF'), color: '#c53030', glyph: 'PDF' },
   hwpx: { group: 'hwp', label: N_('한글'), color: '#0e7490', glyph: '한' },

@@ -21,6 +21,7 @@
 | mammoth 1.13.1 와 의존 패키지(@xmldom/xmldom 0.8.15 MIT, xmlbuilder 10.1.1 MIT, base64-js MIT, dingbat-to-unicode BSD-2, lop BSD-2, option BSD-2, underscore MIT, bluebird MIT) (docx 보기) | 라이브러리 | BSD-2-Clause, MIT | Copyright (c) 2013 Michael Williamson 외 | https://github.com/mwilliamson/mammoth.js | src/assets/licenses/mammoth-bundle.LICENSE (번들에 정확히 어떤 의존 패키지가 들어갔는지는 압축된 번들이라 이름으로 확인하지 못해 설치된 의존 목록 전체를 수록) |
 | markdown-it 15.0.3 와 의존 패키지(mdurl 2.1.0 MIT, entities 8.1.0 BSD-2-Clause, uc.micro 3.0.0 MIT, linkify-it 6.1.0 MIT, punycode.js 2.3.1 MIT) (마크다운 보기) | 라이브러리 | MIT, BSD-2-Clause | Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin 외 | https://github.com/markdown-it/markdown-it | src/assets/licenses/markdown-it-bundle.LICENSE (argparse 3.0.4 는 markdown-it 의 명령줄 도구용으로 설치되지만 번들과 배포물에 포함되지 않음) |
 | Mermaid 11.13.0 와 번들 의존 패키지 55개(@braintree/sanitize-url, @iconify/utils, @mermaid-js/parser, @upsetjs/venn.js, cose-base, cytoscape 와 cose-bilkent·fcose, d3 계열 16개, dagre-d3-es, dayjs, dompurify, katex, khroma, layout-base, lodash-es, marked, roughjs 와 하위 4개, stylis, ts-dedent, uuid, internmap, chevrotain 계열, langium, vscode-languageserver 계열, chevrotain-allstar, path-browserify) (Mermaid 다이어그램 미리보기, 처음 열 때만 내려받는 지연 조각) | 라이브러리 | MIT, ISC, BSD-3-Clause, Apache-2.0 (dompurify 는 MPL-2.0 OR Apache-2.0 중 Apache-2.0 선택) | Copyright (c) 2014-2022 Knut Sveidqvist 외 | https://github.com/mermaid-js/mermaid | src/assets/licenses/mermaid-bundle.LICENSE (설치되지 않은 @mermaid-js/parser 합침 패키지는 조회 시점 최신 배포본 라이선스이며 번들에 쓰인 정확한 버전은 미확인. khroma 는 package.json 에 license 필드가 없어 패키지 안 license 파일이 MIT 임을 확인, robust-predicates 는 Unlicense 표기이나 mermaid 번들에는 들어가지 않고 설치만 되며 check_licenses OVERRIDES 에 기록. mermaid 12.x 는 elkjs 때문에 쓰지 않음, 11.13.0 고정) |
+| Univer 0.25.1 (@univerjs/core, engine-render, themes 와 preset-sheets-* 10개 등 52개)와 의존 패키지(react 19.2.4, react-dom, rxjs 7.8.2, @wendellhu/redi, radix-ui, numfmt, opentype.js, lodash-es 등) (엑셀/CSV 편집기, 처음 열 때만 내려받는 지연 조각) | 라이브러리 | Apache-2.0 (Univer), MIT, ISC, BSD-3-Clause 등. 유료 @univerjs-pro 패키지와 @univerjs/presets 메타 패키지는 쓰지 않음 | Copyright DreamNum Co., Ltd. 외 Univer 기여자 | https://github.com/dream-num/univer | src/assets/licenses/univer-bundle.LICENSE (의존성 트리 전체를 고지하며 서버/CLI 전용은 번들에 없을 수 있음. @univerjs/telemetry 는 package.json 에 license 필드가 없어 check_licenses OVERRIDES 에 기록) |
 | pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms) | 글꼴과 데이터 | BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 | Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation | pdfjs-dist 6.5.438 패키지 안 파일 | src/assets/licenses/pdfjs-assets.LICENSE (scripts/prepare_assets.mjs 가 생성) |
 | Capacitor 6.2.4 (@capacitor/core는 웹 번들, @capacitor/android는 APK) | 라이브러리 | MIT | Copyright (c) 2017-present Drifty Co. | https://github.com/ionic-team/capacitor | src/assets/licenses/capacitor.LICENSE |
 | 안드로이드 앱 구성요소(APK 안에만): AndroidX 외 Apache Cordova Android 10.1.1, Kotlin 1.9.10, kotlinx-coroutines 1.6.4, JetBrains annotations, Guava listenablefuture | 라이브러리 | Apache-2.0 | The Android Open Source Project, The Apache Software Foundation, JetBrains 외 | https://developer.android.com/jetpack/androidx | src/assets/licenses/android-libs.LICENSE (개별 배포본 라이선스 파일 대조는 미확인) |
@@ -52,9 +53,13 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 
 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
-## 설계 참고 (코드 미사용)
+## 가져온 코드와 설계 참고
 
-* zip 폭탄 방지 관문(src/common/zipgate.js)은 오픈소스 이음오피스(IeumOffice, Apache-2.0, https://github.com/pblsketch/ieumoffice)의 zip-gate 가 쓰는 방식(압축 선언 크기를 믿지 않고 실제로 풀어 확인)을 참고해 새로 작성했다. 그 저장소의 소스 코드는 복사하지 않았다. 이음오피스와 GenOffice 의 이름과 로고는 앱에서 쓰지 않으며 제휴나 승인 관계가 없다. 나중에 해당 저장소의 코드를 가져오면 Apache-2.0 전문, 원본 NOTICE 고지, 파일별 출처와 변경 표시를 이 문서와 src/vendor 아래에 추가한다.
+* 가져온 코드(Apache-2.0): src/xlsx/univer/createuniver.js 는 오픈소스 이음오피스(IeumOffice, https://github.com/pblsketch/ieumoffice)의 apps/sheets/src/renderer/create-univer.ts 를 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처와 변경 표시를 두었고, Apache-2.0 전문과 원본 NOTICE 전문은 src/assets/licenses/univer-bundle.LICENSE 와 앱의 "오픈소스 라이선스" 화면에 있다.
+* 원본 NOTICE 요약: "GenOffice, Copyright 2026 Mainfunc, Inc. This product includes software developed at Mainfunc, Inc." 나머지 항목(Unicode 데이터, OOXML 스키마, A2UI, 브랜드 그림, 슬라이드 서식 글꼴 등)은 이 앱이 가져오지 않은 파일에 관한 것이다.
+* 그 밖의 엑셀 변환 코드(src/xlsx/univer/convert.js, csv.js, lossy.js)와 src/xlsx/sheetview.js 는 이 프로젝트에서 새로 작성했다.
+* zip 폭탄 방지 관문(src/common/zipgate.js)은 같은 저장소의 zip-gate 가 쓰는 방식(압축 선언 크기를 믿지 않고 실제로 풀어 확인)을 참고해 새로 작성했다(코드 복사 없음).
+* 이음오피스, GenOffice, Genspark 의 이름과 로고는 앱에서 쓰지 않으며 제휴나 승인 관계가 없다.
 
 ## 예정 항목 (아직 번들에 없음)
 

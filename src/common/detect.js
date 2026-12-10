@@ -11,7 +11,8 @@ export const EXT_MAP = {
   markdown: 'md',
   html: 'html',
   htm: 'html',
-  csv: 'txt',
+  csv: 'csv',
+  tsv: 'tsv',
   log: 'txt',
   pdf: 'pdf',
   xlsx: 'xlsx',
@@ -165,7 +166,7 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
-  if (extFormat === 'txt' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml' || extFormat === 'mermaid') match = kind === 'txt' || kind === 'empty';
+  if (extFormat === 'txt' || extFormat === 'csv' || extFormat === 'tsv' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml' || extFormat === 'mermaid') match = kind === 'txt' || kind === 'empty';
   else if (extFormat === 'drawio') {
     // drawio: 글 파일이면서 첫 요소가 mxfile(.xml 은 mxfile 만, .drawio 는 mxGraphModel 도 허용)
     const root = kind === 'txt' ? drawioRoot(bytes) : '';

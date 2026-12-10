@@ -491,6 +491,8 @@ async function saveTab(tab, { quiet = false } = {}) {
   tab.saving = true;
   refreshState();
   try {
+    // 25단계: 저장하면 사라지는 내용이 있는 문서(엑셀)는 저장 전에 한 번 알린다. 취소하면 변경 상태 그대로 둔다.
+    if (typeof tab.viewer.confirmSave === 'function' && !(await tab.viewer.confirmSave())) throw Object.assign(new Error('canceled'), { canceled: true });
     const { bytes, mime } = await tab.viewer.getSave();
     // 새 문서의 첫 저장은 이름 그대로("새 문서.md"), 그 뒤로는 평소처럼 _edited 이름
     const r = await deliver(tab.isNew ? tab.name : makeEditedName(tab.name), bytes, mime, { quiet });
@@ -530,6 +532,7 @@ btnSave.addEventListener('click', () => { doSave().catch(() => {}); });
 async function downloadTab(tab) {
   if (!tab || !tab.viewer || !tab.viewer.getSave) return;
   tab.forceDirty = tab.dirty;
+  if (typeof tab.viewer.confirmSave === 'function' && !(await tab.viewer.confirmSave())) throw Object.assign(new Error('canceled'), { canceled: true });
   const { bytes, mime } = await tab.viewer.getSave();
   const r = await deliver(makeEditedName(tab.name), bytes, mime);
   if (r && r.canceled) throw Object.assign(new Error('canceled'), { canceled: true });
@@ -543,7 +546,9 @@ function scheduleAutosave(tab) {
   tab.autosaveTimer = setTimeout(() => { tab.autosaveTimer = null; runAutosave(tab).catch(() => {}); }, nextDelay({ fails: tab.autosaveFails || 0 }));
 }
 async function backupOriginal(tab) {
-  if (tab.backedUp || !tab.fromLib || tab.isNew || !tab.libId || tab.name.startsWith(BACKUP_PREFIX)) return;
+  // 25단계: 저장하면 내용이 사라지는 문서(차트가 있는 엑셀 등)는 보관함에서 연 것이 아니어도 원본을 따로 둔다(보관함 사본이 수정본으로 바뀌므로)
+  const lossyDoc = !!(tab.viewer && tab.viewer.lossyWarn);
+  if (tab.backedUp || (!tab.fromLib && !lossyDoc) || tab.isNew || !tab.libId || tab.name.startsWith(BACKUP_PREFIX)) return;
   const cur = lib.get(tab.libId);
   if (!cur) { tab.backedUp = true; return; }
   const orig = await lib.getBytes(tab.libId);
