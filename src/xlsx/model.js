@@ -1,5 +1,6 @@
 // xlsx 읽기, 저장 어댑터: ExcelJS 통합문서를 화면과 계산용 모델로 바꾸고, 바뀐 셀만 다시 ExcelJS 에 써서 저장한다.
 // DOM 에 의존하지 않아 Node 시험에서도 그대로 쓴다. 저장 때 바뀌지 않은 셀과 서식은 ExcelJS 가 읽은 그대로 유지한다.
+import { t } from '../common/i18n.js';
 import ExcelJS from 'exceljs';
 import FormulaParser from 'fast-formula-parser';
 import { keyOf, rowOfKey, colOfKey, CIRC, UNCALC } from './calc.js';
@@ -72,7 +73,7 @@ export async function loadModel(bytes) {
     await ex.xlsx.load(bytes);
   } catch (e) {
     const err = new Error('xlsx 읽기 실패: ' + ((e && e.message) || e));
-    err.userMessage = '엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.';
+    err.userMessage = t('엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.');
     throw err;
   }
   const sheets = [];
@@ -108,7 +109,7 @@ export async function loadModel(bytes) {
   });
   if (!sheets.length) {
     const err = new Error('시트 없음');
-    err.userMessage = '엑셀 파일에 시트가 없습니다.';
+    err.userMessage = t('엑셀 파일에 시트가 없습니다.');
     throw err;
   }
   return { wb: { sheets }, ex };
@@ -153,8 +154,8 @@ function general(n) {
 export function displayText(m) {
   if (!m || m.v === undefined || m.v === null) return '';
   const v = m.v;
-  if (v === UNCALC) return '계산 불가';
-  if (v === CIRC) return '순환 참조';
+  if (v === UNCALC) return t('계산 불가');
+  if (v === CIRC) return t('순환 참조');
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   if (typeof v === 'number') {
     const fmt = m.s && m.s.fmt;

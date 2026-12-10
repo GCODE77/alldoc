@@ -2,6 +2,7 @@
 // HWP(구형): 보기만(쪽 보기, 흐름 보기). HWPX: 보기 + 본문 문단과 표 칸의 글자 수정 + 굵게, 기울임 + 저장(rhwp exportHwpx).
 // 쪽은 rhwp 가 만든 SVG 를 img(blob URL)로 보인다. img 안의 SVG 는 스크립트와 외부 요청이 실행되지 않는다.
 // 흐름 보기는 rhwp 가 내보낸 HTML(문단, 표)을 sanitize 해서 폰 폭에 맞춰 다시 흘려 보인다.
+import { t } from '../common/i18n.js';
 import { formatSize } from '../common/fileio.js';
 import { sanitizeHtml } from '../common/sanitize.js';
 import { replaceMiddle } from './hwptext.js';
@@ -85,7 +86,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     mod = await loadEngine();
   } catch {
     const err = new Error('load');
-    err.userMessage = '한글 보기 구성요소를 불러오지 못했습니다. 인터넷에 연결한 뒤 한 번 열어 두면 이후에는 연결 없이 열립니다.';
+    err.userMessage = t('한글 보기 구성요소를 불러오지 못했습니다. 인터넷에 연결한 뒤 한 번 열어 두면 이후에는 연결 없이 열립니다.');
     throw err;
   }
   if (liveDoc) {
@@ -97,7 +98,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     doc = new mod.HwpDocument(bytes);
   } catch {
     const err = new Error('parse');
-    err.userMessage = '이 한글 파일을 열지 못했습니다. 암호가 걸렸거나 배포용 문서이거나 손상된 파일일 수 있습니다.';
+    err.userMessage = t('이 한글 파일을 열지 못했습니다. 암호가 걸렸거나 배포용 문서이거나 손상된 파일일 수 있습니다.');
     throw err;
   }
   liveDoc = doc;
@@ -114,28 +115,28 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   let curTable = 0;
 
   const root = el('div', { class: 'hw-root', id: 'hw-root' });
-  const info = el('div', { class: 'fileinfo', id: 'hw-info' }, name + ' | ' + (fmt === 'hwpx' ? 'HWPX' : 'HWP') + ' | ' + pages + '쪽 | ' + formatSize(bytes.length));
+  const info = el('div', { class: 'fileinfo', id: 'hw-info' }, name + ' | ' + (fmt === 'hwpx' ? 'HWPX' : 'HWP') + ' | ' + t('{n}쪽 | {size}', { n: pages, size: formatSize(bytes.length) }));
   const notice = el('div', { class: 'notice', id: 'hw-notice' });
   notice.textContent = editable
-    ? '본문 문단과 표 칸의 글자를 고치고 굵게, 기울임을 바꿀 수 있습니다. 그림과 그 밖의 서식은 바꾸지 않습니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.'
-    : '보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.';
-  const first = el('div', { class: 'fileinfo', id: 'hw-first' }, '한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB). 한 번 받으면 이후에는 연결 없이 열립니다.');
+    ? t('본문 문단과 표 칸의 글자를 고치고 굵게, 기울임을 바꿀 수 있습니다. 그림과 그 밖의 서식은 바꾸지 않습니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.')
+    : t('보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.');
+  const first = el('div', { class: 'fileinfo', id: 'hw-first' }, t('한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB). 한 번 받으면 이후에는 연결 없이 열립니다.'));
   // 보기 전환: 쪽 보기(원본 배치) / 흐름 보기(폰 폭에 맞춰 다시 흘림)
-  const modes = el('div', { class: 'hw-modes', role: 'group', 'aria-label': '보기 방식' });
-  const bPage = el('button', { type: 'button', id: 'hw-mode-page', 'aria-pressed': 'true' }, '쪽 보기');
-  const bFlow = el('button', { type: 'button', id: 'hw-mode-flow', 'aria-pressed': 'false' }, '흐름 보기');
+  const modes = el('div', { class: 'hw-modes', role: 'group', 'aria-label': t('보기 방식') });
+  const bPage = el('button', { type: 'button', id: 'hw-mode-page', 'aria-pressed': 'true' }, t('쪽 보기'));
+  const bFlow = el('button', { type: 'button', id: 'hw-mode-flow', 'aria-pressed': 'false' }, t('흐름 보기'));
   modes.append(bPage, bFlow);
   const nav = el('div', { class: 'pp-nav', id: 'hw-nav' });
-  const btnPrev = el('button', { type: 'button', id: 'hw-prev', 'aria-label': '이전 쪽' }, '이전');
+  const btnPrev = el('button', { type: 'button', id: 'hw-prev', 'aria-label': t('이전 쪽') }, t('이전'));
   const label = el('span', { class: 'pp-label', id: 'hw-label', 'aria-live': 'polite' });
-  const btnNext = el('button', { type: 'button', id: 'hw-next', 'aria-label': '다음 쪽' }, '다음');
-  const btnZoom = el('button', { type: 'button', id: 'hw-zoom' }, '확대');
+  const btnNext = el('button', { type: 'button', id: 'hw-next', 'aria-label': t('다음 쪽') }, t('다음'));
+  const btnZoom = el('button', { type: 'button', id: 'hw-zoom' }, t('확대'));
   nav.append(btnPrev, label, btnNext, btnZoom);
   const stage = el('div', { class: 'hw-stage', id: 'hw-stage' });
-  const img = el('img', { class: 'hw-page', id: 'hw-page', alt: '쪽 미리보기' });
+  const img = el('img', { class: 'hw-page', id: 'hw-page', alt: t('쪽 미리보기') });
   stage.appendChild(img);
-  const flow = el('div', { class: 'hw-flow', id: 'hw-flow', 'aria-label': '흐름 보기', hidden: '' });
-  const warn = el('div', { class: 'notice', id: 'hw-warn', hidden: '' }, '이 쪽을 그리지 못했습니다.');
+  const flow = el('div', { class: 'hw-flow', id: 'hw-flow', 'aria-label': t('흐름 보기'), hidden: '' });
+  const warn = el('div', { class: 'notice', id: 'hw-warn', hidden: '' }, t('이 쪽을 그리지 못했습니다.'));
   root.append(info, notice, first, modes, nav, stage, flow, warn);
 
   let list = null;
@@ -150,21 +151,21 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   let bItalic = null;
   let items = []; // 지금 목록에 보이는 항목
   if (editable) {
-    const title = el('div', { class: 'pp-title' }, '고칠 곳 (눌러서 수정)');
-    const tabs = el('div', { class: 'hw-tabs', role: 'tablist', 'aria-label': '고칠 곳 종류' });
-    tabBody = el('button', { type: 'button', id: 'hw-tab-body', role: 'tab', class: 'hw-tab', 'aria-selected': 'true' }, '본문 문단');
-    tabTable = el('button', { type: 'button', id: 'hw-tab-table', role: 'tab', class: 'hw-tab', 'aria-selected': 'false' }, '표 칸 (' + tables.length + ')');
+    const title = el('div', { class: 'pp-title' }, t('고칠 곳 (눌러서 수정)'));
+    const tabs = el('div', { class: 'hw-tabs', role: 'tablist', 'aria-label': t('고칠 곳 종류') });
+    tabBody = el('button', { type: 'button', id: 'hw-tab-body', role: 'tab', class: 'hw-tab', 'aria-selected': 'true' }, t('본문 문단'));
+    tabTable = el('button', { type: 'button', id: 'hw-tab-table', role: 'tab', class: 'hw-tab', 'aria-selected': 'false' }, t('표 칸 ({n})', { n: tables.length }));
     tabs.append(tabBody, tabTable);
     tblBar = el('div', { class: 'hw-tblbar', id: 'hw-tblbar', hidden: '' });
     list = el('div', { class: 'pp-list', id: 'hw-list' });
     const fbar = el('div', { class: 'pp-edit' });
-    input = el('input', { class: 'pp-input', id: 'hw-input', type: 'text', 'aria-label': '문단 글자', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done' });
-    btnOk = el('button', { type: 'button', id: 'hw-ok', class: 'accent' }, '확인');
-    btnCancel = el('button', { type: 'button', id: 'hw-cancel' }, '취소');
+    input = el('input', { class: 'pp-input', id: 'hw-input', type: 'text', 'aria-label': t('문단 글자'), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done' });
+    btnOk = el('button', { type: 'button', id: 'hw-ok', class: 'accent' }, t('확인'));
+    btnCancel = el('button', { type: 'button', id: 'hw-cancel' }, t('취소'));
     fbar.append(input, btnOk, btnCancel);
     const fmtBar = el('div', { class: 'hw-fmtbar' });
-    bBold = el('button', { type: 'button', id: 'hw-bold', 'aria-pressed': 'false' }, '굵게');
-    bItalic = el('button', { type: 'button', id: 'hw-italic', 'aria-pressed': 'false' }, '기울임');
+    bBold = el('button', { type: 'button', id: 'hw-bold', 'aria-pressed': 'false' }, t('굵게'));
+    bItalic = el('button', { type: 'button', id: 'hw-italic', 'aria-pressed': 'false' }, t('기울임'));
     fmtBar.append(bBold, bItalic);
     status = el('div', { class: 'xl-status', id: 'hw-status', role: 'status' });
     root.append(title, tabs, tblBar, list, fbar, fmtBar, status);
@@ -192,7 +193,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   btnZoom.addEventListener('click', () => {
     zoomed = !zoomed;
     stage.classList.toggle('zoomed', zoomed);
-    btnZoom.textContent = zoomed ? '폭맞춤' : '확대';
+    btnZoom.textContent = zoomed ? t('폭맞춤') : t('확대');
   });
 
   // ----- 흐름 보기 -----
@@ -222,7 +223,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       }
     }
     flow.replaceChildren(sanitizeHtml(parts.join('\n'), { style: true }));
-    if (!flow.textContent.trim() && !flow.querySelector('table')) flow.appendChild(el('p', { class: 'fileinfo' }, '흐름 보기로 보여 줄 글자가 없습니다. 쪽 보기를 이용해 주세요.'));
+    if (!flow.textContent.trim() && !flow.querySelector('table')) flow.appendChild(el('p', { class: 'fileinfo' }, t('흐름 보기로 보여 줄 글자가 없습니다. 쪽 보기를 이용해 주세요.')));
   }
   function setView(v) {
     view = v;
@@ -237,10 +238,10 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
         warn.hidden = true;
       } catch {
         warn.hidden = false;
-        warn.textContent = '흐름 보기를 만들지 못했습니다. 쪽 보기를 이용해 주세요.';
+        warn.textContent = t('흐름 보기를 만들지 못했습니다. 쪽 보기를 이용해 주세요.');
       }
     } else {
-      warn.textContent = '이 쪽을 그리지 못했습니다.';
+      warn.textContent = t('이 쪽을 그리지 못했습니다.');
       renderPage();
     }
   }
@@ -267,16 +268,16 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     return out;
   }
   function collectTable(ti) {
-    const t = tables[ti];
+    const tb = tables[ti];
     const out = [];
-    for (let ci = 0; ci < t.cells; ci++) {
+    for (let ci = 0; ci < tb.cells; ci++) {
       let cinfo = { row: 0, col: 0 };
-      try { cinfo = JSON.parse(doc.getCellInfo(t.sec, t.para, t.ctrl, ci)); } catch { /* 위치를 모르면 0 */ }
-      const pc = doc.getCellParagraphCount(t.sec, t.para, t.ctrl, ci);
+      try { cinfo = JSON.parse(doc.getCellInfo(tb.sec, tb.para, tb.ctrl, ci)); } catch { /* 위치를 모르면 0 */ }
+      const pc = doc.getCellParagraphCount(tb.sec, tb.para, tb.ctrl, ci);
       for (let cp = 0; cp < pc; cp++) {
-        const it = { kind: 'cell', sec: t.sec, para: t.para, ctrl: t.ctrl, cell: ci, cellPara: cp };
+        const it = { kind: 'cell', sec: tb.sec, para: tb.para, ctrl: tb.ctrl, cell: ci, cellPara: cp };
         const text = acc.text(doc, it);
-        out.push({ ...it, text, row: cinfo.row, col: cinfo.col, label: cinfo.row + 1 + '행 ' + (cinfo.col + 1) + '열: ' + (text || '(빈 칸)') });
+        out.push({ ...it, text, row: cinfo.row, col: cinfo.col, label: t('{r}행 {c}열: {text}', { r: cinfo.row + 1, c: cinfo.col + 1, text: text || t('(빈 칸)') }) });
       }
     }
     return out;
@@ -290,16 +291,16 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       b.addEventListener('click', () => choose(it));
       list.appendChild(b);
     });
-    if (items.length === 0) list.appendChild(el('div', { class: 'fileinfo', id: 'hw-empty' }, editTab === 'body' ? '고칠 수 있는 본문 문단이 없습니다. 표 칸 탭을 확인해 보세요.' : '이 문서에는 고칠 수 있는 표가 없습니다.'));
-    if (items.length > MAX_ITEMS) list.appendChild(el('div', { class: 'fileinfo' }, '앞의 ' + MAX_ITEMS + '개만 보입니다.'));
+    if (items.length === 0) list.appendChild(el('div', { class: 'fileinfo', id: 'hw-empty' }, editTab === 'body' ? t('고칠 수 있는 본문 문단이 없습니다. 표 칸 탭을 확인해 보세요.') : t('이 문서에는 고칠 수 있는 표가 없습니다.')));
+    if (items.length > MAX_ITEMS) list.appendChild(el('div', { class: 'fileinfo' }, t('앞의 {n}개만 보입니다.', { n: MAX_ITEMS })));
     sel = null;
     input.value = '';
     syncFmt();
   }
   function buildTblBar() {
     tblBar.replaceChildren();
-    tables.forEach((t, i) => {
-      const b = el('button', { type: 'button', class: 'hw-tbl', 'data-t': String(i), 'aria-pressed': String(i === curTable) }, '표 ' + (i + 1) + ' (' + t.rows + '행 ' + t.cols + '열)');
+    tables.forEach((tb, i) => {
+      const b = el('button', { type: 'button', class: 'hw-tbl', 'data-t': String(i), 'aria-pressed': String(i === curTable) }, t('표 {n} ({rows}행 {cols}열)', { n: i + 1, rows: tb.rows, cols: tb.cols }));
       b.addEventListener('click', () => {
         curTable = i;
         buildTblBar();
@@ -346,25 +347,25 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     refreshViews();
   }
   function commit() {
-    if (!sel) { status.textContent = '고칠 곳을 먼저 눌러 주세요.'; return; }
-    if (input.value === sel.text) { status.textContent = '바뀐 내용이 없습니다.'; return; }
+    if (!sel) { status.textContent = t('고칠 곳을 먼저 눌러 주세요.'); return; }
+    if (input.value === sel.text) { status.textContent = t('바뀐 내용이 없습니다.'); return; }
     const r = replaceMiddle(sel.text, input.value);
     try {
       if (r.del > 0) JSON.parse(acc.del(doc, sel, r.at, r.del));
       if (r.ins) JSON.parse(acc.ins(doc, sel, r.at, r.ins));
     } catch {
-      status.textContent = '이 글자를 고치지 못했습니다.';
+      status.textContent = t('이 글자를 고치지 못했습니다.');
       status.classList.add('err');
       return;
     }
     sel.text = acc.text(doc, sel);
     input.value = sel.text;
     if (sel.kind === 'body') sel.label = sel.text;
-    else sel.label = sel.row + 1 + '행 ' + (sel.col + 1) + '열: ' + (sel.text || '(빈 칸)');
+    else sel.label = t('{r}행 {c}열: {text}', { r: sel.row + 1, c: sel.col + 1, text: sel.text || t('(빈 칸)') });
     const b = list.querySelector('[data-i="' + items.indexOf(sel) + '"]');
     if (b) b.textContent = sel.label;
     syncFmt();
-    afterEdit('글자를 바꿨습니다.');
+    afterEdit(t('글자를 바꿨습니다.'));
     input.blur();
   }
   function toggle(prop, btnEl) {
@@ -374,12 +375,12 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       const now = !!acc.props(doc, sel, 0)[prop];
       JSON.parse(acc.format(doc, sel, 0, len, JSON.stringify({ [prop]: !now })));
     } catch {
-      status.textContent = '서식을 바꾸지 못했습니다.';
+      status.textContent = t('서식을 바꾸지 못했습니다.');
       status.classList.add('err');
       return;
     }
     syncFmt();
-    afterEdit((prop === 'bold' ? '굵게' : '기울임') + ' 설정을 바꿨습니다(이 문단 전체).');
+    afterEdit(t('{what} 설정을 바꿨습니다(이 문단 전체).', { what: prop === 'bold' ? t('굵게') : t('기울임') }));
     btnEl.focus();
   }
   if (editable) {
@@ -393,7 +394,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     btnCancel.addEventListener('click', () => {
       input.value = sel ? sel.text : '';
       input.blur();
-      status.textContent = '편집을 취소했습니다.';
+      status.textContent = t('편집을 취소했습니다.');
     });
     bBold.addEventListener('click', () => toggle('bold', bBold));
     bItalic.addEventListener('click', () => toggle('italic', bItalic));
@@ -407,7 +408,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     canSave: false,
     dynamicSave: editable,
     async getSave() {
-      if (!editable) throw new Error('HWP 는 저장하지 않습니다');
+      if (!editable) throw new Error(t('HWP 는 저장하지 않습니다'));
       const { stripRhwpExtras } = await import('./hwpzip.js');
       return { bytes: await stripRhwpExtras(doc.exportHwpx(), bytes), mime: 'application/hwp+zip' };
     },

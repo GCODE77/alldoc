@@ -1,4 +1,5 @@
 // 마인드맵 배치(왼쪽 루트, 가지는 오른쪽으로). DOM 이 없고 글 폭은 추정값으로 계산해서 숨은 탭에서도 같은 결과가 나온다.
+import { t } from '../common/i18n.js';
 export const FONT = 14;
 export const LINE_H = 19;
 export const PAD_X = 12;
@@ -43,7 +44,7 @@ export function wrapText(text) {
     truncated = true;
   }
   if (truncated) out[MAX_LINES - 1] = out[MAX_LINES - 1].replace(/.$/u, '') + '…';
-  if (out.length === 1 && out[0] === '') out[0] = '(빈 가지)';
+  if (out.length === 1 && out[0] === '') out[0] = t('(빈 가지)');
   return out;
 }
 export function lineWidth(s) {

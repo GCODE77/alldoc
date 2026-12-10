@@ -4,6 +4,7 @@
 //   mm / opml: 바뀐 속성(TEXT, text)과 넣은 요소만 달라지고 나머지는 원문 그대로(xmlmini.js).
 // 가지 수 정의: xmind = 시트마다 rootTopic + attached 하위 전부 + detached(떠 있는 주제)와 그 하위. summary 주제는 세지 않음.
 //   mm = node 요소 전부(richcontent 노드 포함). opml = outline 요소 전부(화면의 가상 루트는 제외).
+import { t } from '../common/i18n.js';
 import JSZip from 'jszip';
 import { readZipParts } from '../common/zipgate.js';
 import { cleanXmlText, elChildren, getAttr, insertChildEl, localName, newEl, parseXml, removeChildEl, serializeXml, setAttr, textOf } from './xmlmini.js';
@@ -57,7 +58,7 @@ export function depthOf(root) {
 }
 
 function decodeUtf8(u8, what) {
-  if (u8.length > MAX_TEXT_BYTES) throw userError(what + ' too large', '구조 파일(' + what + ')이 너무 커서 열 수 없습니다.');
+  if (u8.length > MAX_TEXT_BYTES) throw userError(what + ' too large', t('구조 파일({what})이 너무 커서 열 수 없습니다.', { what }));
   let bom = false;
   let b = u8;
   if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
@@ -67,7 +68,7 @@ function decodeUtf8(u8, what) {
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(b), bom };
   } catch {
-    throw userError('not utf-8: ' + what, 'UTF-8 글자 코드가 아닌 파일은 열 수 없습니다.');
+    throw userError('not utf-8: ' + what, t('UTF-8 글자 코드가 아닌 파일은 열 수 없습니다.'));
   }
 }
 
@@ -113,7 +114,7 @@ async function openXmind(bytes) {
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch (e) {
-    throw userError('xmind zip: ' + (e && e.message), 'xmind 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.');
+    throw userError('xmind zip: ' + (e && e.message), t('xmind 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.'));
   }
   const model = { format: 'xmind', zip, originalBytes: bytes, dirty: false, readOnly: false, notice: '', sheets: [], ops: null };
   const jf = zip.file('content.json');
@@ -123,18 +124,18 @@ async function openXmind(bytes) {
     try {
       data = JSON.parse(text);
     } catch {
-      throw userError('content.json parse', 'xmind 내용(content.json)을 읽지 못했습니다.');
+      throw userError('content.json parse', t('xmind 내용(content.json)을 읽지 못했습니다.'));
     }
-    if (!Array.isArray(data) || !data.length) throw userError('content.json empty', '이 xmind 파일에는 시트가 없습니다.');
+    if (!Array.isArray(data) || !data.length) throw userError('content.json empty', t('이 xmind 파일에는 시트가 없습니다.'));
     model.json = data;
     model.jsonBom = bom;
     model.jsonPretty = /\n/.test(text.slice(0, 400));
     for (const sh of data) {
       if (!sh || typeof sh !== 'object' || !sh.rootTopic || typeof sh.rootTopic !== 'object') continue;
       const root = buildXmindTree(sh.rootTopic);
-      model.sheets.push({ title: typeof sh.title === 'string' && sh.title ? sh.title : root.text || '시트', root });
+      model.sheets.push({ title: typeof sh.title === 'string' && sh.title ? sh.title : root.text || t('시트'), root });
     }
-    if (!model.sheets.length) throw userError('no rootTopic', '이 xmind 파일에서 마인드맵(rootTopic)을 찾지 못했습니다.');
+    if (!model.sheets.length) throw userError('no rootTopic', t('이 xmind 파일에서 마인드맵(rootTopic)을 찾지 못했습니다.'));
     model.ops = {
       setText(n, t) {
         n.src.title = t;
@@ -175,7 +176,7 @@ async function openXmind(bytes) {
   }
   // 구형 content.xml (XMind 8 이하): 보기만
   const xf = zip.file('content.xml');
-  if (!xf) throw userError('no content', '이 xmind 파일에서 내용(content.json, content.xml)을 찾지 못했습니다.');
+  if (!xf) throw userError('no content', t('이 xmind 파일에서 내용(content.json, content.xml)을 찾지 못했습니다.'));
   const { text } = decodeUtf8(await xf.async('uint8array'), 'content.xml');
   const doc = parseXml(text);
   const sheets = elChildren(doc.root, 'sheet');
@@ -209,17 +210,17 @@ async function openXmind(bytes) {
     if (!rt) continue;
     const root = readTopic(rt, null);
     const st = elChildren(sh, 'title')[0];
-    model.sheets.push({ title: (st && textOf(st)) || root.text || '시트', root });
+    model.sheets.push({ title: (st && textOf(st)) || root.text || t('시트'), root });
   }
-  if (!model.sheets.length) throw userError('legacy no topic', '이 xmind 파일에서 마인드맵을 찾지 못했습니다.');
+  if (!model.sheets.length) throw userError('legacy no topic', t('이 xmind 파일에서 마인드맵을 찾지 못했습니다.'));
   model.readOnly = true;
-  model.notice = '구형 XMind(content.xml) 파일이라 보기만 됩니다. 수정·저장은 지원하지 않습니다.';
+  model.notice = t('구형 XMind(content.xml) 파일이라 보기만 됩니다. 수정·저장은 지원하지 않습니다.');
   model.ops = null;
   return model;
 }
 
 async function saveXmind(model) {
-  if (model.readOnly) throw userError('read only', '이 파일은 보기만 됩니다.');
+  if (model.readOnly) throw userError('read only', t('이 파일은 보기만 됩니다.'));
   const zip = model.zip;
   let methods = new Map();
   try {
@@ -250,7 +251,7 @@ function finishXml(model, p) {
   model.bom = p.bom;
   if (p.nonUtf8) {
     model.readOnly = true;
-    model.notice = '이 파일의 글자 코드 선언(' + p.encName + ')이 UTF-8 이 아니어서 보기만 됩니다.';
+    model.notice = t('이 파일의 글자 코드 선언({enc})이 UTF-8 이 아니어서 보기만 됩니다.', { enc: p.encName });
   }
 }
 
@@ -287,15 +288,15 @@ function buildGeneric(rootEl, childName, mkNode) {
 
 async function openMm(bytes) {
   const p = xmlPrep(bytes, '.mm');
-  if (localName(p.doc.root.name) !== 'map') throw userError('not map', 'FreeMind(.mm) 파일이 아닙니다(map 요소가 없음).');
+  if (localName(p.doc.root.name) !== 'map') throw userError('not map', t('FreeMind(.mm) 파일이 아닙니다(map 요소가 없음).'));
   const model = { format: 'mm', dirty: false, readOnly: false, notice: '', sheets: [], ops: null };
   finishXml(model, p);
   const tops = elChildren(p.doc.root, 'node');
-  if (!tops.length) throw userError('no node', '이 .mm 파일에는 가지(node)가 없습니다.');
+  if (!tops.length) throw userError('no node', t('이 .mm 파일에는 가지(node)가 없습니다.'));
   let root;
   if (tops.length === 1) root = buildGeneric(tops[0], 'node', buildMm);
   else {
-    root = mk('(여러 루트)', p.doc.root, null);
+    root = mk(t('(여러 루트)'), p.doc.root, null);
     root.virtual = true;
     root.ro = true;
     for (const t of tops) {
@@ -304,7 +305,7 @@ async function openMm(bytes) {
       root.children.push(c);
     }
   }
-  model.sheets.push({ title: root.text || '마인드맵', root });
+  model.sheets.push({ title: root.text || t('마인드맵'), root });
   model.ops = {
     setText(n, t) {
       setAttr(n.src, 'TEXT', t);
@@ -323,7 +324,7 @@ async function openMm(bytes) {
   return model;
 }
 async function saveXmlDoc(model, mime) {
-  if (model.readOnly) throw userError('read only', '이 파일은 보기만 됩니다.');
+  if (model.readOnly) throw userError('read only', t('이 파일은 보기만 됩니다.'));
   const s = (model.bom ? '﻿' : '') + serializeXml(model.doc);
   void mime;
   return new TextEncoder().encode(s);
@@ -340,9 +341,9 @@ function buildOpml(el, parent) {
 }
 async function openOpml(bytes) {
   const p = xmlPrep(bytes, '.opml');
-  if (localName(p.doc.root.name) !== 'opml') throw userError('not opml', 'OPML 파일이 아닙니다(opml 요소가 없음).');
+  if (localName(p.doc.root.name) !== 'opml') throw userError('not opml', t('OPML 파일이 아닙니다(opml 요소가 없음).'));
   const bodyEl = elChildren(p.doc.root, 'body')[0];
-  if (!bodyEl) throw userError('no body', '이 OPML 파일에는 본문(body)이 없습니다.');
+  if (!bodyEl) throw userError('no body', t('이 OPML 파일에는 본문(body)이 없습니다.'));
   const model = { format: 'opml', dirty: false, readOnly: false, notice: '', sheets: [], ops: null };
   finishXml(model, p);
   const head = elChildren(p.doc.root, 'head')[0];
@@ -382,7 +383,7 @@ export async function openMindmap(bytes, name) {
   if (ext === 'xmind') model = await openXmind(bytes);
   else if (ext === 'mm') model = await openMm(bytes);
   else if (ext === 'opml') model = await openOpml(bytes);
-  else throw userError('ext ' + ext, '마인드맵 형식(.xmind, .mm, .opml)이 아닙니다.');
+  else throw userError('ext ' + ext, t('마인드맵 형식(.xmind, .mm, .opml)이 아닙니다.'));
   model.sheets.forEach((s) => (s.count = countNodes(s.root)));
   model.count = () => model.sheets.reduce((a, s) => a + countNodes(s.root), 0);
   attachApi(model);
@@ -391,7 +392,7 @@ export async function openMindmap(bytes, name) {
 
 function attachApi(model) {
   const must = () => {
-    if (model.readOnly || !model.ops) throw userError('read only', '이 파일은 보기만 됩니다.');
+    if (model.readOnly || !model.ops) throw userError('read only', t('이 파일은 보기만 됩니다.'));
   };
   model.canEditText = (n) => !model.readOnly && !!model.ops && !n.ro && !n.virtual;
   model.canAdd = (n) => !model.readOnly && !!model.ops && !(n.virtual && model.format === 'xmind');
@@ -399,11 +400,11 @@ function attachApi(model) {
   model.canRemove = (n) => !model.readOnly && !!model.ops && !!n.parent && !n.virtual;
   model.setText = (n, text) => {
     must();
-    if (!model.canEditText(n)) throw userError('locked', '이 가지는 서식 있는 글이라 글자를 고칠 수 없습니다.');
-    const t = cleanInput(text);
-    if (t === n.text) return false;
-    model.ops.setText(n, t);
-    n.text = t;
+    if (!model.canEditText(n)) throw userError('locked', t('이 가지는 서식 있는 글이라 글자를 고칠 수 없습니다.'));
+    const nt = cleanInput(text);
+    if (nt === n.text) return false;
+    model.ops.setText(n, nt);
+    n.text = nt;
     model.dirty = true;
     return true;
   };
@@ -416,16 +417,16 @@ function attachApi(model) {
       parent.children.splice(k, 0, c);
     }
   };
-  model.addChild = (n, text = '새 가지') => {
+  model.addChild = (n, text = t('새 가지')) => {
     must();
     const c = model.ops.add(n, null, cleanInput(text));
     place(n, c, null);
     model.dirty = true;
     return c;
   };
-  model.addSibling = (n, text = '새 가지') => {
+  model.addSibling = (n, text = t('새 가지')) => {
     must();
-    if (!n.parent) throw userError('root sibling', '맨 위 가지에는 형제를 추가할 수 없습니다.');
+    if (!n.parent) throw userError('root sibling', t('맨 위 가지에는 형제를 추가할 수 없습니다.'));
     const c = model.ops.add(n.parent, n, cleanInput(text));
     place(n.parent, c, n);
     model.dirty = true;
@@ -433,7 +434,7 @@ function attachApi(model) {
   };
   model.remove = (n) => {
     must();
-    if (!model.canRemove(n)) throw userError('cannot remove', '이 가지는 삭제할 수 없습니다.');
+    if (!model.canRemove(n)) throw userError('cannot remove', t('이 가지는 삭제할 수 없습니다.'));
     model.ops.remove(n);
     const arr = n.parent.children;
     arr.splice(arr.indexOf(n), 1);

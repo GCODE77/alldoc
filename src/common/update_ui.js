@@ -1,5 +1,6 @@
 // 업데이트 알림 화면. 웹(PWA)은 화면 아래 배너, 안드로이드 앱은 대화상자.
 import { checkForUpdate } from './update_logic.js';
+import { t } from './i18n.js';
 
 export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 
@@ -56,8 +57,8 @@ export function watchWebUpdate(reg, hooks) {
     bar.appendChild(msg);
     const dirty = hooks.isDirty();
     if (reloadPending) {
-      msg.textContent = '새 버전이 적용되었습니다. 저장하지 않은 변경이 있어 새로고침을 미뤘습니다. 저장하면 새로고침합니다.';
-      const save = el('button', { type: 'button', id: 'update-save', className: 'primary' }, '저장하고 새로고침');
+      msg.textContent = t('새 버전이 적용되었습니다. 저장하지 않은 변경이 있어 새로고침을 미뤘습니다. 저장하면 새로고침합니다.');
+      const save = el('button', { type: 'button', id: 'update-save', className: 'primary' }, t('저장하고 새로고침'));
       save.addEventListener('click', async () => {
         try { await hooks.saveCurrent(); } catch { /* 저장 실패: 그대로 둔다 */ }
       });
@@ -65,8 +66,8 @@ export function watchWebUpdate(reg, hooks) {
       return;
     }
     if (dirty) {
-      msg.textContent = '새 버전이 있습니다. 저장하지 않은 변경이 있어 먼저 저장하는 것이 좋습니다.';
-      const saveUpd = el('button', { type: 'button', id: 'update-save', className: 'primary' }, '저장 후 업데이트');
+      msg.textContent = t('새 버전이 있습니다. 저장하지 않은 변경이 있어 먼저 저장하는 것이 좋습니다.');
+      const saveUpd = el('button', { type: 'button', id: 'update-save', className: 'primary' }, t('저장 후 업데이트'));
       saveUpd.addEventListener('click', async () => {
         saveUpd.disabled = true;
         try {
@@ -77,16 +78,16 @@ export function watchWebUpdate(reg, hooks) {
         }
         activate();
       });
-      const force = el('button', { type: 'button', id: 'update-now' }, '저장 없이 업데이트');
+      const force = el('button', { type: 'button', id: 'update-now' }, t('저장 없이 업데이트'));
       force.addEventListener('click', activate);
       bar.append(saveUpd, force);
     } else {
-      msg.textContent = '새 버전이 있습니다';
-      const now = el('button', { type: 'button', id: 'update-now', className: 'primary' }, '지금 업데이트');
+      msg.textContent = t('새 버전이 있습니다');
+      const now = el('button', { type: 'button', id: 'update-now', className: 'primary' }, t('지금 업데이트'));
       now.addEventListener('click', activate);
       bar.appendChild(now);
     }
-    const later = el('button', { type: 'button', id: 'update-later' }, '나중에');
+    const later = el('button', { type: 'button', id: 'update-later' }, t('나중에'));
     later.addEventListener('click', () => { dismissed = true; render(); });
     bar.appendChild(later);
   }
@@ -106,16 +107,16 @@ export function watchWebUpdate(reg, hooks) {
 export function showUpdateDialog(offer, onInstall) {
   document.getElementById('update-dialog')?.remove();
   const ov = el('div', { id: 'update-dialog', className: 'overlay', role: 'dialog' });
-  ov.setAttribute('aria-label', '새 버전 안내');
+  ov.setAttribute('aria-label', t('새 버전 안내'));
   const sheet = el('section', { className: 'sheet update-sheet' });
   sheet.append(
-    el('h2', {}, '새 버전 v' + offer.version),
-    el('p', {}, '설치 파일을 내려받아 설치합니다. 설치는 안드로이드가 처리하며, 내려받기가 끝나면 알림이나 다운로드 폴더에서 파일을 열어 설치하세요.'),
+    el('h2', {}, t('새 버전 v{v}', { v: offer.version })),
+    el('p', {}, t('설치 파일을 내려받아 설치합니다. 설치는 안드로이드가 처리하며, 내려받기가 끝나면 알림이나 다운로드 폴더에서 파일을 열어 설치하세요.')),
   );
   const row = el('div', { className: 'update-actions' });
-  const ok = el('button', { type: 'button', id: 'update-install', className: 'primary' }, '새 버전 v' + offer.version + ' 설치');
+  const ok = el('button', { type: 'button', id: 'update-install', className: 'primary' }, t('새 버전 v{v} 설치', { v: offer.version }));
   ok.addEventListener('click', () => { ov.remove(); onInstall(offer.url); });
-  const later = el('button', { type: 'button', id: 'update-later' }, '나중에');
+  const later = el('button', { type: 'button', id: 'update-later' }, t('나중에'));
   later.addEventListener('click', () => ov.remove());
   row.append(ok, later);
   sheet.appendChild(row);

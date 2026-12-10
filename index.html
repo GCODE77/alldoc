@@ -12,24 +12,25 @@
   <body>
     <div id="app">
       <header class="topbar">
-        <h1>모두문서</h1>
+        <h1 data-i18n="모두문서">모두문서</h1>
         <div class="actions">
-          <button id="btn-open" class="primary" type="button">열기</button>
-          <button id="btn-save" type="button" disabled>저장</button>
-          <button id="btn-ai" type="button" hidden disabled>🤖 AI 도우미</button>
-          <button id="btn-settings" type="button">⚙ 설정</button>
-          <button id="btn-license" type="button">라이선스</button>
+          <button id="btn-open" class="primary" type="button" data-i18n="열기">열기</button>
+          <button id="btn-save" type="button" disabled data-i18n="저장">저장</button>
+          <button id="btn-new" type="button" data-i18n="＋ 새로 만들기">＋ 새로 만들기</button>
+          <button id="btn-ai" type="button" hidden disabled data-i18n="🤖 AI 도우미">🤖 AI 도우미</button>
+          <button id="btn-settings" type="button" data-i18n="⚙ 설정">⚙ 설정</button>
+          <button id="btn-license" type="button" data-i18n="라이선스">라이선스</button>
         </div>
         <input id="file-input" type="file" multiple hidden accept=".txt,.text,.md,.markdown,.html,.htm,.csv,.log,.pdf,.xlsx,.pptx,.docx,.epub,.xmind,.mm,.opml,.drawio,.xml,.mmd,.mermaid,.excalidraw,.json,.hwpx,.hwp" />
       </header>
-      <nav id="tabbar" class="tabbar" role="tablist" aria-label="열린 문서" hidden></nav>
+      <nav id="tabbar" class="tabbar" role="tablist" aria-label="열린 문서" data-i18n-aria="열린 문서" hidden></nav>
       <main id="view" aria-live="polite"></main>
     </div>
     <div id="license-overlay" class="overlay" hidden>
-      <section class="sheet" role="dialog" aria-label="오픈소스 라이선스">
+      <section class="sheet" role="dialog" aria-label="오픈소스 라이선스" data-i18n-aria="오픈소스 라이선스">
         <header>
-          <h2>오픈소스 라이선스</h2>
-          <button id="btn-license-close" type="button">닫기</button>
+          <h2 data-i18n="오픈소스 라이선스">오픈소스 라이선스</h2>
+          <button id="btn-license-close" type="button" data-i18n="닫기">닫기</button>
         </header>
         <div id="license-body"></div>
       </section>

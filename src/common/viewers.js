@@ -2,6 +2,7 @@
 // 각 뷰어는 mount(container, ctx)를 구현하고 { canSave, getSave() } 를 돌려준다.
 import { decodeText, encodeText } from '../txt/txt.js';
 import { formatSize } from './fileio.js';
+import { t } from './i18n.js';
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
@@ -14,10 +15,10 @@ function mountTxt(container, { name, bytes, setSaveEnabled }) {
   const info = decodeText(bytes);
   const line = el('div', { class: 'fileinfo', id: 'txt-info' });
   const eolLabel = info.eol === '\r\n' ? 'CRLF' : 'LF';
-  line.textContent = name + ' | 인코딩 ' + info.encoding.toUpperCase() + ' | 줄바꿈 ' + eolLabel + ' | ' + formatSize(bytes.length);
+  line.textContent = name + ' | ' + t('인코딩 {enc}', { enc: info.encoding.toUpperCase() }) + ' | ' + t('줄바꿈 {eol}', { eol: eolLabel }) + ' | ' + formatSize(bytes.length);
   container.appendChild(line);
   if (info.note) container.appendChild(el('div', { class: 'notice', id: 'txt-note' }, info.note));
-  const area = el('textarea', { id: 'txt-editor', 'aria-label': '텍스트 편집', spellcheck: 'false' });
+  const area = el('textarea', { id: 'txt-editor', 'aria-label': t('텍스트 편집'), spellcheck: 'false' });
   area.value = info.text;
   let base = info.text; // 마지막으로 저장했거나 연 시점의 내용. 같은 내용으로 돌아오면 변경 없음으로 본다
   area.addEventListener('input', () => setSaveEnabled && setSaveEnabled(area.value !== base));

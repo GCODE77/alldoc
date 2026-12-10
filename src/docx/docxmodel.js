@@ -4,6 +4,7 @@
 // 새로 넣은 글자는 바로 앞 글자의 서식을 따른다. 글상자 안 문단, 머리글과 바닥글, 각주는 수정 대상이 아니다.
 import JSZip from 'jszip';
 import { replaceMiddle } from '../hwp/hwptext.js';
+import { t } from '../common/i18n.js';
 
 const DOC = 'word/document.xml';
 
@@ -127,10 +128,10 @@ export async function openDocx(bytes) {
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch (e) {
-    throw userError('docx zip 읽기 실패: ' + (e && e.message), 'docx 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.');
+    throw userError('docx zip 읽기 실패: ' + (e && e.message), t('docx 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.'));
   }
   const f = zip.file(DOC);
-  if (!f) throw userError('document.xml 없음', 'docx 구조를 찾지 못했습니다. 파일이 손상되었거나 docx 가 아닙니다.');
+  if (!f) throw userError('document.xml 없음', t('docx 구조를 찾지 못했습니다. 파일이 손상되었거나 docx 가 아닙니다.'));
   const xml = await f.async('string');
   const media = Object.keys(zip.files).filter((n) => /^word\/media\/[^/]+$/.test(n)).length;
   const encrypted = false;

@@ -3,11 +3,12 @@
 // 그래서 바꾼 속성과 넣은 요소만 달라지고 나머지는 한 글자도 바뀌지 않는다(모르는 속성 보존).
 // 거절: DOCTYPE/ENTITY(내부 엔티티 폭발 방지), 닫히지 않은 태그, 너무 깊은 중첩(300), 입력 상한은 호출하는 쪽에서 건다.
 // 이름 있는 엔티티는 XML 기본 5개와 숫자 참조, 흔한 HTML 몇 개(nbsp 등)만 풀고 그 밖은 오류로 거절한다.
+import { t } from '../common/i18n.js';
 
 export class XmlError extends Error {
   constructor(msg) {
     super('xml: ' + msg);
-    this.userMessage = '파일 구조(XML)를 읽지 못했습니다: ' + msg;
+    this.userMessage = t('파일 구조(XML)를 읽지 못했습니다: {msg}', { msg });
   }
 }
 
@@ -19,11 +20,11 @@ export function decodeEntities(s) {
   return s.replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g, (m, g) => {
     if (g[0] === '#') {
       const cp = g[1] === 'x' || g[1] === 'X' ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10);
-      if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff || (cp < 32 && cp !== 9 && cp !== 10 && cp !== 13)) throw new XmlError('잘못된 문자 참조 ' + m);
+      if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff || (cp < 32 && cp !== 9 && cp !== 10 && cp !== 13)) throw new XmlError(t('잘못된 문자 참조 {m}', { m }));
       return String.fromCodePoint(cp);
     }
     if (Object.prototype.hasOwnProperty.call(NAMED, g)) return NAMED[g];
-    throw new XmlError('알 수 없는 엔티티 ' + m);
+    throw new XmlError(t('알 수 없는 엔티티 {m}', { m }));
   });
 }
 
@@ -60,7 +61,7 @@ export function parseXml(src) {
       if (stack.length) {
         decodeEntities(raw); // 검증만
         stack[stack.length - 1].children.push({ type: 'text', raw });
-      } else if (!/^\s*$/.test(raw)) throw new XmlError('루트 밖에 글자가 있음');
+      } else if (!/^\s*$/.test(raw)) throw new XmlError(t('루트 밖에 글자가 있음'));
       else if (root) epilog += raw;
       else prolog += raw;
       i = textEnd;
@@ -69,7 +70,7 @@ export function parseXml(src) {
     // src[i] === '<'
     if (src.startsWith('<!--', i)) {
       const e = src.indexOf('-->', i + 4);
-      if (e < 0) throw new XmlError('닫히지 않은 주석');
+      if (e < 0) throw new XmlError(t('닫히지 않은 주석'));
       const raw = src.slice(i, e + 3);
       if (stack.length) stack[stack.length - 1].children.push({ type: 'other', raw });
       else if (root) epilog += raw;
@@ -77,25 +78,25 @@ export function parseXml(src) {
       i = e + 3;
     } else if (src.startsWith('<![CDATA[', i)) {
       const e = src.indexOf(']]>', i + 9);
-      if (e < 0 || !stack.length) throw new XmlError('잘못된 CDATA');
+      if (e < 0 || !stack.length) throw new XmlError(t('잘못된 CDATA'));
       stack[stack.length - 1].children.push({ type: 'cdata', raw: src.slice(i, e + 3), text: src.slice(i + 9, e) });
       i = e + 3;
     } else if (src.startsWith('<?', i)) {
       const e = src.indexOf('?>', i + 2);
-      if (e < 0) throw new XmlError('닫히지 않은 처리 명령');
+      if (e < 0) throw new XmlError(t('닫히지 않은 처리 명령'));
       const raw = src.slice(i, e + 2);
       if (stack.length) stack[stack.length - 1].children.push({ type: 'other', raw });
       else if (root) epilog += raw;
       else prolog += raw;
       i = e + 2;
     } else if (src.startsWith('<!', i)) {
-      throw new XmlError('DOCTYPE/ENTITY 선언이 있는 파일은 안전을 위해 열지 않습니다');
+      throw new XmlError(t('DOCTYPE/ENTITY 선언이 있는 파일은 안전을 위해 열지 않습니다'));
     } else if (src.startsWith('</', i)) {
       const e = src.indexOf('>', i);
-      if (e < 0) throw new XmlError('닫히지 않은 닫는 태그');
+      if (e < 0) throw new XmlError(t('닫히지 않은 닫는 태그'));
       const name = src.slice(i + 2, e).trim();
       const top = stack.pop();
-      if (!top || top.name !== name) throw new XmlError('태그가 맞지 않음: ' + name);
+      if (!top || top.name !== name) throw new XmlError(t('태그가 맞지 않음: {name}', { name }));
       top.closeRaw = src.slice(i, e + 1);
       i = e + 1;
     } else {
@@ -104,13 +105,13 @@ export function parseXml(src) {
       let q = p;
       while (q < n && !NAME_END.test(src[q])) q++;
       const name = src.slice(p, q);
-      if (!name || !/^[A-Za-z_:][\w:.-]*$/.test(name)) throw new XmlError('잘못된 태그 이름');
+      if (!name || !/^[A-Za-z_:][\w:.-]*$/.test(name)) throw new XmlError(t('잘못된 태그 이름'));
       const el = { type: 'el', name, attrs: [], tailWs: '', selfClosing: false, children: [], closeRaw: null };
       p = q;
       for (;;) {
         const wsStart = p;
         while (p < n && isWs(src[p])) p++;
-        if (p >= n) throw new XmlError('닫히지 않은 태그');
+        if (p >= n) throw new XmlError(t('닫히지 않은 태그'));
         if (src[p] === '>') {
           el.tailWs = src.slice(wsStart, p);
           p++;
@@ -125,37 +126,37 @@ export function parseXml(src) {
         const ns = p;
         while (p < n && !NAME_END.test(src[p])) p++;
         const an = src.slice(ns, p);
-        if (!an || !/^[A-Za-z_:][\w:.-]*$/.test(an)) throw new XmlError('잘못된 속성 이름');
+        if (!an || !/^[A-Za-z_:][\w:.-]*$/.test(an)) throw new XmlError(t('잘못된 속성 이름'));
         let k = p;
         while (k < n && isWs(src[k])) k++;
-        if (src[k] !== '=') throw new XmlError('속성 값이 없음: ' + an);
+        if (src[k] !== '=') throw new XmlError(t('속성 값이 없음: {name}', { name: an }));
         k++;
         while (k < n && isWs(src[k])) k++;
         const quote = src[k];
-        if (quote !== '"' && quote !== "'") throw new XmlError('속성 값에 따옴표가 없음: ' + an);
+        if (quote !== '"' && quote !== "'") throw new XmlError(t('속성 값에 따옴표가 없음: {name}', { name: an }));
         const ve = src.indexOf(quote, k + 1);
-        if (ve < 0) throw new XmlError('닫히지 않은 속성 값');
+        if (ve < 0) throw new XmlError(t('닫히지 않은 속성 값'));
         const rawVal = src.slice(k + 1, ve);
-        if (rawVal.indexOf('<') >= 0) throw new XmlError('속성 값 안의 <');
-        if (el.attrs.some((a) => a.name === an)) throw new XmlError('속성 중복: ' + an);
+        if (rawVal.indexOf('<') >= 0) throw new XmlError(t('속성 값 안의 <'));
+        if (el.attrs.some((a) => a.name === an)) throw new XmlError(t('속성 중복: {name}', { name: an }));
         // 속성 안의 실제 줄바꿈·탭은 공백으로 정규화되지만 문자 참조(&#10;)로 쓴 줄바꿈은 남는다
         el.attrs.push({ name: an, value: decodeEntities(rawVal.replace(/[\x09\x0a\x0d]/g, ' ')), ws: src.slice(wsStart, ns), raw: src.slice(ns, ve + 1) });
         p = ve + 1;
       }
       if (stack.length) stack[stack.length - 1].children.push(el);
       else {
-        if (root) throw new XmlError('루트 요소가 둘 이상');
+        if (root) throw new XmlError(t('루트 요소가 둘 이상'));
         root = el;
       }
       if (!el.selfClosing) {
         stack.push(el);
-        if (stack.length > MAX_DEPTH) throw new XmlError('중첩이 너무 깊음');
+        if (stack.length > MAX_DEPTH) throw new XmlError(t('중첩이 너무 깊음'));
       }
       i = p;
     }
   }
-  if (stack.length) throw new XmlError('닫히지 않은 태그: ' + stack[stack.length - 1].name);
-  if (!root) throw new XmlError('루트 요소가 없음');
+  if (stack.length) throw new XmlError(t('닫히지 않은 태그: {name}', { name: stack[stack.length - 1].name }));
+  if (!root) throw new XmlError(t('루트 요소가 없음'));
   return { prolog, root, epilog };
 }
 

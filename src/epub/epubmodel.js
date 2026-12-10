@@ -5,6 +5,8 @@
 import JSZip from 'jszip';
 import { replaceMiddle } from '../hwp/hwptext.js';
 import { readZipParts } from '../common/zipgate.js';
+import { t } from '../common/i18n.js';
+const UNKNOWN_ENTITY = t('모르는 엔티티'); // 아래 함수 안에서 t 가 다른 뜻으로 쓰여 여기서 만든다
 
 export const EPUB_MIME = 'application/epub+zip';
 export const MAX_CHAPTER_BYTES = 6 * 1024 * 1024; // 장 하나가 이보다 크면 읽기만(보기 생략)
@@ -320,7 +322,7 @@ export function scanChapter(xml) {
       if (dec === null) {
         const c = ensure();
         c.locked = true;
-        c.reason = '모르는 엔티티';
+        c.reason = UNKNOWN_ENTITY;
         c.nodes.push({ cs: t.start, ce: t.end, text: raw.replace(/&[A-Za-z][A-Za-z0-9]*;/g, '\u0001') });
         continue;
       }
@@ -342,8 +344,8 @@ export function scanChapter(xml) {
 export function replaceParagraph(xml, idx, newTextIn) {
   const paras = scanChapter(xml);
   const p = paras[idx];
-  if (!p) throw userError('없는 문단: ' + idx, '고칠 문단을 찾지 못했습니다.');
-  if (p.locked) throw userError('잠긴 문단: ' + p.reason, '이 문단은 특수한 글자(' + p.reason + ')가 있어 고칠 수 없습니다.');
+  if (!p) throw userError('없는 문단: ' + idx, t('고칠 문단을 찾지 못했습니다.'));
+  if (p.locked) throw userError('잠긴 문단: ' + p.reason, t('이 문단은 특수한 글자({reason})가 있어 고칠 수 없습니다.', { reason: p.reason }));
   const newText = cleanInput(newTextIn);
   if (newText === p.text) return xml;
   const r = replaceMiddle(p.text, newText);
@@ -359,7 +361,7 @@ export function replaceParagraph(xml, idx, newTextIn) {
   }
   for (const n of p.nodes) {
     if (n.virtual && rawHi > rawLo && n.rs < rawHi && n.re > rawLo) {
-      throw userError('br 걸침', '줄바꿈(<br>)이 들어 있는 부분을 지우는 수정은 지원하지 않습니다. 줄바꿈 앞뒤를 나누어 고쳐 주세요.');
+      throw userError('br 걸침', t('줄바꿈(<br>)이 들어 있는 부분을 지우는 수정은 지원하지 않습니다. 줄바꿈 앞뒤를 나누어 고쳐 주세요.'));
     }
   }
   // 넣을 글자가 들어갈 조각
@@ -369,7 +371,7 @@ export function replaceParagraph(xml, idx, newTextIn) {
     target = p.nodes.findIndex((n) => !n.virtual && n.rs < rawLo && rawLo <= n.re);
     if (target < 0) target = p.nodes.findIndex((n) => !n.virtual && n.rs <= rawLo && rawLo <= n.re);
   }
-  if (target < 0 && r.ins) throw userError('조각 없음', '이 위치에는 글자를 넣을 수 없습니다.');
+  if (target < 0 && r.ins) throw userError('조각 없음', t('이 위치에는 글자를 넣을 수 없습니다.'));
   const edits = [];
   p.nodes.forEach((nd, i) => {
     if (nd.virtual) return;
@@ -404,7 +406,7 @@ async function readText(zip, path, limit = 8 * 1024 * 1024) {
   const f = zip.file(path);
   if (!f) return null;
   const u8 = await f.async('uint8array');
-  if (u8.length > limit) throw userError('너무 큰 구조 파일 ' + path, '이 책의 구조 파일(' + path + ')이 너무 큽니다.');
+  if (u8.length > limit) throw userError('너무 큰 구조 파일 ' + path, t('이 책의 구조 파일({path})이 너무 큽니다.', { path }));
   return new TextDecoder('utf-8').decode(u8);
 }
 function isXhtml(item) {
@@ -416,17 +418,17 @@ export async function openEpub(bytes) {
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch (e) {
-    throw userError('epub zip 읽기 실패: ' + (e && e.message), 'epub 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.');
+    throw userError('epub zip 읽기 실패: ' + (e && e.message), t('epub 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.'));
   }
   // 암호화(DRM) 확인: 글꼴 난독화(IDPF, Adobe)만 허용한다
   const enc = await readText(zip, 'META-INF/encryption.xml');
   if (enc) {
     const algs = [...enc.matchAll(/Algorithm\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
     const ok = (a) => a === 'http://www.idpf.org/2008/embedding' || a === 'http://ns.adobe.com/pdf/enc#RC';
-    if (algs.some((a) => !ok(a))) throw userError('암호화 epub', '암호(DRM)가 걸린 전자책은 열 수 없습니다.');
+    if (algs.some((a) => !ok(a))) throw userError('암호화 epub', t('암호(DRM)가 걸린 전자책은 열 수 없습니다.'));
   }
   const container = await readText(zip, 'META-INF/container.xml');
-  if (!container) throw userError('container.xml 없음', 'epub 구조를 찾지 못했습니다(META-INF/container.xml 없음). 파일이 손상되었거나 epub 이 아닙니다.');
+  if (!container) throw userError('container.xml 없음', t('epub 구조를 찾지 못했습니다(META-INF/container.xml 없음). 파일이 손상되었거나 epub 이 아닙니다.'));
   let opfPath = null;
   for (const t of tokenize(container)) {
     if ((t.type === 'self' || t.type === 'open') && t.name === 'rootfile') {
@@ -438,9 +440,9 @@ export async function openEpub(bytes) {
       }
     }
   }
-  if (!opfPath) throw userError('rootfile 없음', 'epub 구조를 찾지 못했습니다(OPF 위치 없음).');
+  if (!opfPath) throw userError('rootfile 없음', t('epub 구조를 찾지 못했습니다(OPF 위치 없음).'));
   const opfXml = await readText(zip, opfPath);
-  if (opfXml === null) throw userError('OPF 없음 ' + opfPath, 'epub 구조를 찾지 못했습니다(' + opfPath + ' 없음).');
+  if (opfXml === null) throw userError('OPF 없음 ' + opfPath, t('epub 구조를 찾지 못했습니다({path} 없음).', { path: opfPath }));
   const opf = parseOpf(opfXml);
 
   // 장 목록 = spine 순서
@@ -452,7 +454,7 @@ export async function openEpub(bytes) {
     if (!r || !zip.file(r.path)) continue;
     chapters.push({ index: chapters.length, path: r.path, title: '', linear: ref.linear });
   }
-  if (!chapters.length) throw userError('spine 비어 있음', '읽을 수 있는 장(본문)이 없는 epub 입니다.');
+  if (!chapters.length) throw userError('spine 비어 있음', t('읽을 수 있는 장(본문)이 없는 epub 입니다.'));
   const byPath = new Map();
   chapters.forEach((c) => { if (!byPath.has(c.path)) byPath.set(c.path, c); });
 
@@ -493,7 +495,7 @@ export async function openEpub(bytes) {
     const c = chapters[e.chapter];
     if (!c.title && e.title) c.title = e.title;
   }
-  chapters.forEach((c) => { if (!c.title) c.title = '장 ' + (c.index + 1); });
+  chapters.forEach((c) => { if (!c.title) c.title = t('장 {n}', { n: c.index + 1 }); });
   for (const e of toc) if (!e.title) e.title = chapters[e.chapter].title;
 
   return { zip, opfPath, title: opf.title, lang: opf.lang, version: opf.version, tocKind, chapters, toc, cache: new Map(), dirty: false, originalBytes: bytes };
@@ -510,7 +512,7 @@ export async function loadChapter(model, i) {
   if (u8.length > MAX_CHAPTER_BYTES) {
     st.tooLarge = true;
     st.readOnly = true;
-    st.reason = '장이 너무 커서 보기를 생략했습니다(' + Math.round(u8.length / 1048576) + 'MB).';
+    st.reason = t('장이 너무 커서 보기를 생략했습니다({mb}MB).', { mb: Math.round(u8.length / 1048576) });
   } else {
     let text = null;
     try {
@@ -518,14 +520,14 @@ export async function loadChapter(model, i) {
     } catch { /* UTF-8 이 아님 */ }
     if (text === null) {
       st.readOnly = true;
-      st.reason = '글자 인코딩이 UTF-8 이 아니어서 보기만 가능합니다.';
+      st.reason = t('글자 인코딩이 UTF-8 이 아니어서 보기만 가능합니다.');
       const le = u8[0] === 0xff && u8[1] === 0xfe;
       text = new TextDecoder(le ? 'utf-16le' : u8[0] === 0xfe && u8[1] === 0xff ? 'utf-16be' : 'utf-8').decode(u8);
     } else {
       const m = /^\ufeff?\s*<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(text);
       if (m && !/^utf-?8$/i.test(m[1])) {
         st.readOnly = true;
-        st.reason = '글자 인코딩(' + m[1] + ')이 UTF-8 이 아니어서 보기만 가능합니다.';
+        st.reason = t('글자 인코딩({enc})이 UTF-8 이 아니어서 보기만 가능합니다.', { enc: m[1] });
       }
     }
     st.xml = text;
@@ -537,7 +539,7 @@ export async function loadChapter(model, i) {
 
 export async function setParagraph(model, i, idx, text) {
   const st = await loadChapter(model, i);
-  if (st.readOnly) throw userError('읽기 전용 장', st.reason || '이 장은 고칠 수 없습니다.');
+  if (st.readOnly) throw userError('읽기 전용 장', st.reason || t('이 장은 고칠 수 없습니다.'));
   const next = replaceParagraph(st.xml, idx, text);
   if (next === st.xml) return false;
   st.xml = next;

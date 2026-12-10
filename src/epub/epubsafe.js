@@ -4,6 +4,7 @@
 // - 링크: 책 안 다른 장 -> data-ep-path/data-ep-frag(눌러서 이동), http/https/mailto -> 새 창, 그 외는 글자만.
 // - 문단 목록(epubmodel 의 scanChapter 와 같은 규칙)을 같이 만들어 눌러서 수정할 문단을 연결한다.
 import { BLOCK, SKIP, normalizeText, resolveHref } from './epubmodel.js';
+import { t } from '../common/i18n.js';
 
 const ALLOWED = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'b', 'i', 'u', 's', 'sub', 'sup', 'small', 'cite', 'q', 'abbr', 'code', 'kbd', 'samp', 'var', 'mark', 'del', 'ins',
   'ruby', 'rt', 'rp', 'br', 'hr', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'a', 'img', 'blockquote', 'pre',
@@ -60,7 +61,7 @@ export function renderChapter(xhtml, opts) {
         } else {
           const sp = document.createElement('span');
           sp.className = 'ep-noimg';
-          sp.textContent = '[그림' + (n.getAttribute('alt') ? ': ' + String(n.getAttribute('alt')).slice(0, 80) : '') + ']';
+          sp.textContent = (n.getAttribute('alt') ? t('[그림: {alt}]', { alt: String(n.getAttribute('alt')).slice(0, 80) }) : t('[그림]'));
           dst.appendChild(sp);
         }
         continue;

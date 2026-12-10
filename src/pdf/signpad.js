@@ -1,3 +1,4 @@
+import { t } from '../common/i18n.js';
 // 손가락(또는 마우스)으로 그리는 서명판. 확인하면 투명 배경 PNG 와 크기(px)를 돌려준다.
 // 취소하거나 아무것도 그리지 않으면 null.
 const PAD_W = 320;
@@ -15,16 +16,16 @@ function el(tag, attrs = {}, text) {
 export function openSignaturePad() {
   return new Promise((resolve) => {
     const overlay = el('div', { class: 'overlay', id: 'sig-dialog' });
-    const sheet = el('section', { class: 'sheet', role: 'dialog', 'aria-label': '서명' });
+    const sheet = el('section', { class: 'sheet', role: 'dialog', 'aria-label': t('서명') });
     const head = el('header');
-    head.appendChild(el('h2', {}, '서명 (손가락으로 그리세요)'));
+    head.appendChild(el('h2', {}, t('서명 (손가락으로 그리세요)')));
     sheet.appendChild(head);
-    const canvas = el('canvas', { id: 'sig-canvas', class: 'sig-canvas', width: String(PAD_W), height: String(PAD_H), 'aria-label': '서명 그리기 영역' });
+    const canvas = el('canvas', { id: 'sig-canvas', class: 'sig-canvas', width: String(PAD_W), height: String(PAD_H), 'aria-label': t('서명 그리기 영역') });
     sheet.appendChild(canvas);
     const row = el('div', { class: 'dialog-row' });
-    const bClear = el('button', { type: 'button', id: 'sig-clear' }, '지우기');
-    const bCancel = el('button', { type: 'button', id: 'sig-cancel' }, '취소');
-    const bOk = el('button', { type: 'button', id: 'sig-ok', class: 'primary' }, '확인');
+    const bClear = el('button', { type: 'button', id: 'sig-clear' }, t('지우기'));
+    const bCancel = el('button', { type: 'button', id: 'sig-cancel' }, t('취소'));
+    const bOk = el('button', { type: 'button', id: 'sig-ok', class: 'primary' }, t('확인'));
     row.append(bClear, bCancel, bOk);
     sheet.appendChild(row);
     overlay.appendChild(sheet);

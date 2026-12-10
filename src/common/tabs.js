@@ -1,5 +1,6 @@
 // 탭 상태 논리(화면과 무관한 순수 함수). main.js 가 화면을 맡고, 여기서는 목록·활성·변경 여부·한도만 다룬다.
 // 탭 객체는 { id, name, size, dirty } 이고 main.js 가 pane, viewer 같은 항목을 더 붙여도 된다.
+import { t } from './i18n.js';
 export const MAX_TABS = 6;
 export const MAX_TOTAL_BYTES = 300 * 1024 * 1024;
 
@@ -18,10 +19,10 @@ export function totalBytes(state) {
 export function canOpen(state, size, { maxTabs = MAX_TABS, maxBytes = MAX_TOTAL_BYTES } = {}) {
   const n = Number.isFinite(size) && size > 0 ? size : 0;
   if (state.tabs.length >= maxTabs) {
-    return { ok: false, reason: 'tabs', message: '문서는 한 번에 ' + maxTabs + '개까지 열 수 있습니다. 탭을 닫고 다시 열어 주세요.' };
+    return { ok: false, reason: 'tabs', message: t('문서는 한 번에 {max}개까지 열 수 있습니다. 탭을 닫고 다시 열어 주세요.', { max: maxTabs }) };
   }
   if (totalBytes(state) + n > maxBytes) {
-    return { ok: false, reason: 'bytes', message: '열려 있는 문서가 너무 큽니다(합계 ' + fmtMB(totalBytes(state) + n) + ', 최대 ' + fmtMB(maxBytes) + '). 탭을 닫고 다시 열어 주세요.' };
+    return { ok: false, reason: 'bytes', message: t('열려 있는 문서가 너무 큽니다(합계 {total}, 최대 {max}). 탭을 닫고 다시 열어 주세요.', { total: fmtMB(totalBytes(state) + n), max: fmtMB(maxBytes) }) };
   }
   return { ok: true, reason: '', message: '' };
 }

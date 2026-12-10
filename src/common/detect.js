@@ -1,6 +1,8 @@
 // 형식 판별 모듈. DOM에 의존하지 않아 Node 단위 시험에서도 그대로 쓴다.
 // 확장자와 파일 내용(시그니처)을 함께 보고, 서로 다르면 열지 않고 오류를 돌려준다.
 
+import { t } from './i18n.js';
+
 // 확장자 -> 앱이 다루는 형식
 export const EXT_MAP = {
   txt: 'txt',
@@ -29,24 +31,24 @@ export const EXT_MAP = {
 };
 
 export const KIND_LABEL = {
-  txt: '텍스트',
-  md: '마크다운',
+  txt: t('텍스트'),
+  md: t('마크다운'),
   html: 'HTML',
   pdf: 'PDF',
-  xlsx: '엑셀(xlsx)',
-  pptx: '파워포인트(pptx)',
-  hwpx: '한글(HWPX)',
-  hwp: '한글(HWP)',
-  ole: 'OLE 복합 문서(구형 오피스, HWP 포함)',
-  docx: '워드(docx)',
-  epub: '전자책(epub)',
-  xmind: '마인드맵(xmind)',
-  drawio: 'drawio 도형',
-  excalidraw: '화이트보드(excalidraw)',
-  mermaid: 'Mermaid 다이어그램',
-  zip: '알 수 없는 zip 압축 파일',
-  binary: '바이너리(글자 아닌 데이터)',
-  empty: '빈 파일',
+  xlsx: t('엑셀(xlsx)'),
+  pptx: t('파워포인트(pptx)'),
+  hwpx: t('한글(HWPX)'),
+  hwp: t('한글(HWP)'),
+  ole: t('OLE 복합 문서(구형 오피스, HWP 포함)'),
+  docx: t('워드(docx)'),
+  epub: t('전자책(epub)'),
+  xmind: t('마인드맵(xmind)'),
+  drawio: t('drawio 도형'),
+  excalidraw: t('화이트보드(excalidraw)'),
+  mermaid: t('Mermaid 다이어그램'),
+  zip: t('알 수 없는 zip 압축 파일'),
+  binary: t('바이너리(글자 아닌 데이터)'),
+  empty: t('빈 파일'),
 };
 
 export function extOf(name) {
@@ -154,12 +156,12 @@ export function drawioRoot(bytes) {
 export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const ext = extOf(name);
   if (typeof maxBytes === 'number' && size > maxBytes) {
-    return { ok: false, code: 'too_large', ext, message: '파일이 너무 큽니다. 열 수 있는 최대 크기를 넘었습니다.' };
+    return { ok: false, code: 'too_large', ext, message: t('파일이 너무 큽니다. 열 수 있는 최대 크기를 넘었습니다.') };
   }
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
-    const shown = ext ? '.' + ext : '(확장자 없음)';
-    return { ok: false, code: 'unsupported_ext', ext, message: '지원하지 않는 파일 형식입니다: ' + shown + '. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), excalidraw(화이트보드), hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.' };
+    const shown = ext ? '.' + ext : t('(확장자 없음)');
+    return { ok: false, code: 'unsupported_ext', ext, message: t('지원하지 않는 파일 형식입니다: {shown}. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), excalidraw(화이트보드), hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.', { shown }) };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
@@ -169,14 +171,14 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
     const root = kind === 'txt' ? drawioRoot(bytes) : '';
     match = root === 'mxfile' || (ext !== 'xml' && root === 'mxGraphModel');
     if (!match && kind === 'txt') {
-      return { ok: false, code: 'mismatch', ext, contentKind: kind, message: ext === 'xml' ? '이 XML 파일은 drawio 파일(루트가 mxfile)이 아니라 열 수 없습니다. 지원하는 XML 은 drawio 뿐입니다.' : '확장자(.' + ext + ')와 파일 내용이 서로 다릅니다. drawio 파일이 아닙니다.' };
+      return { ok: false, code: 'mismatch', ext, contentKind: kind, message: ext === 'xml' ? t('이 XML 파일은 drawio 파일(루트가 mxfile)이 아니라 열 수 없습니다. 지원하는 XML 은 drawio 뿐입니다.') : t('확장자(.{ext})와 파일 내용이 서로 다릅니다. drawio 파일이 아닙니다.', { ext }) };
     }
   }
   else if (extFormat === 'excalidraw') {
     // 화이트보드: 글 파일이면서 첫 글자가 { (BOM, 공백 허용). 내용 검사(type)는 열 때 한다.
     const head = kind === 'txt' ? new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.length, 64))) : '';
     match = /^﻿?\s*\{/.test(head);
-    if (!match) return { ok: false, code: 'mismatch', ext, contentKind: kind, message: '확장자(.' + ext + ')와 파일 내용이 서로 다릅니다. Excalidraw 파일(JSON)이 아닙니다.' };
+    if (!match) return { ok: false, code: 'mismatch', ext, contentKind: kind, message: t('확장자(.{ext})와 파일 내용이 서로 다릅니다. Excalidraw 파일(JSON)이 아닙니다.', { ext }) };
   }
   else if (extFormat === 'hwp') match = kind === 'ole';
   else match = kind === extFormat;
@@ -187,7 +189,7 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
       code: 'mismatch',
       ext,
       contentKind: kind,
-      message: '확장자(.' + ext + ')와 파일 내용(' + label + ')이 서로 다릅니다. 파일 이름의 확장자를 확인해 주세요.',
+      message: t('확장자(.{ext})와 파일 내용({label})이 서로 다릅니다. 파일 이름의 확장자를 확인해 주세요.', { ext, label }),
     };
   }
   return { ok: true, format: extFormat, ext, contentKind: kind };

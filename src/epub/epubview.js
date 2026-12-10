@@ -3,6 +3,7 @@
 import { openEpub, loadChapter, setParagraph, saveEpub, readImage, resolveHref, EPUB_MIME } from './epubmodel.js';
 import { renderChapter, bindParagraphs } from './epubsafe.js';
 import { formatSize } from '../common/fileio.js';
+import { t } from '../common/i18n.js';
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
@@ -21,21 +22,21 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
   let disposed = false;
 
   const root = el('div', { class: 'ep-root', id: 'ep-root' });
-  const info = el('div', { class: 'fileinfo', id: 'ep-info' }, name + ' | ' + (model.title ? model.title + ' | ' : '') + '장 ' + N + '개 | 목차 ' + model.toc.length + '개 | ' + formatSize(bytes.length));
-  const notice = el('div', { class: 'notice', id: 'ep-notice' }, '글자만 수정할 수 있습니다. 문단을 누르면 고칠 수 있고, 그림\u00b7서식\u00b7책의 글꼴과 색은 바꾸지 않습니다(책의 CSS 는 적용하지 않고 외부 주소는 불러오지 않습니다).');
+  const info = el('div', { class: 'fileinfo', id: 'ep-info' }, name + ' | ' + (model.title ? model.title + ' | ' : '') + t('장 {n}개', { n: N }) + ' | ' + t('목차 {n}개', { n: model.toc.length }) + ' | ' + formatSize(bytes.length));
+  const notice = el('div', { class: 'notice', id: 'ep-notice' }, t('글자만 수정할 수 있습니다. 문단을 누르면 고칠 수 있고, 그림\u00b7서식\u00b7책의 글꼴과 색은 바꾸지 않습니다(책의 CSS 는 적용하지 않고 외부 주소는 불러오지 않습니다).'));
   const nav = el('div', { class: 'ep-nav', id: 'ep-nav' });
-  const bToc = el('button', { type: 'button', id: 'ep-toc-btn', 'aria-expanded': 'false', 'aria-controls': 'ep-toc' }, '목차');
-  const bPrev = el('button', { type: 'button', id: 'ep-prev' }, '이전 장');
+  const bToc = el('button', { type: 'button', id: 'ep-toc-btn', 'aria-expanded': 'false', 'aria-controls': 'ep-toc' }, t('목차'));
+  const bPrev = el('button', { type: 'button', id: 'ep-prev' }, t('이전 장'));
   const pos = el('span', { class: 'ep-pos', id: 'ep-pos', role: 'status' });
-  const bNext = el('button', { type: 'button', id: 'ep-next' }, '다음 장');
+  const bNext = el('button', { type: 'button', id: 'ep-next' }, t('다음 장'));
   nav.append(bToc, bPrev, pos, bNext);
   const tocBox = el('div', { class: 'ep-toc', id: 'ep-toc', hidden: '' });
-  const body = el('div', { class: 'ep-body', id: 'ep-body', 'aria-label': '장 본문' });
+  const body = el('div', { class: 'ep-body', id: 'ep-body', 'aria-label': t('장 본문') });
   const fbar = el('div', { class: 'ep-edit' });
-  const input = el('textarea', { class: 'ep-input', id: 'ep-input', rows: '3', 'aria-label': '문단 글자', spellcheck: 'false', enterkeyhint: 'done', placeholder: '고칠 문단을 눌러 주세요' });
+  const input = el('textarea', { class: 'ep-input', id: 'ep-input', rows: '3', 'aria-label': t('문단 글자'), spellcheck: 'false', enterkeyhint: 'done', placeholder: t('고칠 문단을 눌러 주세요') });
   const btns = el('div', { class: 'ep-edit-btns' });
-  const btnOk = el('button', { type: 'button', id: 'ep-ok', class: 'accent' }, '확인');
-  const btnCancel = el('button', { type: 'button', id: 'ep-cancel' }, '취소');
+  const btnOk = el('button', { type: 'button', id: 'ep-ok', class: 'accent' }, t('확인'));
+  const btnCancel = el('button', { type: 'button', id: 'ep-cancel' }, t('취소'));
   btns.append(btnOk, btnCancel);
   fbar.append(input, btns);
   const status = el('div', { class: 'xl-status', id: 'ep-status', role: 'status' });
@@ -121,7 +122,7 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
     if (!st.readOnly) bindParagraphs(res.domParas, st.paras, res.fragment);
     else status.textContent = st.reason;
     if (!body.firstChild || !body.textContent.trim()) {
-      if (!body.querySelector('img')) body.appendChild(el('p', { class: 'fileinfo' }, '이 장에는 보여 줄 글자가 없습니다.'));
+      if (!body.querySelector('img')) body.appendChild(el('p', { class: 'fileinfo' }, t('이 장에는 보여 줄 글자가 없습니다.')));
     }
     body.scrollTop = keepScroll || 0;
     if (frag) scrollToFrag(frag);
@@ -167,25 +168,25 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
   }
   async function commit() {
     if (sel < 0) {
-      status.textContent = '고칠 문단을 먼저 눌러 주세요.';
+      status.textContent = t('고칠 문단을 먼저 눌러 주세요.');
       return;
     }
     const st = await loadChapter(model, cur);
     if (input.value.replace(/[\r\n]+/g, ' ') === st.paras[sel].text) {
-      status.textContent = '바뀐 내용이 없습니다.';
+      status.textContent = t('바뀐 내용이 없습니다.');
       return;
     }
     const keep = body.scrollTop;
     try {
       await setParagraph(model, cur, sel, input.value);
     } catch (e) {
-      status.textContent = (e && e.userMessage) || '이 문단을 고치지 못했습니다.';
+      status.textContent = (e && e.userMessage) || t('이 문단을 고치지 못했습니다.');
       status.classList.add('err');
       return;
     }
     setSaveEnabled(true);
     await draw(cur, st, '', keep);
-    status.textContent = '문단을 바꿨습니다.';
+    status.textContent = t('문단을 바꿨습니다.');
     input.blur();
   }
   btnOk.addEventListener('click', commit);
@@ -201,7 +202,7 @@ export async function mountEpub(container, { name, bytes, setSaveEnabled, starte
     const st = await loadChapter(model, cur);
     input.value = sel >= 0 && st.paras[sel] ? st.paras[sel].text : '';
     input.blur();
-    status.textContent = '편집을 취소했습니다.';
+    status.textContent = t('편집을 취소했습니다.');
   });
 
   await go(0);

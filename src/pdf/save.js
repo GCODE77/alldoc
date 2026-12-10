@@ -8,6 +8,7 @@
 //   { type:'signature', page, x, yTop, width, height, png:Uint8Array }  손글씨 서명 (PNG 이미지 삽입)
 //
 // page 는 0부터 시작한다.
+import { t } from '../common/i18n.js';
 import { PDFDocument, PDFHexString, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 
@@ -57,7 +58,7 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
   let font = null;
   for (const it of items) {
     const page = pages[it.page];
-    if (!page) throw new Error('없는 페이지입니다: ' + (it.page + 1));
+    if (!page) throw new Error(t('없는 페이지입니다: {n}', { n: it.page + 1 }));
     if (it.type === 'text') {
       if (!font) font = await doc.embedFont(fontBytes, { subset });
       const lines = String(it.text).split('\n');
@@ -74,7 +75,7 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
       const img = await doc.embedPng(it.png);
       page.drawImage(img, { x: it.x, y: it.yTop - it.height, width: it.width, height: it.height });
     } else {
-      throw new Error('알 수 없는 편집 항목: ' + it.type);
+      throw new Error(t('알 수 없는 편집 항목: {type}', { type: it.type }));
     }
   }
   return await doc.save();

@@ -1,6 +1,7 @@
 // 화이트보드(.excalidraw JSON) 모델 (13단계). DOM 에 의존하지 않아 node 시험에서 그대로 쓴다.
 // 원칙: 원본 JSON 의 모든 필드를 그대로 들고 있고, 사용자가 건드린 요소만 바꾼다. 지운 요소(isDeleted)와 모르는 요소도 저장 때 그대로 나간다.
 // 요소 수 정의: elements 배열에서 isDeleted 가 true 가 아닌 객체 전부(글, 도형, 선, 그림, 모르는 종류 포함, 도형 안 글 포함).
+import { t } from '../common/i18n.js';
 export const WB_MIME = 'application/vnd.excalidraw+json';
 export const MAX_BYTES = 16 * 1024 * 1024;
 export const MAX_ELEMENTS = 20000;
@@ -47,13 +48,13 @@ export function isLive(el) {
 }
 
 export function openWhiteboard(bytes, name = '') {
-  if (!(bytes instanceof Uint8Array)) throw fail('파일을 읽지 못했습니다.');
-  if (bytes.length > MAX_BYTES) throw fail('화이트보드 파일이 너무 큽니다(최대 16MB).');
+  if (!(bytes instanceof Uint8Array)) throw fail(t('파일을 읽지 못했습니다.'));
+  if (bytes.length > MAX_BYTES) throw fail(t('화이트보드 파일이 너무 큽니다(최대 16MB).'));
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw fail('UTF-8 글자로 된 파일이 아니라 열 수 없습니다.');
+    throw fail(t('UTF-8 글자로 된 파일이 아니라 열 수 없습니다.'));
   }
   const bom = text.charCodeAt(0) === 0xfeff;
   if (bom) text = text.slice(1);
@@ -61,12 +62,12 @@ export function openWhiteboard(bytes, name = '') {
   try {
     data = JSON.parse(text);
   } catch {
-    throw fail('화이트보드 파일(JSON)이 손상되어 열 수 없습니다.');
+    throw fail(t('화이트보드 파일(JSON)이 손상되어 열 수 없습니다.'));
   }
-  if (!isObj(data)) throw fail('화이트보드 파일이 아닙니다(최상위가 객체가 아님).');
-  if (data.type !== 'excalidraw') throw fail('Excalidraw 파일이 아닙니다(type 이 excalidraw 가 아님).');
-  if (!Array.isArray(data.elements)) throw fail('Excalidraw 파일에 elements 목록이 없습니다.');
-  if (data.elements.length > MAX_ELEMENTS) throw fail('요소가 너무 많아 열 수 없습니다(최대 ' + MAX_ELEMENTS + '개).');
+  if (!isObj(data)) throw fail(t('화이트보드 파일이 아닙니다(최상위가 객체가 아님).'));
+  if (data.type !== 'excalidraw') throw fail(t('Excalidraw 파일이 아닙니다(type 이 excalidraw 가 아님).'));
+  if (!Array.isArray(data.elements)) throw fail(t('Excalidraw 파일에 elements 목록이 없습니다.'));
+  if (data.elements.length > MAX_ELEMENTS) throw fail(t('요소가 너무 많아 열 수 없습니다(최대 {max}개).', { max: MAX_ELEMENTS }));
   const indent = /^\{\r?\n(\t| +)"/.exec(text);
   const eol = /\r\n/.test(text.slice(0, 2000)) ? '\r\n' : '\n';
   return new Whiteboard(data, { bom, indent: indent ? (indent[1] === '\t' ? '\t' : indent[1].length) : 0, eol, name });

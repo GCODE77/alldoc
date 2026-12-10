@@ -1,4 +1,5 @@
 // Mermaid(.mmd, .mermaid) 뷰어: 편집 글상자 + 미리보기 전환. mermaid 는 미리보기를 처음 열 때만 내려받는다.
+import { t } from '../common/i18n.js';
 import { mountSourceView } from '../common/srcview.js';
 import { renderMermaid } from './mermaidrender.js';
 import { treeToDom } from './mermaidsafe.js';
@@ -16,7 +17,7 @@ export function mountMermaid(container, ctx) {
       const msg = document.createElement('p');
       msg.className = 'notice';
       msg.id = 'mmd-status';
-      msg.textContent = '그림을 만드는 중…';
+      msg.textContent = t('그림을 만드는 중…');
       box.appendChild(msg);
       renderMermaid(text).then(
         (tree) => {
@@ -29,7 +30,7 @@ export function mountMermaid(container, ctx) {
         (e) => {
           if (cancelled) return;
           state.tree = null;
-          msg.textContent = (e && e.userMessage) || '그림을 만들지 못했습니다.';
+          msg.textContent = (e && e.userMessage) || t('그림을 만들지 못했습니다.');
           msg.classList.add('err');
           box.dataset.state = 'error';
         },

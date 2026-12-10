@@ -1,6 +1,7 @@
 // 화이트보드 뷰어 (13단계): 도형을 눌러 선택 -> 글 고치기, 끌어서 이동, 펜으로 그리기, 삭제(확인), 되돌리기(100단계), 확대·축소·화면에 맞추기.
 // 마인드맵·drawio 뷰어와 같은 계약: 보이는 탭에서만 그리고(onShow), 숨기면 SVG 를 비운다(onHide, 편집 상태는 모델에 남음).
 // 입력은 pointer events 하나로 마우스·터치·펜을 다룬다. 요소 위에서는 touch-action:none(끌기), 빈 곳에서는 스크롤, 펜 모드에서는 어디서나 none.
+import { t } from '../common/i18n.js';
 import { openWhiteboard, WB_MIME } from './wbmodel.js';
 import { layoutScene, buildWhiteboardSvg } from './wbsvg.js';
 import { svgEl } from '../common/svgsafe.js';
@@ -16,7 +17,7 @@ function el(tag, attrs = {}, text) {
 const ZMIN = 0.05;
 const ZMAX = 4;
 const DRAG_PX = 5;
-const KIND = { rectangle: '사각형', ellipse: '타원', diamond: '마름모', line: '선', arrow: '화살표', text: '글', freedraw: '손그림', image: '그림', frame: '틀' };
+const KIND = { rectangle: t('사각형'), ellipse: t('타원'), diamond: t('마름모'), line: t('선'), arrow: t('화살표'), text: t('글'), freedraw: t('손그림'), image: t('그림'), frame: t('틀') };
 
 export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, startedAt }) {
   const model = openWhiteboard(bytes, name);
@@ -36,29 +37,29 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
   const types = model.countByType();
   const info = el('div', { class: 'fileinfo', id: 'wb-info' });
   const setInfo = () => {
-    info.textContent = name + ' | 화이트보드 | 요소 ' + model.count() + '개 | ' + formatSize(bytes.length);
+    info.textContent = name + ' | ' + t('화이트보드') + ' | ' + t('요소 {n}개', { n: model.count() }) + ' | ' + formatSize(bytes.length);
   };
   setInfo();
   root.appendChild(info);
-  root.appendChild(el('div', { class: 'notice', id: 'wb-note' }, '사각형, 타원, 마름모, 선, 화살표, 글, 손그림을 그립니다. 그림, 틀 등 그 밖의 요소는 회색 상자로 보이며 저장해도 그대로입니다. 도형을 누르면 글을 고치고, 끌면 옮기며(안의 글과 화살표 끝이 따라옴), 펜으로 그릴 수 있습니다. 손그림 느낌과 원본 글꼴은 쓰지 않아 모양이 조금 다를 수 있습니다.'));
+  root.appendChild(el('div', { class: 'notice', id: 'wb-note' }, t('사각형, 타원, 마름모, 선, 화살표, 글, 손그림을 그립니다. 그림, 틀 등 그 밖의 요소는 회색 상자로 보이며 저장해도 그대로입니다. 도형을 누르면 글을 고치고, 끌면 옮기며(안의 글과 화살표 끝이 따라옴), 펜으로 그릴 수 있습니다. 손그림 느낌과 원본 글꼴은 쓰지 않아 모양이 조금 다를 수 있습니다.')));
 
   const bar = el('div', { class: 'mm-bar', id: 'wb-bar' });
-  const bSel = el('button', { type: 'button', id: 'wb-mode-select', 'aria-pressed': 'true' }, '선택·이동');
-  const bPen = el('button', { type: 'button', id: 'wb-mode-pen', 'aria-pressed': 'false' }, '펜');
-  const bUndo = el('button', { type: 'button', id: 'wb-undo' }, '되돌리기');
-  const bOut = el('button', { type: 'button', id: 'wb-zoom-out', 'aria-label': '축소' }, '−');
-  const bIn = el('button', { type: 'button', id: 'wb-zoom-in', 'aria-label': '확대' }, '+');
-  const bFit = el('button', { type: 'button', id: 'wb-fit' }, '화면에 맞추기');
+  const bSel = el('button', { type: 'button', id: 'wb-mode-select', 'aria-pressed': 'true' }, t('선택·이동'));
+  const bPen = el('button', { type: 'button', id: 'wb-mode-pen', 'aria-pressed': 'false' }, t('펜'));
+  const bUndo = el('button', { type: 'button', id: 'wb-undo' }, t('되돌리기'));
+  const bOut = el('button', { type: 'button', id: 'wb-zoom-out', 'aria-label': t('축소') }, '−');
+  const bIn = el('button', { type: 'button', id: 'wb-zoom-in', 'aria-label': t('확대') }, '+');
+  const bFit = el('button', { type: 'button', id: 'wb-fit' }, t('화면에 맞추기'));
   const zl = el('span', { class: 'mm-zl', id: 'wb-zl', role: 'status' }, '100%');
   bar.append(bSel, bPen, bUndo, bOut, zl, bIn, bFit);
-  const scroll = el('div', { class: 'mm-scroll wb-scroll', id: 'wb-scroll', tabindex: '0', 'aria-label': '화이트보드 화면(스크롤로 이동)' });
+  const scroll = el('div', { class: 'mm-scroll wb-scroll', id: 'wb-scroll', tabindex: '0', 'aria-label': t('화이트보드 화면(스크롤로 이동)') });
 
   const edit = el('div', { class: 'mm-edit', id: 'wb-edit' });
-  const selLabel = el('div', { class: 'mm-sel', id: 'wb-sel' }, '고칠 도형이나 글을 눌러 주세요');
-  const input = el('textarea', { class: 'mm-input', id: 'wb-input', rows: '2', 'aria-label': '도형 글', spellcheck: 'false', placeholder: '글이 있는 도형을 누르면 글이 여기 나옵니다' });
+  const selLabel = el('div', { class: 'mm-sel', id: 'wb-sel' }, t('고칠 도형이나 글을 눌러 주세요'));
+  const input = el('textarea', { class: 'mm-input', id: 'wb-input', rows: '2', 'aria-label': t('도형 글'), spellcheck: 'false', placeholder: t('글이 있는 도형을 누르면 글이 여기 나옵니다') });
   const row = el('div', { class: 'mm-edit-btns' });
-  const bOk = el('button', { type: 'button', id: 'wb-ok', class: 'accent' }, '글 고치기');
-  const bDel = el('button', { type: 'button', id: 'wb-del' }, '삭제');
+  const bOk = el('button', { type: 'button', id: 'wb-ok', class: 'accent' }, t('글 고치기'));
+  const bDel = el('button', { type: 'button', id: 'wb-del' }, t('삭제'));
   row.append(bOk, bDel);
   edit.append(selLabel, input, row);
   const status = el('div', { class: 'xl-status', id: 'wb-status', role: 'status' });
@@ -79,13 +80,13 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
     input.disabled = !canText;
     bDel.disabled = !live;
     bUndo.disabled = !model.canUndo;
-    bUndo.textContent = model.canUndo ? '되돌리기' : '되돌리기';
+    bUndo.textContent = t('되돌리기');
     bSel.setAttribute('aria-pressed', String(mode === 'select'));
     bPen.setAttribute('aria-pressed', String(mode === 'pen'));
     bSel.classList.toggle('accent', mode === 'select');
     bPen.classList.toggle('accent', mode === 'pen');
     scroll.classList.toggle('wb-pen', mode === 'pen');
-    selLabel.textContent = !live ? '고칠 도형이나 글을 눌러 주세요' : '선택: ' + (KIND[s.type] || '요소(' + String(s.type).slice(0, 20) + ')') + (canText ? ' "' + model.getText(s).replace(/\s+/g, ' ').slice(0, 30) + '"' : ' (글 없음)');
+    selLabel.textContent = !live ? t('고칠 도형이나 글을 눌러 주세요') : t('선택: {kind}', { kind: KIND[s.type] || t('요소({type})', { type: String(s.type).slice(0, 20) }) }) + (canText ? ' "' + model.getText(s).replace(/\s+/g, ' ').slice(0, 30) + '"' : t(' (글 없음)'));
   }
   function afterChange() {
     setSaveEnabled(model.dirty);
@@ -147,19 +148,19 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
   function setMode(m) {
     mode = m;
     updateButtons();
-    say(m === 'pen' ? '펜 모드: 화면을 손가락이나 마우스로 그으면 선이 추가됩니다. 스크롤은 선택 모드에서 하세요.' : '');
+    say(m === 'pen' ? t('펜 모드: 화면을 손가락이나 마우스로 그으면 선이 추가됩니다. 스크롤은 선택 모드에서 하세요.') : '');
   }
   bSel.addEventListener('click', () => setMode('select'));
   bPen.addEventListener('click', () => setMode('pen'));
   bUndo.addEventListener('click', () => {
-    if (!model.undo()) return say('되돌릴 내용이 없습니다.');
+    if (!model.undo()) return say(t('되돌릴 내용이 없습니다.'));
     input.value = '';
     const s = selEl();
     if (s && s.isDeleted !== true && model.canEditText(s)) input.value = model.getText(s);
     afterChange();
     draw({ keep: 'same' });
     updateButtons();
-    say('되돌렸습니다.');
+    say(t('되돌렸습니다.'));
   });
 
   // ---- 포인터(마우스·터치·펜) ----
@@ -234,7 +235,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
         afterChange();
         draw({ keep: 'same' });
         updateButtons();
-        say('선을 추가했습니다.');
+        say(t('선을 추가했습니다.'));
       }
     } else if (g.kind === 'maybe-move') {
       if (cancel) {
@@ -247,7 +248,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
         const target = model.elements[g.idx];
         if (model.move(target, dx, dy)) {
           afterChange();
-          say('옮겼습니다.');
+          say(t('옮겼습니다.'));
         }
         selIdx = g.idx;
         input.value = model.canEditText(target) ? model.getText(target) : '';
@@ -269,18 +270,18 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
 
   function commit() {
     const s = selEl();
-    if (!s) return say('고칠 도형이나 글을 먼저 눌러 주세요.', true);
+    if (!s) return say(t('고칠 도형이나 글을 먼저 눌러 주세요.'), true);
     let changed;
     try {
       changed = model.setText(s, input.value);
     } catch (err) {
-      return say((err && err.userMessage) || '이 요소를 고치지 못했습니다.', true);
+      return say((err && err.userMessage) || t('이 요소를 고치지 못했습니다.'), true);
     }
-    if (!changed) return say('바뀐 내용이 없습니다.');
+    if (!changed) return say(t('바뀐 내용이 없습니다.'));
     afterChange();
     draw({ keep: 'same' });
     updateButtons();
-    say('글을 바꿨습니다.');
+    say(t('글을 바꿨습니다.'));
     input.blur();
   }
   bOk.addEventListener('click', commit);
@@ -292,8 +293,8 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
   });
   bDel.addEventListener('click', async () => {
     const s = selEl();
-    if (!s) return say('지울 요소를 먼저 눌러 주세요.', true);
-    const ok = await askConfirm('선택한 ' + (KIND[s.type] || '요소') + '을(를) 지울까요? 안에 든 글도 함께 지워지며, "되돌리기"로 복구할 수 있습니다.', { okLabel: '지우기', title: '요소 삭제' });
+    if (!s) return say(t('지울 요소를 먼저 눌러 주세요.'), true);
+    const ok = await askConfirm(t('선택한 {kind}을(를) 지울까요? 안에 든 글도 함께 지워지며, "되돌리기"로 복구할 수 있습니다.', { kind: KIND[s.type] || t('요소') }), { okLabel: t('지우기'), title: t('요소 삭제') });
     if (!ok || disposed) return;
     if (model.remove(s)) {
       afterChange();
@@ -301,7 +302,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
       input.value = '';
       draw({ keep: 'same' });
       updateButtons();
-      say('지웠습니다.');
+      say(t('지웠습니다.'));
     }
   });
 

@@ -1,6 +1,7 @@
 // 화이트보드를 SVG 로 만든다. svgsafe.js 의 svgEl(createElementNS + setAttribute + textContent)과 svgImage 만 쓰고 마크업 문자열 조립은 하지 않는다.
 // 문서 안의 색은 safeColor("transparent" 허용, url( 등은 기본색), 글은 textContent, 숫자는 safeNum 으로 걸러 낸다.
 // 손그림 느낌(roughjs)은 쓰지 않고 단순한 선으로 그린다. 채우기 무늬(hachure 등)는 모두 단색 채우기로 그린다.
+import { t } from '../common/i18n.js';
 import { svgEl, safeColor, safeNum, svgImage } from '../common/svgsafe.js';
 import { DRAWN, SHAPES, isLive, measureText } from './wbmodel.js';
 
@@ -8,7 +9,7 @@ const LIM = 20000; // 화면 좌표 한계(엄청 큰 숫자가 SVG 크기를 �
 const C = (v) => Math.max(-LIM, Math.min(LIM, safeNum(v, 0)));
 const MAX_PTS = 4000;
 const MAX_LINES = 200;
-const PLACEHOLDER_LABEL = { image: '그림', frame: '틀', magicframe: '틀', embeddable: '삽입 내용', iframe: '삽입 내용' };
+const PLACEHOLDER_LABEL = { image: t('그림'), frame: t('틀'), magicframe: t('틀'), embeddable: t('삽입 내용'), iframe: t('삽입 내용') };
 
 function pts(el) {
   const base = { x: C(el.x), y: C(el.y) };
@@ -157,20 +158,20 @@ function placeholder(el, box, doc, label) {
 // 요소 하나를 그리는 SVG 조각들(g 안에 넣을 것). 그릴 수 없으면 빈 배열.
 function drawElement(model, el, doc) {
   const out = [];
-  const t = el.type;
+  const ty = el.type;
   const { a, op } = strokeAttrs(el);
   const box = elBox(el);
-  if (SHAPES.has(t)) {
+  if (SHAPES.has(ty)) {
     const fill = fillOf(el);
     const filled = fill !== 'transparent';
     const common = { ...a, fill, 'pointer-events': filled ? 'all' : 'stroke' };
     let shape;
     let hit;
-    if (t === 'rectangle') {
+    if (ty === 'rectangle') {
       const r = el.roundness ? Math.min(32, Math.min(box.w, box.h) / 4) : 0;
       shape = svgEl('rect', { x: box.x, y: box.y, width: box.w, height: box.h, rx: r, ry: r, ...common }, undefined, doc);
       hit = () => svgEl('rect', { x: box.x, y: box.y, width: box.w, height: box.h, rx: r, ry: r }, undefined, doc);
-    } else if (t === 'ellipse') {
+    } else if (ty === 'ellipse') {
       shape = svgEl('ellipse', { cx: box.x + box.w / 2, cy: box.y + box.h / 2, rx: box.w / 2, ry: box.h / 2, ...common }, undefined, doc);
       hit = () => svgEl('ellipse', { cx: box.x + box.w / 2, cy: box.y + box.h / 2, rx: box.w / 2, ry: box.h / 2 }, undefined, doc);
     } else {
@@ -187,29 +188,29 @@ function drawElement(model, el, doc) {
       h.setAttribute('pointer-events', 'stroke');
       out.push(h);
     }
-  } else if (t === 'line' || t === 'arrow' || t === 'freedraw') {
+  } else if (ty === 'line' || ty === 'arrow' || ty === 'freedraw') {
     const p = pts(el);
     if (!p.length) return { out, op };
     const f = (n) => Math.round(n * 100) / 100;
-    if (t === 'freedraw' && p.length === 1) {
+    if (ty === 'freedraw' && p.length === 1) {
       out.push(svgEl('circle', { cx: p[0][0], cy: p[0][1], r: Math.max(1, safeNum(el.strokeWidth, 1) / 2), fill: a.stroke, stroke: 'none' }, undefined, doc));
     } else {
       let d = 'M' + f(p[0][0]) + ' ' + f(p[0][1]);
       for (let i = 1; i < p.length; i++) d += ' L' + f(p[i][0]) + ' ' + f(p[i][1]);
-      const closed = t === 'line' && el.polygon === true && p.length > 2;
+      const closed = ty === 'line' && el.polygon === true && p.length > 2;
       if (closed) d += ' Z';
-      const fill = closed ? fillOf(el) : t === 'freedraw' && fillOf(el) !== 'transparent' ? fillOf(el) : 'none';
+      const fill = closed ? fillOf(el) : ty === 'freedraw' && fillOf(el) !== 'transparent' ? fillOf(el) : 'none';
       out.push(svgEl('path', { d, ...a, fill, 'pointer-events': 'stroke' }, undefined, doc));
       out.push(svgEl('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': HIT, 'pointer-events': 'stroke' }, undefined, doc));
     }
-    if (t === 'arrow' && p.length >= 2) {
+    if (ty === 'arrow' && p.length >= 2) {
       const sw = Math.max(1, safeNum(el.strokeWidth, 1));
       const eh = el.endArrowhead;
       const sh = el.startArrowhead;
       if (eh) out.push(arrowhead(String(eh), p[p.length - 1], p[p.length - 2], sw, a, doc));
       if (sh) out.push(arrowhead(String(sh), p[0], p[1], sw, a, doc));
     }
-  } else if (t === 'text') {
+  } else if (ty === 'text') {
     const L = textLayout(model, el);
     const anchor = L.align === 'center' ? 'middle' : L.align === 'right' ? 'end' : 'start';
     const ax = L.align === 'center' ? L.x + L.w / 2 : L.align === 'right' ? L.x + L.w : L.x;
@@ -218,16 +219,16 @@ function drawElement(model, el, doc) {
     L.lines.forEach((ln, i) => tx.appendChild(svgEl('tspan', { x: ax, y: L.y + i * L.fs * L.lh + L.fs * 0.85 }, ln, doc)));
     out.push(tx);
     out.push(svgEl('rect', { x: L.x - 3, y: L.y - 3, width: L.w + 6, height: L.h + 6, fill: 'transparent', stroke: 'none', 'pointer-events': 'all' }, undefined, doc));
-  } else if (t === 'image') {
+  } else if (ty === 'image') {
     const f = model.files[el.fileId];
     const okMime = f && typeof f === 'object' && /^image\/(png|jpeg|webp|gif)$/.test(String(f.mimeType));
     const img = okMime ? svgImage(f.dataURL, { x: box.x, y: box.y, width: box.w, height: box.h }, doc) : null;
     if (img) {
       img.setAttribute('pointer-events', 'all');
       out.push(img);
-    } else out.push(...placeholder(el, box, doc, '그림(표시 안 함)'));
+    } else out.push(...placeholder(el, box, doc, t('그림(표시 안 함)')));
   } else {
-    out.push(...placeholder(el, box, doc, PLACEHOLDER_LABEL[t] || String(t).slice(0, 20) || '알 수 없는 요소'));
+    out.push(...placeholder(el, box, doc, PLACEHOLDER_LABEL[ty] || String(ty).slice(0, 20) || t('알 수 없는 요소')));
   }
   return { out, op };
 }
@@ -272,7 +273,7 @@ export function buildWhiteboardSvg(model, layout, opts = {}) {
   const oy = opts.origin ? opts.origin.y : layout.minY;
   const W = layout.width + (layout.minX - ox);
   const H = layout.height + (layout.minY - oy);
-  const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: Math.max(1, Math.round(W * z)), height: Math.max(1, Math.round(H * z)), viewBox: ox + ' ' + oy + ' ' + W + ' ' + H, role: 'group', 'aria-label': '화이트보드' }, undefined, doc);
+  const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: Math.max(1, Math.round(W * z)), height: Math.max(1, Math.round(H * z)), viewBox: ox + ' ' + oy + ' ' + W + ' ' + H, role: 'group', 'aria-label': t('화이트보드') }, undefined, doc);
   svg.appendChild(svgEl('rect', { x: ox, y: oy, width: W, height: H, fill: '#ffffff', stroke: 'none', 'data-kind': 'bg' }, undefined, doc));
   for (const it of layout.items) {
     const { out, op } = drawElement(model, it.el, doc);

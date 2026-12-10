@@ -10,6 +10,9 @@ import { NOTICES, PLANNED_NOTES, PRIVACY_NOTICE, TRADEMARK_NOTICE } from './comm
 import { initButtonIcons } from './common/btnicons.js';
 import { activeTab, addTab, anyDirty, canOpen, createTabState, dirtyTabs, getTab, neighborId, removeTab, setActive, setDirty as setTabDirtyState, tabLabel } from './common/tabs.js';
 import { initAi } from './ai/aiui.js';
+import { t, N_ } from './common/i18n.js';
+import { buildTemplate } from './newdoc/templates.js';
+import { openNewSheet } from './newdoc/newui.js';
 initButtonIcons();
 
 const view = document.getElementById('view');
@@ -26,6 +29,13 @@ let transient = null; // 탭이 없을 때 보이는 첫 화면 또는 오류 �
 let pendingPane = null; // 열리는 중인 문서의 컨테이너(아직 탭이 아니다)
 let pendingHidden = false; // 열리는 동안 사용자가 다른 탭으로 옮겼으면 true
 let pendingFocus = false; // 방향키로 탭을 옮긴 뒤 새 탭 버튼에 초점을 돌려 준다
+
+// index.html 에 한국어로 적어 둔 글자를 현재 언어로 바꾼다(data-i18n: 글자, data-i18n-aria: aria-label)
+function applyStaticText() {
+  document.title = t('모두문서 AllDoc');
+  for (const e of document.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll('[data-i18n-aria]')) e.setAttribute('aria-label', t(e.dataset.i18nAria));
+}
 
 function safeCall(fn) {
   try { fn(); } catch { /* 뷰어의 선택 함수 오류가 화면 전환을 막지 않게 한다 */ }
@@ -64,7 +74,7 @@ function renderTabs() {
     main.setAttribute('role', 'tab');
     main.setAttribute('aria-selected', isActive ? 'true' : 'false');
     main.dataset.tabId = String(tab.id);
-    main.title = tab.name + (tab.dirty ? ' (저장하지 않은 변경 있음)' : '');
+    main.title = tab.name + (tab.dirty ? ' ' + t('(저장하지 않은 변경 있음)') : '');
     main.textContent = tabLabel(tab);
     main.addEventListener('click', () => activateTab(tab.id));
     main.addEventListener('keydown', (e) => {
@@ -79,7 +89,7 @@ function renderTabs() {
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'tab-close';
-    close.setAttribute('aria-label', '탭 닫기: ' + tab.name);
+    close.setAttribute('aria-label', t('탭 닫기: {name}', { name: tab.name }));
     close.textContent = '✕';
     close.addEventListener('click', () => { closeTab(tab.id).catch(() => {}); });
     item.append(main, close);
@@ -134,42 +144,70 @@ function showEmpty() {
   big.type = 'button';
   big.id = 'btn-open-big';
   big.className = 'primary big-open';
-  big.textContent = '파일 열기';
+  big.textContent = t('파일 열기');
   big.addEventListener('click', () => btnOpen.click());
+  const bigNew = document.createElement('button');
+  bigNew.type = 'button';
+  bigNew.id = 'btn-new-big';
+  bigNew.className = 'big-new';
+  bigNew.textContent = t('＋ 새로 만들기');
+  bigNew.addEventListener('click', () => openNewMenu());
+  // 지원 형식 카드: 아이콘 + 이름 + 한 줄 설명(긴 설명 문단 대신 한눈에 보이게)
   const icons = document.createElement('ul');
-  icons.className = 'format-icons';
+  icons.className = 'format-grid';
   icons.id = 'format-icons';
-  for (const [cls, label, soon] of [['pdf', 'PDF', false], ['xlsx', '엑셀', false], ['pptx', 'PPT', false], ['docx', '워드', false], ['hwp', '한글', true]]) {
+  const FORMATS = [
+    ['📕', N_('PDF'), N_('보기·메모·서명·쪽 관리')],
+    ['📊', N_('엑셀'), N_('셀 수정·수식 계산')],
+    ['📽️', N_('PPT'), N_('슬라이드 글 수정')],
+    ['📘', N_('워드'), N_('본문·표 글 수정')],
+    ['📗', N_('한글'), N_('HWP 보기, HWPX 수정')],
+    ['📝', N_('텍스트·마크다운'), N_('편집·미리보기')],
+    ['🌐', N_('HTML'), N_('편집·안전 미리보기')],
+    ['📚', N_('EPUB'), N_('장별 읽기·글 수정')],
+    ['🧠', N_('마인드맵'), N_('가지 고치기·추가')],
+    ['🔷', N_('다이어그램'), N_('drawio·Mermaid')],
+    ['🖍️', N_('화이트보드'), N_('이동·펜·글 수정')],
+  ];
+  for (const [emo, name, desc] of FORMATS) {
     const li = document.createElement('li');
-    li.className = 'fmt fmt-' + cls;
+    li.className = 'fcard';
     const ic = document.createElement('span');
-    ic.className = 'fmt-icon';
+    ic.className = 'fcard-ico';
     ic.setAttribute('aria-hidden', 'true');
-    const tx = document.createElement('span');
-    tx.className = 'fmt-label';
-    tx.textContent = label;
-    li.append(ic, tx);
-    if (soon) {
-      const s = document.createElement('span');
-      s.className = 'fmt-soon';
-      s.textContent = '보기 · 수정 시험 중';
-      li.appendChild(s);
-    }
+    ic.textContent = emo;
+    const nm = document.createElement('strong');
+    nm.textContent = t(name);
+    const ds = document.createElement('span');
+    ds.className = 'fcard-desc';
+    ds.textContent = t(desc);
+    li.append(ic, nm, ds);
     icons.appendChild(li);
   }
-  const first = document.createElement('p');
-  first.textContent = '한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB).';
-  const hint = document.createElement('p');
-  hint.textContent = '워드(docx)는 글자 수정까지, 텍스트(txt), 마크다운(md), HTML 파일도 열 수 있습니다(HTML 은 안전하게 미리보기만, 스크립트는 실행하지 않음), 전자책(epub)은 장별 읽기와 글자 수정을 지원합니다(그림·서식은 바꾸지 않음), 마인드맵(xmind, mm, opml)은 가지 그림 보기와 글 고치기·가지 추가·삭제를 지원합니다, 다이어그램은 drawio(도형 보기와 글 고치기)와 Mermaid(mmd, 글을 적으면 그림으로 미리보기)를 지원합니다, 화이트보드(excalidraw)는 도형 보기와 글 고치기·이동·펜 그리기·삭제를 지원합니다. 한글은 HWP 보기와 HWPX 보기·글자 수정(본문과 표 칸)을 지원하며 HWPX 수정은 시험 중입니다.';
-  const multi = document.createElement('p');
-  multi.textContent = '여러 문서를 탭으로 함께 열 수 있습니다(최대 6개).';
-  const priv = document.createElement('p');
-  priv.textContent = '문서는 이 기기 안에서만 처리되고 밖으로 나가지 않습니다. (선택 기능인 AI 도우미를 켜고 확인한 경우만 예외)';
-  box.append(big, icons, hint, multi, first, priv);
+  const tips = document.createElement('ul');
+  tips.className = 'home-tips';
+  for (const [emo, txt] of [
+    ['🗂️', N_('여러 문서를 탭으로 함께 열 수 있습니다(최대 6개).')],
+    ['🔒', N_('문서는 이 기기 안에서만 처리됩니다. AI 도우미는 켜고 확인할 때만 보냅니다.')],
+    ['📶', N_('한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB).')],
+  ]) {
+    const li = document.createElement('li');
+    const i = document.createElement('span');
+    i.setAttribute('aria-hidden', 'true');
+    i.textContent = emo;
+    const tx = document.createElement('span');
+    tx.textContent = t(txt);
+    li.append(i, tx);
+    tips.appendChild(li);
+  }
+  const cap = document.createElement('h2');
+  cap.className = 'home-cap';
+  cap.textContent = t('열 수 있는 문서');
+  box.append(big, bigNew, cap, icons, tips);
   if (isNative) {
     const u = document.createElement('p');
     u.className = 'tm';
-    u.textContent = '새 버전 확인을 위해 하루 한 번 GitHub에 버전만 조회합니다.';
+    u.textContent = t('새 버전 확인을 위해 하루 한 번 GitHub에 버전만 조회합니다.');
     box.appendChild(u);
   }
   view.appendChild(box);
@@ -195,7 +233,7 @@ function showError(title, message) {
   again.type = 'button';
   again.id = 'btn-error-open';
   again.className = 'primary';
-  again.textContent = '다른 파일 열기';
+  again.textContent = t('다른 파일 열기');
   again.addEventListener('click', () => btnOpen.click());
   box.append(h, p, again);
   view.appendChild(box);
@@ -210,7 +248,7 @@ function makeHooks(getTab) {
       try {
         await deliver(name, bytes, mime);
       } catch (e) {
-        showToast('저장하지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류'), { kind: 'error' });
+        showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
       }
     },
     toast: (m, isError) => showToast(m, { kind: isError ? 'error' : 'ok' }),
@@ -236,10 +274,10 @@ function makeHooks(getTab) {
         const box = document.createElement('div');
         box.className = 'error';
         box.setAttribute('role', 'alert');
-        box.textContent = (e && e.userMessage) || '화면을 만드는 중 오류가 났습니다. 이 탭을 닫고 파일을 다시 열어 주세요.';
+        box.textContent = (e && e.userMessage) || t('화면을 만드는 중 오류가 났습니다. 이 탭을 닫고 파일을 다시 열어 주세요.');
         tab.pane.replaceChildren(box);
         setTabDirty(tab, false);
-        showToast('파일을 열 수 없습니다', { kind: 'error' });
+        showToast(t('파일을 열 수 없습니다'), { kind: 'error' });
       }
     },
   };
@@ -248,7 +286,7 @@ function getTabById(id) {
   return getTab(T, id);
 }
 
-async function openFile(file) {
+async function openFile(file, opts = {}) {
   const startedAt = performance.now();
   const maxBytes = DEFAULT_MAX_BYTES;
   // 탭 수와 열린 문서 크기 합계 한도(6개, 300MB): 넘으면 읽기 전에 거절한다
@@ -260,19 +298,19 @@ async function openFile(file) {
   // 큰 파일은 메모리에 올리기 전에 크기만으로 거절한다.
   if (isTooLarge(file, maxBytes)) {
     const r = validateFile({ name: file.name, size: file.size, bytes: new Uint8Array(0) }, { maxBytes });
-    showError('파일을 열 수 없습니다', r.message + ' (파일 ' + formatSize(file.size) + ', 최대 ' + formatSize(maxBytes) + ')');
+    showError(t('파일을 열 수 없습니다'), r.message + ' ' + t('(파일 {size}, 최대 {max})', { size: formatSize(file.size), max: formatSize(maxBytes) }));
     return;
   }
   let bytes;
   try {
     bytes = await readFileBytes(file);
   } catch (e) {
-    showError('파일을 열 수 없습니다', '파일을 읽는 중 오류가 났습니다. 다시 선택해 주세요.');
+    showError(t('파일을 열 수 없습니다'), t('파일을 읽는 중 오류가 났습니다. 다시 선택해 주세요.'));
     return;
   }
   const r = validateFile({ name: file.name, size: file.size, bytes }, { maxBytes });
   if (!r.ok) {
-    showError('파일을 열 수 없습니다', r.message);
+    showError(t('파일을 열 수 없습니다'), r.message);
     return;
   }
   // zip 계열(xlsx, pptx, docx, hwpx)은 풀기 전에 폭탄 검사를 한다
@@ -280,7 +318,7 @@ async function openFile(file) {
     try {
       await assertZipSafe(bytes);
     } catch (e) {
-      showError('파일을 열 수 없습니다', (e && e.userMessage) || '파일 구조를 확인하지 못했습니다.');
+      showError(t('파일을 열 수 없습니다'), (e && e.userMessage) || t('파일 구조를 확인하지 못했습니다.'));
       return;
     }
   }
@@ -302,15 +340,16 @@ async function openFile(file) {
   let tab = null;
   try {
     const viewer = await VIEWERS[r.format](pane, { name: file.name, bytes, setSaveEnabled: (v) => { if (tab) setTabDirty(tab, v); }, startedAt, ...makeHooks(() => tab) });
-    tab = addTab(T, { name: file.name, size: bytes.length, pane, viewer, shown: false, saving: false });
+    tab = addTab(T, { name: file.name, size: bytes.length, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew });
     pendingPane = null;
     applyVisibility();
     refreshState(); // 연 직후에는 변경 없음
+    if (opts.isNew) setTabDirty(tab, true); // 새 문서는 저장하기 전까지 변경 있음
   } catch (e) {
     pendingPane = null;
     pane.remove();
     if (activeTab(T)) applyVisibility();
-    showError('파일을 열 수 없습니다', (e && e.userMessage) || '화면을 만드는 중 오류가 났습니다.');
+    showError(t('파일을 열 수 없습니다'), (e && e.userMessage) || t('화면을 만드는 중 오류가 났습니다.'));
     refreshState();
   }
 }
@@ -320,7 +359,7 @@ async function closeTab(id) {
   const tab = getTabById(id);
   if (!tab) return;
   if (tab.dirty) {
-    const a = await askUnsaved('"' + tab.name + '" 탭을 닫으면 이 문서의 변경이 사라집니다.');
+    const a = await askUnsaved(t('"{name}" 탭을 닫으면 이 문서의 변경이 사라집니다.', { name: tab.name }));
     if (a === 'cancel') return;
     if (a === 'save') {
       try {
@@ -343,6 +382,20 @@ async function closeTab(id) {
   refreshState();
 }
 
+// 새로 만들기: 템플릿을 고르면 새 탭(변경 있음)으로 연다
+async function createNew(id) {
+  try {
+    const r = await buildTemplate(id, T.tabs.map((x) => x.name));
+    await requestOpen(new File([r.bytes], r.name, { type: r.mime }), { isNew: true });
+  } catch (e) {
+    showToast(t('새 문서를 만들지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
+  }
+}
+function openNewMenu() {
+  openNewSheet({ onPick: (id) => { createNew(id); } });
+}
+document.getElementById('btn-new').addEventListener('click', () => openNewMenu());
+
 btnOpen.addEventListener('click', () => {
   input.value = ''; // 같은 파일을 다시 골라도 change 가 일어나게 한다
   input.click();
@@ -353,8 +406,8 @@ input.addEventListener('change', () => {
 
 // 파일 열기 요청은 순서대로 하나씩 처리한다(여러 개를 한꺼번에 받아도 한도 검사가 어긋나지 않게)
 let openChain = Promise.resolve();
-function requestOpen(file) {
-  openChain = openChain.then(() => openFile(file)).catch(() => {});
+function requestOpen(file, opts) {
+  openChain = openChain.then(() => openFile(file, opts)).catch(() => {});
   return openChain;
 }
 
@@ -376,7 +429,7 @@ window.addEventListener('popstate', async () => {
   guardPushed = false;
   if (!anyDirty(T)) return;
   const n = dirtyTabs(T).length;
-  const a = await askUnsaved('뒤로 가면 저장하지 않은 문서 ' + n + '개의 변경이 사라집니다.');
+  const a = await askUnsaved(t('뒤로 가면 저장하지 않은 문서 {n}개의 변경이 사라집니다.', { n }));
   if (a === 'cancel') {
     pushGuardState();
     return;
@@ -398,11 +451,11 @@ window.addEventListener('popstate', async () => {
 async function deliver(outName, bytes, mime, { quiet = false } = {}) {
   if (isNative) {
     const r = await nativeSave(outName, bytes, mime);
-    if (!quiet) showToast('저장됨: ' + (r.name || outName) + ' (다운로드 폴더)', { action: { label: '공유', onClick: () => nativeShare(r.uri, mime).catch(() => {}) } });
+    if (!quiet) showToast(t('저장됨: {name} (다운로드 폴더)', { name: r.name || outName }), { action: { label: t('공유'), onClick: () => nativeShare(r.uri, mime).catch(() => {}) } });
     return r;
   }
   saveBytes(outName, bytes, mime);
-  if (!quiet) showToast('저장됨: ' + outName + ' (다운로드 폴더)');
+  if (!quiet) showToast(t('저장됨: {name} (다운로드 폴더)', { name: outName }));
   return { name: outName };
 }
 
@@ -413,11 +466,13 @@ async function saveTab(tab, { quiet = false } = {}) {
   refreshState();
   try {
     const { bytes, mime } = await tab.viewer.getSave();
-    const r = await deliver(makeEditedName(tab.name), bytes, mime, { quiet });
+    // 새 문서의 첫 저장은 이름 그대로("새 문서.md"), 그 뒤로는 평소처럼 _edited 이름
+    const r = await deliver(tab.isNew ? tab.name : makeEditedName(tab.name), bytes, mime, { quiet });
+    tab.isNew = false;
     setTabDirty(tab, false);
     return r;
   } catch (e) {
-    showToast('저장하지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류'), { kind: 'error' });
+    showToast(t('저장하지 못했습니다: {msg}', { msg: (e && e.message) || t('알 수 없는 오류') }), { kind: 'error' });
     throw e;
   } finally {
     tab.saving = false;
@@ -436,7 +491,7 @@ async function saveAll() {
     return;
   }
   for (const t of list) await saveTab(t, { quiet: true });
-  showToast(list.length + '개 문서를 저장했습니다 (다운로드 폴더)');
+  showToast(t('{n}개 문서를 저장했습니다 (다운로드 폴더)', { n: list.length }));
 }
 btnSave.addEventListener('click', () => { doSave().catch(() => {}); });
 
@@ -454,7 +509,7 @@ function renderLicenses() {
   licenseBody.replaceChildren();
   const ver = document.createElement('h3');
   ver.id = 'app-version';
-  ver.textContent = '모두문서 AllDoc v' + APP_VERSION;
+  ver.textContent = t('모두문서 AllDoc v{v}', { v: APP_VERSION });
   const priv = document.createElement('p');
   priv.className = 'tm';
   priv.id = 'privacy-notice';
@@ -490,10 +545,11 @@ document.getElementById('btn-license-close').addEventListener('click', () => {
   overlay.hidden = true;
 });
 
+applyStaticText();
 showEmpty();
 refreshState();
 // 16단계: 선택 기능 AI 도우미(기본 꺼짐). 글자 문서 탭에서만 켜진다.
-initAi({ getViewer: () => { const a = activeTab(T); return a ? a.viewer : null; } });
+initAi({ getViewer: () => { const a = activeTab(T); return a ? a.viewer : null; }, hasUnsaved: () => anyDirty(T) });
 
 // 공유로 열기(Web Share Target): 서비스 워커가 받아 둔 파일을 꺼내 연다. 꺼낸 뒤에는 보관분을 지운다.
 async function consumeShared() {
@@ -515,8 +571,8 @@ async function consumeShared() {
   if (!id && !flag) return;
   history.replaceState(null, '', location.pathname);
   if (flag) {
-    const why = { toobig: '파일이 너무 큽니다(최대 ' + formatSize(DEFAULT_MAX_BYTES) + ').', multi: '파일은 한 번에 1개만 열 수 있습니다.', empty: '공유로 받은 파일이 없습니다.' }[flag] || '받는 중 오류가 났습니다.';
-    showError('공유한 파일을 받지 못했습니다', why + ' 열기 버튼으로 직접 선택해 주세요.');
+    const why = { toobig: t('파일이 너무 큽니다(최대 {max}).', { max: formatSize(DEFAULT_MAX_BYTES) }), multi: t('파일은 한 번에 1개만 열 수 있습니다.'), empty: t('공유로 받은 파일이 없습니다.') }[flag] || t('받는 중 오류가 났습니다.');
+    showError(t('공유한 파일을 받지 못했습니다'), why + ' ' + t('열기 버튼으로 직접 선택해 주세요.'));
     return;
   }
   try {
@@ -529,7 +585,7 @@ async function consumeShared() {
     await cache.delete(key);
     await requestOpen(new File([blob], name));
   } catch {
-    showError('공유한 파일을 받지 못했습니다', '공유로 받은 파일을 찾지 못했습니다. 열기 버튼으로 직접 선택해 주세요.');
+    showError(t('공유한 파일을 받지 못했습니다'), t('공유로 받은 파일을 찾지 못했습니다. 열기 버튼으로 직접 선택해 주세요.'));
   }
 }
 consumeShared();
@@ -546,8 +602,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
 
 // 안드로이드 앱: 연결 프로그램, 공유로 들어온 파일 열기
 initIncoming(requestOpen, (code) => {
-  const why = { toobig: '파일이 너무 큽니다(최대 ' + formatSize(DEFAULT_MAX_BYTES) + ').', unsupported: '이 방식으로 보낸 파일은 열 수 없습니다.' }[code] || '파일을 읽지 못했습니다.';
-  showError('받은 파일을 열 수 없습니다', why + ' 열기 버튼으로 직접 선택해 주세요.');
+  const why = { toobig: t('파일이 너무 큽니다(최대 {max}).', { max: formatSize(DEFAULT_MAX_BYTES) }), unsupported: t('이 방식으로 보낸 파일은 열 수 없습니다.') }[code] || t('파일을 읽지 못했습니다.');
+  showError(t('받은 파일을 열 수 없습니다'), why + ' ' + t('열기 버튼으로 직접 선택해 주세요.'));
 }).catch(() => {});
 
 // 안드로이드 앱: 시작할 때 하루 1회 새 버전 확인(실패와 오프라인은 조용히 무시)

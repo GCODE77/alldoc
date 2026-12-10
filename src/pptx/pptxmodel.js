@@ -1,6 +1,7 @@
 // pptx 글자 수정 모델: zip 안 slide XML 의 문단(a:p) 글자만 고쳐서 저장한다. 도형, 이미지, 레이아웃은 건드리지 않는다.
 // DOM 에 의존하지 않아 Node 시험에서도 그대로 쓴다. 보기(렌더링)는 PptxViewJS 가 맡고, 이 모듈은 수정과 저장만 한다.
 import JSZip from 'jszip';
+import { t } from '../common/i18n.js';
 
 const unesc = (s) =>
   s
@@ -87,11 +88,11 @@ export async function openPptx(bytes) {
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch (e) {
-    throw userError('pptx zip 읽기 실패: ' + (e && e.message), 'pptx 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.');
+    throw userError('pptx zip 읽기 실패: ' + (e && e.message), t('pptx 파일을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.'));
   }
   const pres = zip.file('ppt/presentation.xml');
   const rels = zip.file('ppt/_rels/presentation.xml.rels');
-  if (!pres || !rels) throw userError('presentation.xml 없음', 'pptx 구조를 찾지 못했습니다. 파일이 손상되었거나 pptx 가 아닙니다.');
+  if (!pres || !rels) throw userError('presentation.xml 없음', t('pptx 구조를 찾지 못했습니다. 파일이 손상되었거나 pptx 가 아닙니다.'));
   const presXml = await pres.async('string');
   const map = relsMap(await rels.async('string'));
   const slides = [];
@@ -105,7 +106,7 @@ export async function openPptx(bytes) {
     const xml = await f.async('string');
     slides.push({ path: target, xml, paras: extractParagraphs(xml), dirty: false });
   }
-  if (!slides.length) throw userError('슬라이드 없음', 'pptx 에 슬라이드가 없습니다.');
+  if (!slides.length) throw userError('슬라이드 없음', t('pptx 에 슬라이드가 없습니다.'));
   const media = Object.keys(zip.files).filter((n) => /^ppt\/media\/[^/]+$/.test(n)).length;
   // 슬라이드 크기(EMU). 보기 화면의 가로세로 비율에 쓴다. 없으면 16:9 로 본다.
   const sz = /<p:sldSz\s[^>]*>/.exec(presXml);

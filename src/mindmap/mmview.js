@@ -1,6 +1,7 @@
 // 마인드맵 뷰어 (11단계): .xmind / .mm / .opml. SVG 트리 보기(스크롤로 이동, 확대·축소, 화면에 맞추기, 가지 접기·펼치기)와
 // 가지 선택 후 글 고치기, 가지 추가(아래 단계), 형제 추가, 삭제. 이 파일을 열 때만 내려받는다.
 // 그리기는 보이는 탭에서만 한다: 숨은 탭에서는 크기가 0 이라 onShow 에서 그리고, onHide 에서 SVG 를 비운다(편집 상태는 모델에 남음).
+import { t } from '../common/i18n.js';
 import { openMindmap, mimeFor, countNodes } from './mmmodel.js';
 import { layoutTree } from './mmlayout.js';
 import { buildSvg } from './mmsvg.js';
@@ -13,7 +14,7 @@ function el(tag, attrs = {}, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
-const FORMAT_LABEL = { xmind: 'XMind', mm: 'FreeMind', opml: 'OPML 개요' };
+const FORMAT_LABEL = { xmind: 'XMind', mm: 'FreeMind', opml: t('OPML 개요') };
 const ZMIN = 0.25;
 const ZMAX = 3;
 
@@ -42,15 +43,15 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
   const cur = () => model.sheets[sheetIdx];
 
   const root = el('div', { class: 'mm-root', id: 'mm-root' });
-  const info = el('div', { class: 'fileinfo', id: 'mm-info' }, name + ' | ' + FORMAT_LABEL[model.format] + ' | 가지 ' + model.count() + '개' + (model.sheets.length > 1 ? ' | 시트 ' + model.sheets.length + '개' : '') + ' | ' + formatSize(bytes.length));
+  const info = el('div', { class: 'fileinfo', id: 'mm-info' }, name + ' | ' + FORMAT_LABEL[model.format] + ' | ' + t('가지 {n}개', { n: model.count() }) + (model.sheets.length > 1 ? ' | ' + t('시트 {n}개', { n: model.sheets.length }) : '') + ' | ' + formatSize(bytes.length));
   root.appendChild(info);
   if (model.notice) root.appendChild(el('div', { class: 'notice', id: 'mm-notice' }, model.notice));
-  if (model.format === 'opml') root.appendChild(el('div', { class: 'notice', id: 'mm-opml-note' }, 'OPML 은 개요(들여쓰기 목록) 형식이라 가지 모양 그림으로 보여 줍니다.'));
+  if (model.format === 'opml') root.appendChild(el('div', { class: 'notice', id: 'mm-opml-note' }, t('OPML 은 개요(들여쓰기 목록) 형식이라 가지 모양 그림으로 보여 줍니다.')));
 
   const bar = el('div', { class: 'mm-bar', id: 'mm-bar' });
   let sheetSel = null;
   if (model.sheets.length > 1) {
-    sheetSel = el('select', { id: 'mm-sheet', 'aria-label': '시트 선택' });
+    sheetSel = el('select', { id: 'mm-sheet', 'aria-label': t('시트 선택') });
     model.sheets.forEach((s, i) => {
       const o = el('option', { value: String(i) });
       o.textContent = (i + 1) + '. ' + s.title;
@@ -58,22 +59,22 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     });
     bar.appendChild(sheetSel);
   }
-  const bOut = el('button', { type: 'button', id: 'mm-zoom-out', 'aria-label': '축소' }, '−');
-  const bIn = el('button', { type: 'button', id: 'mm-zoom-in', 'aria-label': '확대' }, '+');
-  const bFit = el('button', { type: 'button', id: 'mm-fit' }, '화면에 맞추기');
-  const bAll = el('button', { type: 'button', id: 'mm-expand' }, '모두 펼치기');
+  const bOut = el('button', { type: 'button', id: 'mm-zoom-out', 'aria-label': t('축소') }, '−');
+  const bIn = el('button', { type: 'button', id: 'mm-zoom-in', 'aria-label': t('확대') }, '+');
+  const bFit = el('button', { type: 'button', id: 'mm-fit' }, t('화면에 맞추기'));
+  const bAll = el('button', { type: 'button', id: 'mm-expand' }, t('모두 펼치기'));
   const zl = el('span', { class: 'mm-zl', id: 'mm-zl', role: 'status' }, '100%');
   bar.append(bOut, zl, bIn, bFit, bAll);
-  const scroll = el('div', { class: 'mm-scroll', id: 'mm-scroll', tabindex: '0', 'aria-label': '마인드맵 화면(스크롤로 이동)' });
+  const scroll = el('div', { class: 'mm-scroll', id: 'mm-scroll', tabindex: '0', 'aria-label': t('마인드맵 화면(스크롤로 이동)') });
 
   const edit = el('div', { class: 'mm-edit', id: 'mm-edit' });
-  const selLabel = el('div', { class: 'mm-sel', id: 'mm-sel' }, '고칠 가지를 눌러 주세요');
-  const input = el('textarea', { class: 'mm-input', id: 'mm-input', rows: '2', 'aria-label': '가지 글', spellcheck: 'false', enterkeyhint: 'done', placeholder: '가지를 누르면 글이 여기 나옵니다' });
+  const selLabel = el('div', { class: 'mm-sel', id: 'mm-sel' }, t('고칠 가지를 눌러 주세요'));
+  const input = el('textarea', { class: 'mm-input', id: 'mm-input', rows: '2', 'aria-label': t('가지 글'), spellcheck: 'false', enterkeyhint: 'done', placeholder: t('가지를 누르면 글이 여기 나옵니다') });
   const row = el('div', { class: 'mm-edit-btns' });
-  const bOk = el('button', { type: 'button', id: 'mm-ok', class: 'accent' }, '글 고치기');
-  const bChild = el('button', { type: 'button', id: 'mm-add-child' }, '가지 추가');
-  const bSib = el('button', { type: 'button', id: 'mm-add-sib' }, '형제 추가');
-  const bDel = el('button', { type: 'button', id: 'mm-del', class: 'danger' }, '삭제');
+  const bOk = el('button', { type: 'button', id: 'mm-ok', class: 'accent' }, t('글 고치기'));
+  const bChild = el('button', { type: 'button', id: 'mm-add-child' }, t('가지 추가'));
+  const bSib = el('button', { type: 'button', id: 'mm-add-sib' }, t('형제 추가'));
+  const bDel = el('button', { type: 'button', id: 'mm-del', class: 'danger' }, t('삭제'));
   row.append(bOk, bChild, bSib, bDel);
   edit.append(selLabel, input, row);
   const status = el('div', { class: 'xl-status', id: 'mm-status', role: 'status' });
@@ -91,9 +92,9 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     bSib.disabled = !sel || !model.canAddSibling(sel);
     bDel.disabled = !sel || !model.canRemove(sel);
     input.disabled = !sel || !model.canEditText(sel);
-    if (ro) say('이 파일은 보기만 됩니다.');
-    selLabel.textContent = !sel ? '고칠 가지를 눌러 주세요' : '선택한 가지: ' + (sel.text.replace(/\s+/g, ' ').slice(0, 40) || '(빈 가지)') + (sel.ro && !sel.virtual ? ' (서식 있는 글이라 글자는 고칠 수 없음)' : '');
-    bAll.textContent = folded.size ? '모두 펼치기' : '모두 접기';
+    if (ro) say(t('이 파일은 보기만 됩니다.'));
+    selLabel.textContent = !sel ? t('고칠 가지를 눌러 주세요') : t('선택한 가지: {text}', { text: sel.text.replace(/\s+/g, ' ').slice(0, 40) || t('(빈 가지)') }) + (sel.ro && !sel.virtual ? t(' (서식 있는 글이라 글자는 고칠 수 없음)') : '');
+    bAll.textContent = folded.size ? t('모두 펼치기') : t('모두 접기');
   }
 
   // 화면 목록: 접힌 가지 아래는 그리지 않는다
@@ -219,16 +220,16 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
 
   // ---- 편집 ----
   function commit() {
-    if (!sel) return say('고칠 가지를 먼저 눌러 주세요.', true);
+    if (!sel) return say(t('고칠 가지를 먼저 눌러 주세요.'), true);
     try {
-      if (!model.setText(sel, input.value)) return say('바뀐 내용이 없습니다.');
+      if (!model.setText(sel, input.value)) return say(t('바뀐 내용이 없습니다.'));
     } catch (e) {
-      return say((e && e.userMessage) || '이 가지를 고치지 못했습니다.', true);
+      return say((e && e.userMessage) || t('이 가지를 고치지 못했습니다.'), true);
     }
     setSaveEnabled(true);
     draw({ keep: 'same' });
     updateButtons();
-    say('글을 바꿨습니다.');
+    say(t('글을 바꿨습니다.'));
     input.blur();
   }
   bOk.addEventListener('click', commit);
@@ -242,7 +243,7 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     unfold(c);
     setSaveEnabled(true);
     select(c, { focusInput: true, select: true });
-    say('새 가지를 넣었습니다. 글을 입력하고 "글 고치기"를 누르세요.');
+    say(t('새 가지를 넣었습니다. 글을 입력하고 "글 고치기"를 누르세요.'));
   }
   bChild.addEventListener('click', () => {
     if (!sel) return;
@@ -250,7 +251,7 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
       unfold(sel);
       added(model.addChild(sel));
     } catch (e) {
-      say((e && e.userMessage) || '가지를 추가하지 못했습니다.', true);
+      say((e && e.userMessage) || t('가지를 추가하지 못했습니다.'), true);
     }
   });
   bSib.addEventListener('click', () => {
@@ -258,21 +259,21 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     try {
       added(model.addSibling(sel));
     } catch (e) {
-      say((e && e.userMessage) || '가지를 추가하지 못했습니다.', true);
+      say((e && e.userMessage) || t('가지를 추가하지 못했습니다.'), true);
     }
   });
   bDel.addEventListener('click', async () => {
     if (!sel || !model.canRemove(sel)) return;
     const n = countNodes(sel);
-    const ok = await askConfirm('"' + (sel.text.replace(/\s+/g, ' ').slice(0, 30) || '(빈 가지)') + '" 가지를 삭제합니다' + (n > 1 ? ' (아래 가지 ' + (n - 1) + '개도 함께 삭제)' : '') + '. 저장하기 전에는 원본 파일이 그대로입니다.', { title: '가지 삭제', okLabel: '삭제', cancelLabel: '취소' });
+    const ok = await askConfirm(t('"{text}" 가지를 삭제합니다', { text: sel.text.replace(/\s+/g, ' ').slice(0, 30) || t('(빈 가지)') }) + (n > 1 ? t(' (아래 가지 {n}개도 함께 삭제)', { n: n - 1 }) : '') + t('. 저장하기 전에는 원본 파일이 그대로입니다.'), { title: t('가지 삭제'), okLabel: t('삭제'), cancelLabel: t('취소') });
     if (!ok || !sel) return;
     try {
       const parent = model.remove(sel);
       setSaveEnabled(true);
       select(parent);
-      say('가지를 삭제했습니다.');
+      say(t('가지를 삭제했습니다.'));
     } catch (e) {
-      say((e && e.userMessage) || '삭제하지 못했습니다.', true);
+      say((e && e.userMessage) || t('삭제하지 못했습니다.'), true);
     }
   });
 

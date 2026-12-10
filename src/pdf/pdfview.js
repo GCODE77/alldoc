@@ -1,5 +1,6 @@
 // PDF 뷰어와 편집 도구 (1단계). 보기는 pdf.js, 저장은 pdf-lib(src/pdf/save.js).
 // 편집 항목은 PDF 좌표(포인트)로 보관하고, 화면에는 쪽마다 겹쳐 놓은 DOM 층(overlay)으로 보여 준다.
+import { t } from '../common/i18n.js';
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
@@ -36,7 +37,7 @@ function askText({ title, initial = '', withSize = false, readOnly = false }) {
     let sizeSel = null;
     if (withSize) {
       const row = el('div', { class: 'dialog-row' });
-      row.appendChild(el('label', { for: 'pdf-dialog-size' }, '글자 크기'));
+      row.appendChild(el('label', { for: 'pdf-dialog-size' }, t('글자 크기')));
       sizeSel = el('select', { id: 'pdf-dialog-size' });
       for (const s of [12, 14, 18, 24]) {
         const o = el('option', { value: String(s) }, s + 'pt');
@@ -47,8 +48,8 @@ function askText({ title, initial = '', withSize = false, readOnly = false }) {
       sheet.appendChild(row);
     }
     const row2 = el('div', { class: 'dialog-row' });
-    const cancel = el('button', { type: 'button', id: 'pdf-dialog-cancel' }, readOnly ? '닫기' : '취소');
-    const ok = el('button', { type: 'button', id: 'pdf-dialog-ok', class: 'primary' }, '확인');
+    const cancel = el('button', { type: 'button', id: 'pdf-dialog-cancel' }, readOnly ? t('닫기') : t('취소'));
+    const ok = el('button', { type: 'button', id: 'pdf-dialog-ok', class: 'primary' }, t('확인'));
     row2.appendChild(cancel);
     if (!readOnly) row2.appendChild(ok);
     sheet.appendChild(row2);
@@ -89,8 +90,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     const err = new Error(String(e && e.message));
     err.userMessage =
       e && e.name === 'PasswordException'
-        ? '암호가 걸린 PDF는 아직 지원하지 않습니다. 열 수 없습니다.'
-        : '이 PDF를 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형태일 수 있습니다.';
+        ? t('암호가 걸린 PDF는 아직 지원하지 않습니다. 열 수 없습니다.')
+        : t('이 PDF를 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형태일 수 있습니다.');
     throw err;
   }
 
@@ -110,20 +111,20 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const wrap = el('div', { id: 'pdf-viewer' });
   const toolbar = el('div', { id: 'pdf-toolbar', class: 'pdf-toolbar' });
   const toolDefs = [
-    ['text', '텍스트'],
-    ['highlight', '형광펜'],
-    ['memo', '메모'],
-    ['signature', '서명'],
-    ['delete', '삭제'],
+    ['text', t('텍스트')],
+    ['highlight', t('형광펜')],
+    ['memo', t('메모')],
+    ['signature', t('서명')],
+    ['delete', t('삭제')],
   ];
   const toolButtons = {};
   // 한 줄 가로 스크롤 도구 막대: 편집 도구가 앞, 보기 도구가 뒤. 도구를 고르면 아래 한 줄 안내가 바뀐다.
   const HINTS = {
-    text: '글자를 넣을 곳을 터치하세요',
-    highlight: '강조할 부분을 손가락으로 끌어 칠하세요',
-    memo: '메모를 달 곳을 터치하세요',
-    signature: '서명할 곳을 터치하세요',
-    delete: '지울 항목을 터치하세요',
+    text: t('글자를 넣을 곳을 터치하세요'),
+    highlight: t('강조할 부분을 손가락으로 끌어 칠하세요'),
+    memo: t('메모를 달 곳을 터치하세요'),
+    signature: t('서명할 곳을 터치하세요'),
+    delete: t('지울 항목을 터치하세요'),
   };
   for (const [key, label] of toolDefs) {
     const b = el('button', { type: 'button', id: 'tool-' + key, 'aria-pressed': 'false' }, label);
@@ -131,23 +132,23 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     toolbar.appendChild(b);
     toolButtons[key] = b;
   }
-  const bZoomOut = el('button', { type: 'button', id: 'zoom-out', 'aria-label': '축소' }, '축소');
-  const bZoomIn = el('button', { type: 'button', id: 'zoom-in', 'aria-label': '확대' }, '확대');
-  const bFit = el('button', { type: 'button', id: 'zoom-fit' }, '폭맞춤');
-  const bPrev = el('button', { type: 'button', id: 'page-prev', 'aria-label': '이전 쪽' }, '이전');
-  const bNext = el('button', { type: 'button', id: 'page-next', 'aria-label': '다음 쪽' }, '다음');
+  const bZoomOut = el('button', { type: 'button', id: 'zoom-out', 'aria-label': t('축소') }, t('축소'));
+  const bZoomIn = el('button', { type: 'button', id: 'zoom-in', 'aria-label': t('확대') }, t('확대'));
+  const bFit = el('button', { type: 'button', id: 'zoom-fit' }, t('폭맞춤'));
+  const bPrev = el('button', { type: 'button', id: 'page-prev', 'aria-label': t('이전 쪽') }, t('이전'));
+  const bNext = el('button', { type: 'button', id: 'page-next', 'aria-label': t('다음 쪽') }, t('다음'));
   const pageLabel = el('span', { id: 'page-label', class: 'page-label' }, '1 / ' + pdf.numPages);
-  const bPages = el('button', { type: 'button', id: 'pdf-pages-btn' }, '쪽 관리');
-  const bConv = el('button', { type: 'button', id: 'pdf-to-hwpx-btn' }, '한글로 변환');
+  const bPages = el('button', { type: 'button', id: 'pdf-pages-btn' }, t('쪽 관리'));
+  const bConv = el('button', { type: 'button', id: 'pdf-to-hwpx-btn' }, t('한글로 변환'));
   toolbar.append(bZoomOut, bZoomIn, bFit, bPrev, pageLabel, bNext, bPages, bConv);
   wrap.appendChild(toolbar);
-  const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, '도구를 고르면 사용법이 여기에 나옵니다');
+  const hint = el('div', { id: 'pdf-hint', class: 'pdf-hint', 'aria-live': 'polite' }, t('도구를 고르면 사용법이 여기에 나옵니다'));
   wrap.appendChild(hint);
 
-  const info = el('div', { class: 'fileinfo', id: 'pdf-info' }, name + ' | ' + pdf.numPages + '쪽 | ' + formatSize(bytes.length));
+  const info = el('div', { class: 'fileinfo', id: 'pdf-info' }, name + ' | ' + t('{n}쪽 | {size}', { n: pdf.numPages, size: formatSize(bytes.length) }));
   wrap.appendChild(info);
   const rotated = pageInfos.filter((p) => p.rotate !== 0).length;
-  if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, '회전된 쪽이 ' + rotated + '개 있습니다. 회전된 쪽은 보기만 되고 편집할 수 없습니다.'));
+  if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, t('회전된 쪽이 {n}개 있습니다. 회전된 쪽은 보기만 되고 편집할 수 없습니다.', { n: rotated })));
   // PDF -> 한글(HWPX) 변환: 글자만 옮긴다. 결과는 새 탭으로 열고, 저장 단추를 보여 준다.
   const convBox = el('div', { id: 'pdf-conv-box', class: 'notice', role: 'status', 'aria-live': 'polite' });
   convBox.hidden = true;
@@ -157,19 +158,19 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     bConv.disabled = true;
     convBox.hidden = false;
     convBox.classList.remove('err');
-    convBox.replaceChildren(document.createTextNode('변환하는 중입니다... ' + NOTICE_MESSAGE + '.'));
+    convBox.replaceChildren(document.createTextNode(t('변환하는 중입니다... {notice}.', { notice: NOTICE_MESSAGE })));
     try {
       const r = await convertPdfToHwpx(pdf, name, (i, n) => {
-        convBox.textContent = '변환하는 중입니다... ' + i + ' / ' + n + '쪽';
+        convBox.textContent = t('변환하는 중입니다... {i} / {n}쪽', { i, n });
       });
-      convBox.replaceChildren(document.createTextNode(r.name + ' 을(를) 새 탭에서 열었습니다. ' + NOTICE_MESSAGE + '. '));
-      const save = el('button', { type: 'button', id: 'pdf-conv-save' }, '변환 파일 저장');
+      convBox.replaceChildren(document.createTextNode(t('{name} 을(를) 새 탭에서 열었습니다. {notice}. ', { name: r.name, notice: NOTICE_MESSAGE })));
+      const save = el('button', { type: 'button', id: 'pdf-conv-save' }, t('변환 파일 저장'));
       save.addEventListener('click', () => exportFile(r.name, r.bytes, 'application/hwp+zip'));
       convBox.appendChild(save);
       if (openAsTab) await openAsTab(r.name, r.bytes, 'application/hwp+zip');
     } catch (e) {
       convBox.classList.add('err');
-      convBox.textContent = (e && e.userMessage) || '변환하지 못했습니다. 다시 시도해 주세요.';
+      convBox.textContent = (e && e.userMessage) || t('변환하지 못했습니다. 다시 시도해 주세요.');
     } finally {
       bConv.disabled = false;
     }
@@ -333,11 +334,11 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   });
 
   // ----- 도구 -----
-  function setTool(t) {
-    tool = t;
-    for (const [k, b] of Object.entries(toolButtons)) b.setAttribute('aria-pressed', k === t ? 'true' : 'false');
-    wrap.className = t ? 'tool-' + t : '';
-    hint.textContent = t ? HINTS[t] : '도구를 고르면 사용법이 여기에 나옵니다';
+  function setTool(tl) {
+    tool = tl;
+    for (const [k, b] of Object.entries(toolButtons)) b.setAttribute('aria-pressed', k === tl ? 'true' : 'false');
+    wrap.className = tl ? 'tool-' + tl : '';
+    hint.textContent = tl ? HINTS[tl] : t('도구를 고르면 사용법이 여기에 나옵니다');
   }
 
   const toPdf = (i, px, py) => {
@@ -359,7 +360,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   let mgr = null;
   bPages.addEventListener('click', async () => {
     if (items.length > 0) {
-      hint.textContent = '글자나 형광펜 등 편집한 내용이 있습니다. 먼저 저장한 뒤 쪽 관리를 쓰세요.';
+      hint.textContent = t('글자나 형광펜 등 편집한 내용이 있습니다. 먼저 저장한 뒤 쪽 관리를 쓰세요.');
       if (toast) toast(hint.textContent, true);
       return;
     }
@@ -374,7 +375,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           return await openTask(b).promise;
         } catch (e) {
           const err = new Error('open');
-          err.userMessage = e && e.name === 'PasswordException' ? '암호가 걸린 PDF는 붙일 수 없습니다.' : '이 PDF를 읽지 못했습니다.';
+          err.userMessage = e && e.name === 'PasswordException' ? t('암호가 걸린 PDF는 붙일 수 없습니다.') : t('이 PDF를 읽지 못했습니다.');
           throw err;
         }
       },
@@ -410,11 +411,11 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         const a = toPx(i, Math.min(it.rect[0], it.rect[2]), Math.max(it.rect[1], it.rect[3]));
         node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px`;
       } else if (it.type === 'memo') {
-        node = el('div', { class: 'pdf-item item-memo' }, '메');
+        node = el('div', { class: 'pdf-item item-memo' }, t('메'));
         const p = toPx(i, it.x, it.yTop);
         node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${MEMO_ICON * s}px;height:${MEMO_ICON * s}px;font-size:${MEMO_ICON * s * 0.6}px`;
       } else if (it.type === 'signature') {
-        node = el('img', { class: 'pdf-item item-signature', alt: '서명' });
+        node = el('img', { class: 'pdf-item item-signature', alt: t('서명') });
         node.src = it.dataUrl;
         const p = toPx(i, it.x, it.yTop);
         node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${it.width * s}px;height:${it.height * s}px`;
@@ -493,10 +494,10 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       if (d.moved) return; // 스크롤이나 끌기는 배치로 보지 않는다
       const at = toPdf(i, d.px, d.py);
       if (tool === 'text') {
-        const r = await askText({ title: '텍스트 추가', withSize: true });
+        const r = await askText({ title: t('텍스트 추가'), withSize: true });
         if (r) addItem({ type: 'text', page: i, x: at.x, yTop: at.yTop, size: r.size, text: r.text });
       } else if (tool === 'memo') {
-        const r = await askText({ title: '메모 추가' });
+        const r = await askText({ title: t('메모 추가') });
         if (r) addItem({ type: 'memo', page: i, x: at.x, yTop: at.yTop, text: r });
       } else if (tool === 'signature') {
         const sig = await openSignaturePad();
@@ -518,7 +519,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         renderItems(pg);
         changed();
       } else if (!tool && items[idx].type === 'memo') {
-        await askText({ title: '메모', initial: items[idx].text, readOnly: true });
+        await askText({ title: t('메모'), initial: items[idx].text, readOnly: true });
       }
     });
   }
@@ -527,7 +528,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   async function getFontBytes() {
     if (!fontBytesCache) {
       const r = await fetch(fontUrl);
-      if (!r.ok) throw new Error('폰트를 불러오지 못했습니다');
+      if (!r.ok) throw new Error(t('폰트를 불러오지 못했습니다'));
       fontBytesCache = new Uint8Array(await r.arrayBuffer());
     }
     return fontBytesCache;

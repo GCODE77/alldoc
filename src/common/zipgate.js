@@ -2,6 +2,7 @@
 // 설계 참고: 이음오피스(IeumOffice, Apache-2.0)의 packages/zip-gate 방식(선언 크기를 믿지 않고 스트림으로 풀어 선언값을 넘으면 중단).
 // 이 파일은 그 코드를 복사하지 않고 같은 방식으로 새로 썼다(2026-12-10, AllDoc). 그래서 원본 파일 머리말과 변경 표시 대상이 아니다.
 // 검사: 항목 수, 항목당 풀린 크기, 풀린 크기 합계, 압축비. 암호, zip64, 지원하지 않는 압축 방식, 범위를 벗어난 위치는 거절한다.
+import { t } from './i18n.js';
 // 거절 오류의 message 는 'zip rejected:' 로 시작하고 userMessage 에 화면에 보일 한국어 문구가 있다. DOM 과 Node 에 의존하지 않는다.
 
 export const ZIP_LIMITS = {
@@ -13,12 +14,12 @@ export const ZIP_LIMITS = {
 
 function reject(msg, user) {
   const e = new Error('zip rejected: ' + msg);
-  e.userMessage = user || '이 파일은 안전하게 열 수 없어 거절했습니다(압축이 비정상적으로 크거나 복잡합니다).';
+  e.userMessage = user || t('이 파일은 안전하게 열 수 없어 거절했습니다(압축이 비정상적으로 크거나 복잡합니다).');
   return e;
 }
 function broken(msg) {
   const e = new Error('zip: ' + msg);
-  e.userMessage = '파일 구조가 손상되었거나 올바른 문서 형식이 아닙니다.';
+  e.userMessage = t('파일 구조가 손상되었거나 올바른 문서 형식이 아닙니다.');
   return e;
 }
 
@@ -56,7 +57,7 @@ export function readZipParts(bytes) {
     p += 46 + nameLen + extraLen + commentLen;
     if (name.endsWith('/')) continue; // 폴더 항목은 수에 넣지 않는다
     if (csize === 0xffffffff || usize === 0xffffffff) throw reject('zip64 항목');
-    if (flags & 1) throw reject('암호 항목', '암호가 걸린 파일은 열 수 없습니다.');
+    if (flags & 1) throw reject('암호 항목', t('암호가 걸린 파일은 열 수 없습니다.'));
     if (method !== 0 && method !== 8) throw reject('지원하지 않는 압축 방식 ' + method);
     // 데이터 시작은 로컬 헤더 길이로 다시 계산한다(중앙 디렉터리 값과 다를 수 있다)
     if (lho + 30 > len || dv.getUint32(lho, true) !== 0x04034b50) throw broken('로컬 헤더');

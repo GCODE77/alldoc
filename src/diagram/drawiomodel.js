@@ -3,6 +3,7 @@
 // 압축 방식: XML -> encodeURIComponent -> raw deflate(zlib 머리 없음) -> base64. 풀 때는 base64 -> raw inflate -> decodeURIComponent.
 // 저장: 글을 고친 페이지만 다시 쓴다. 압축이던 페이지는 압축으로 다시 쓰고(비압축은 비압축 그대로), 고치지 않은 페이지와 다른 셀의 XML 은 원문 그대로다(xmlmini.js).
 // 셀 수 정의: mxCell 중 vertex=1 또는 edge=1 인 것(루트 셀 0, 레이어, 빈 셀은 제외). 페이지가 여럿이면 모두 더한다.
+import { t } from '../common/i18n.js';
 import pako from 'pako';
 import { cleanXmlText, elChildren, getAttr, parseXml, serializeXml, setAttr, escapeText, XmlError } from '../mindmap/xmlmini.js';
 
@@ -36,11 +37,11 @@ export function inflateRawLimited(u8, limit = MAX_INFLATED_BYTES) {
   const inf = new pako.Inflate({ raw: true });
   inf.onData = (chunk) => {
     total += chunk.length;
-    if (total > limit) throw userError('inflate too large', '압축을 풀면 너무 커지는 파일이라 열 수 없습니다.');
+    if (total > limit) throw userError('inflate too large', t('압축을 풀면 너무 커지는 파일이라 열 수 없습니다.'));
     parts.push(chunk);
   };
   inf.push(u8, true);
-  if (inf.err) throw userError('inflate error ' + inf.err, '압축된 도형 데이터를 풀지 못했습니다.');
+  if (inf.err) throw userError('inflate error ' + inf.err, t('압축된 도형 데이터를 풀지 못했습니다.'));
   const out = new Uint8Array(total);
   let o = 0;
   for (const p of parts) {
@@ -56,7 +57,7 @@ export function decompressDiagram(b64) {
     raw = inflateRawLimited(b64ToBytes(b64));
   } catch (e) {
     if (e && e.userMessage) throw e;
-    throw userError('bad compressed diagram', '압축된 도형 데이터를 풀지 못했습니다.');
+    throw userError('bad compressed diagram', t('압축된 도형 데이터를 풀지 못했습니다.'));
   }
   let s = '';
   for (let i = 0; i < raw.length; i += 0x8000) s += String.fromCharCode.apply(null, raw.subarray(i, i + 0x8000));
@@ -155,7 +156,7 @@ function loadModelEl(modelEl) {
       holder = elChildren(top, 'mxCell')[0] || null;
       if (!holder) continue;
     } else if (top.name !== 'mxCell') continue;
-    if (++seen > MAX_CELLS) throw userError('too many cells', '도형이 너무 많아(' + MAX_CELLS + '개 초과) 열 수 없습니다.');
+    if (++seen > MAX_CELLS) throw userError('too many cells', t('도형이 너무 많아({max}개 초과) 열 수 없습니다.', { max: MAX_CELLS }));
     const id = getAttr(wrapper || holder, 'id') || '';
     const vertex = getAttr(holder, 'vertex') === '1';
     const edge = getAttr(holder, 'edge') === '1';
@@ -181,14 +182,14 @@ function parsePages(src, bom) {
     doc = parseXml(src);
   } catch (e) {
     if (e instanceof XmlError) throw e;
-    throw userError('xml', '파일 구조(XML)를 읽지 못했습니다.');
+    throw userError('xml', t('파일 구조(XML)를 읽지 못했습니다.'));
   }
   const pages = [];
   const rootName = doc.root.name;
   if (rootName === 'mxfile') {
     for (const d of elChildren(doc.root, 'diagram')) {
       const inner = elChildren(d, 'mxGraphModel')[0];
-      const page = { name: getAttr(d, 'name') || '페이지 ' + (pages.length + 1), id: getAttr(d, 'id') || '', diagramEl: d, compressed: false, dirty: false, inner: null, modelDoc: null };
+      const page = { name: getAttr(d, 'name') || t('페이지 {n}', { n: pages.length + 1 }), id: getAttr(d, 'id') || '', diagramEl: d, compressed: false, dirty: false, inner: null, modelDoc: null };
       if (inner) {
         page.modelEl = inner;
       } else {
@@ -202,13 +203,13 @@ function parsePages(src, bom) {
           page.modelEl = page.modelDoc.root;
         }
       }
-      if (page.modelEl && page.modelEl.name !== 'mxGraphModel') throw userError('not mxGraphModel', 'drawio 도형 데이터가 아닙니다.');
+      if (page.modelEl && page.modelEl.name !== 'mxGraphModel') throw userError('not mxGraphModel', t('drawio 도형 데이터가 아닙니다.'));
       pages.push(page);
     }
   } else if (rootName === 'mxGraphModel') {
-    pages.push({ name: '페이지 1', id: '', diagramEl: null, compressed: false, dirty: false, modelEl: doc.root, modelDoc: null });
-  } else throw userError('not drawio', 'drawio 파일이 아닙니다(루트가 mxfile 또는 mxGraphModel 이어야 합니다).');
-  if (!pages.length) throw userError('no pages', '이 파일에는 페이지가 없습니다.');
+    pages.push({ name: t('페이지 {n}', { n: 1 }), id: '', diagramEl: null, compressed: false, dirty: false, modelEl: doc.root, modelDoc: null });
+  } else throw userError('not drawio', t('drawio 파일이 아닙니다(루트가 mxfile 또는 mxGraphModel 이어야 합니다).'));
+  if (!pages.length) throw userError('no pages', t('이 파일에는 페이지가 없습니다.'));
   let total = 0;
   for (const p of pages) {
     const m = p.modelEl ? loadModelEl(p.modelEl) : { cells: [], byId: new Map(), count: 0 };
@@ -216,7 +217,7 @@ function parsePages(src, bom) {
     p.byId = m.byId;
     p.count = m.count;
     total += m.count;
-    if (total > MAX_CELLS) throw userError('too many cells', '도형이 너무 많아(' + MAX_CELLS + '개 초과) 열 수 없습니다.');
+    if (total > MAX_CELLS) throw userError('too many cells', t('도형이 너무 많아({max}개 초과) 열 수 없습니다.', { max: MAX_CELLS }));
   }
   return { doc, pages, bom };
 }
@@ -228,7 +229,7 @@ export function isMxfileText(text) {
 }
 
 export function openDrawio(bytes, name) {
-  if (bytes.length > MAX_FILE_BYTES) throw userError('too large', 'drawio 파일이 너무 커서 열 수 없습니다.');
+  if (bytes.length > MAX_FILE_BYTES) throw userError('too large', t('drawio 파일이 너무 커서 열 수 없습니다.'));
   let b = bytes;
   let bom = false;
   if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
@@ -239,7 +240,7 @@ export function openDrawio(bytes, name) {
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(b);
   } catch {
-    throw userError('not utf-8', 'UTF-8 글자 코드가 아닌 파일은 열 수 없습니다.');
+    throw userError('not utf-8', t('UTF-8 글자 코드가 아닌 파일은 열 수 없습니다.'));
   }
   const parsed = parsePages(text, bom);
   const { doc, pages } = parsed;
@@ -251,13 +252,13 @@ export function openDrawio(bytes, name) {
     canEditText: (cell) => !!cell && !cell.ro,
     // 선택한 셀의 value(라벨)만 바꾼다. 바뀐 게 없으면 false.
     setText(page, cell, text) {
-      if (!cell || cell.ro) throw userError('locked', '서식이 있는 글이라 글자는 고칠 수 없습니다.');
-      const t = cleanXmlText(String(text ?? '')).replace(/\t/g, ' ').slice(0, MAX_LABEL);
-      if (t === cell.text) return false;
-      const value = cell.html ? plainToHtml(t) : t;
+      if (!cell || cell.ro) throw userError('locked', t('서식이 있는 글이라 글자는 고칠 수 없습니다.'));
+      const nt = cleanXmlText(String(text ?? '')).replace(/\t/g, ' ').slice(0, MAX_LABEL);
+      if (nt === cell.text) return false;
+      const value = cell.html ? plainToHtml(nt) : nt;
       setAttr(cell.valueEl, cell.valueAttr, value);
       cell.raw = value;
-      cell.text = t;
+      cell.text = nt;
       page.dirty = true;
       model.dirty = true;
       return true;

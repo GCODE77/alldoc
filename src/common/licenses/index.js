@@ -1,5 +1,6 @@
 // 앱 안 "오픈소스 라이선스" 화면 데이터. 번들에 들어가는 항목을 여기에 모두 적는다.
 // 새 패키지를 번들에 넣을 때 이 목록과 THIRD_PARTY_NOTICES.md 를 함께 갱신한다(6단계에서 누락 0건 기계 검사).
+import { t } from '../i18n.js';
 import ofl from '../../assets/fonts/OFL-NanumGothic.txt?raw';
 import lPdfjs from '../../assets/licenses/pdfjs-dist.LICENSE?raw';
 import lPdfLib from '../../assets/licenses/pdf-lib.LICENSE?raw';
@@ -21,110 +22,110 @@ import lMermaid from '../../assets/licenses/mermaid-bundle.LICENSE?raw';
 
 export const NOTICES = [
   {
-    name: 'NanumGothic Regular (나눔고딕)',
-    kind: '폰트',
+    name: t('NanumGothic Regular (나눔고딕)'),
+    kind: t('폰트'),
     license: 'SIL Open Font License 1.1',
     copyright: 'Copyright (c) 2010, NHN Corporation',
     source: 'https://github.com/google/fonts/tree/main/ofl/nanumgothic',
     text: ofl,
   },
-  { name: 'pdfjs-dist 6.5.438 (pdf.js)', kind: '라이브러리', license: 'Apache-2.0', copyright: 'Mozilla Foundation 외 pdf.js 기여자', source: 'https://github.com/mozilla/pdf.js', text: lPdfjs },
-  { name: 'pdf-lib 1.17.1', kind: '라이브러리', license: 'MIT', copyright: 'Copyright (c) 2019 Andrew Dillon', source: 'https://github.com/Hopding/pdf-lib', text: lPdfLib },
-  { name: '@pdf-lib/standard-fonts 1.0.0', kind: '라이브러리', license: 'MIT', copyright: 'Copyright (c) 2018 Andrew Dillon', source: 'https://github.com/Hopding/standard-fonts', text: lStd },
-  { name: '@pdf-lib/upng 1.0.1', kind: '라이브러리', license: 'MIT', copyright: 'Copyright (c) 2017 Photopea', source: 'https://github.com/Hopding/upng', text: lUpng },
-  { name: '@pdf-lib/fontkit 1.1.1', kind: '라이브러리', license: 'MIT (package.json 표기, 원본 foliojs/fontkit 의 LICENSE 를 아래에 수록)', copyright: 'Copyright (c) 2014-present Devon Govett', source: 'https://github.com/Hopding/fontkit', text: lFontkit },
-  { name: 'pako 1.0.11', kind: '라이브러리', license: '(MIT AND Zlib)', copyright: 'Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn', source: 'https://github.com/nodeca/pako', text: lPako },
-  { name: 'tslib 1.14.1', kind: '라이브러리', license: '0BSD', copyright: 'Microsoft Corp.', source: 'https://github.com/Microsoft/tslib', text: lTslib },
+  { name: 'pdfjs-dist 6.5.438 (pdf.js)', kind: t('라이브러리'), license: 'Apache-2.0', copyright: t('Mozilla Foundation 외 pdf.js 기여자'), source: 'https://github.com/mozilla/pdf.js', text: lPdfjs },
+  { name: 'pdf-lib 1.17.1', kind: t('라이브러리'), license: 'MIT', copyright: 'Copyright (c) 2019 Andrew Dillon', source: 'https://github.com/Hopding/pdf-lib', text: lPdfLib },
+  { name: '@pdf-lib/standard-fonts 1.0.0', kind: t('라이브러리'), license: 'MIT', copyright: 'Copyright (c) 2018 Andrew Dillon', source: 'https://github.com/Hopding/standard-fonts', text: lStd },
+  { name: '@pdf-lib/upng 1.0.1', kind: t('라이브러리'), license: 'MIT', copyright: 'Copyright (c) 2017 Photopea', source: 'https://github.com/Hopding/upng', text: lUpng },
+  { name: '@pdf-lib/fontkit 1.1.1', kind: t('라이브러리'), license: t('MIT (package.json 표기, 원본 foliojs/fontkit 의 LICENSE 를 아래에 수록)'), copyright: 'Copyright (c) 2014-present Devon Govett', source: 'https://github.com/Hopding/fontkit', text: lFontkit },
+  { name: 'pako 1.0.11', kind: t('라이브러리'), license: '(MIT AND Zlib)', copyright: 'Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn', source: 'https://github.com/nodeca/pako', text: lPako },
+  { name: 'tslib 1.14.1', kind: t('라이브러리'), license: '0BSD', copyright: 'Microsoft Corp.', source: 'https://github.com/Microsoft/tslib', text: lTslib },
   {
-    name: 'ExcelJS 4.4.0 (브라우저 번들)와 그 안에 포함된 패키지 66개',
-    kind: '라이브러리',
-    license: 'MIT (번들 안 패키지는 MIT, ISC, BSD-3-Clause 등, 아래 원문 모음 참고. jszip 은 MIT 선택)',
-    copyright: 'Copyright (c) 2014-2019 Guyon Roche 외',
+    name: t('ExcelJS 4.4.0 (브라우저 번들)와 그 안에 포함된 패키지 66개'),
+    kind: t('라이브러리'),
+    license: t('MIT (번들 안 패키지는 MIT, ISC, BSD-3-Clause 등, 아래 원문 모음 참고. jszip 은 MIT 선택)'),
+    copyright: t('Copyright (c) 2014-2019 Guyon Roche 외'),
     source: 'https://github.com/exceljs/exceljs',
     text: lExcel,
   },
   {
-    name: 'fast-formula-parser 1.0.19와 의존 패키지 5개(bahttext, bessel, chevrotain, jstat, regexp-to-ast)',
-    kind: '라이브러리',
-    license: 'MIT, Apache-2.0 혼합 (아래 원문 모음 참고)',
-    copyright: 'Copyright (c) 2019 Dishu(Lester) Lyu 외',
+    name: t('fast-formula-parser 1.0.19와 의존 패키지 5개(bahttext, bessel, chevrotain, jstat, regexp-to-ast)'),
+    kind: t('라이브러리'),
+    license: t('MIT, Apache-2.0 혼합 (아래 원문 모음 참고)'),
+    copyright: t('Copyright (c) 2019 Dishu(Lester) Lyu 외'),
     source: 'https://github.com/LesterLyu/fast-formula-parser',
     text: lFormula,
   },
   {
-    name: 'PptxViewJS 1.2.0, chart.js 4.6.3, @kurkle/color, jszip 3.10.2 (pptx 보기 묶음)',
-    kind: '라이브러리',
-    license: 'MIT (jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택)',
-    copyright: 'Copyright 2026 gptsci.com (Alex Wong) 외, 원문 아래 수록',
+    name: t('PptxViewJS 1.2.0, chart.js 4.6.3, @kurkle/color, jszip 3.10.2 (pptx 보기 묶음)'),
+    kind: t('라이브러리'),
+    license: t('MIT (jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택)'),
+    copyright: t('Copyright 2026 gptsci.com (Alex Wong) 외, 원문 아래 수록'),
     source: 'https://github.com/gptsci/pptxviewjs',
     text: lPptx,
   },
   {
-    name: 'pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms)',
-    kind: '글꼴과 데이터',
-    license: 'BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 (아래 원문 수록)',
-    copyright: 'Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation',
-    source: 'https://github.com/mozilla/pdf.js (pdfjs-dist 6.5.438 패키지 안 파일)',
+    name: t('pdf.js 오프라인 자산: Adobe CMap 169개, Foxit 표준 글꼴 10개, wasm 3개(openjpeg, jbig2, qcms)'),
+    kind: t('글꼴과 데이터'),
+    license: t('BSD 계열(Adobe CMap, Foxit/PDFium, openjpeg), Apache-2.0, MIT 혼합 (아래 원문 수록)'),
+    copyright: t('Adobe Systems, The PDFium Authors, UCL 외, Mozilla Foundation'),
+    source: t('https://github.com/mozilla/pdf.js (pdfjs-dist 6.5.438 패키지 안 파일)'),
     text: lPdfAssets,
   },
   {
-    name: 'mammoth 1.13.1 와 의존 패키지(@xmldom/xmldom, xmlbuilder, base64-js, dingbat-to-unicode, lop, option, underscore, bluebird) (docx 보기)',
-    kind: '라이브러리',
-    license: 'BSD-2-Clause, MIT (아래 원문 수록, jszip 은 위 pptx 묶음과 같이 MIT 선택)',
-    copyright: 'Copyright (c) 2013 Michael Williamson 외 각 패키지 저자',
+    name: t('mammoth 1.13.1 와 의존 패키지(@xmldom/xmldom, xmlbuilder, base64-js, dingbat-to-unicode, lop, option, underscore, bluebird) (docx 보기)'),
+    kind: t('라이브러리'),
+    license: t('BSD-2-Clause, MIT (아래 원문 수록, jszip 은 위 pptx 묶음과 같이 MIT 선택)'),
+    copyright: t('Copyright (c) 2013 Michael Williamson 외 각 패키지 저자'),
     source: 'https://github.com/mwilliamson/mammoth.js',
     text: lMammoth,
   },
   {
-    name: 'markdown-it 15.0.3 와 의존 패키지(mdurl 2.1.0 MIT, entities 8.1.0 BSD-2-Clause, uc.micro 3.0.0 MIT, linkify-it 6.1.0 MIT, punycode.js 2.3.1 MIT) (마크다운 보기). argparse 는 설치되나 명령줄 도구 전용이라 번들에 포함되지 않음',
-    kind: '라이브러리',
-    license: 'MIT, BSD-2-Clause (아래 원문 수록)',
-    copyright: 'Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin 외 각 패키지 저자',
+    name: t('markdown-it 15.0.3 와 의존 패키지(mdurl 2.1.0 MIT, entities 8.1.0 BSD-2-Clause, uc.micro 3.0.0 MIT, linkify-it 6.1.0 MIT, punycode.js 2.3.1 MIT) (마크다운 보기). argparse 는 설치되나 명령줄 도구 전용이라 번들에 포함되지 않음'),
+    kind: t('라이브러리'),
+    license: t('MIT, BSD-2-Clause (아래 원문 수록)'),
+    copyright: t('Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin 외 각 패키지 저자'),
     source: 'https://github.com/markdown-it/markdown-it',
     text: lMarkdown,
   },
   {
-    name: 'Mermaid 11.13.0 와 번들 의존 패키지 55개(d3 계열, cytoscape, katex, dagre-d3-es, dompurify, langium, chevrotain 등) (Mermaid 다이어그램 미리보기)',
-    kind: '라이브러리',
-    license: 'MIT, ISC, BSD-3-Clause, Apache-2.0 (dompurify 는 MPL-2.0 OR Apache-2.0 중 Apache-2.0 선택). 12.x 가 의존하는 EPL/GPL 레이아웃 엔진은 포함하지 않음',
-    copyright: 'Copyright (c) 2014-2022 Knut Sveidqvist 외 Mermaid 기여자, 원문 아래 수록',
+    name: t('Mermaid 11.13.0 와 번들 의존 패키지 55개(d3 계열, cytoscape, katex, dagre-d3-es, dompurify, langium, chevrotain 등) (Mermaid 다이어그램 미리보기)'),
+    kind: t('라이브러리'),
+    license: t('MIT, ISC, BSD-3-Clause, Apache-2.0 (dompurify 는 MPL-2.0 OR Apache-2.0 중 Apache-2.0 선택). 12.x 가 의존하는 EPL/GPL 레이아웃 엔진은 포함하지 않음'),
+    copyright: t('Copyright (c) 2014-2022 Knut Sveidqvist 외 Mermaid 기여자, 원문 아래 수록'),
     source: 'https://github.com/mermaid-js/mermaid',
     text: lMermaid,
   },
   {
-    name: 'rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)',
-    kind: '라이브러리',
-    license: 'MIT (엔진이 쓰는 Rust 크레이트와 글꼴 등 서드파티 고지는 아래 원문 뒤에 수록)',
-    copyright: 'Copyright (c) 2025-2026 Edward Kim 외 rhwp 기여자',
+    name: t('rhwp 0.9.2 (@rhwp/core, 한글 HWP/HWPX 보기와 글자 수정, Rust+WebAssembly)'),
+    kind: t('라이브러리'),
+    license: t('MIT (엔진이 쓰는 Rust 크레이트와 글꼴 등 서드파티 고지는 아래 원문 뒤에 수록)'),
+    copyright: t('Copyright (c) 2025-2026 Edward Kim 외 rhwp 기여자'),
     source: 'https://github.com/edwardkim/rhwp',
     text: lRhwp,
   },
   {
     name: 'Capacitor 6.2.4 (@capacitor/core, @capacitor/android)',
-    kind: '라이브러리',
+    kind: t('라이브러리'),
     license: 'MIT',
     copyright: 'Copyright (c) 2017-present Drifty Co.',
     source: 'https://github.com/ionic-team/capacitor',
     text: lCapacitor,
   },
   {
-    name: '안드로이드 앱 구성요소: AndroidX, Apache Cordova Android, Kotlin, kotlinx-coroutines 외',
-    kind: '라이브러리',
+    name: t('안드로이드 앱 구성요소: AndroidX, Apache Cordova Android, Kotlin, kotlinx-coroutines 외'),
+    kind: t('라이브러리'),
     license: 'Apache-2.0',
-    copyright: 'The Android Open Source Project, The Apache Software Foundation, JetBrains s.r.o. 외',
-    source: 'https://developer.android.com/jetpack/androidx (APK 안에만 포함)',
+    copyright: t('The Android Open Source Project, The Apache Software Foundation, JetBrains s.r.o. 외'),
+    source: t('https://developer.android.com/jetpack/androidx (APK 안에만 포함)'),
     text: lAndroidLibs,
   },
 ];
 
 // JSZip 은 ExcelJS 번들 안에 포함되어 있고 MIT 와 GPL-3.0-or-later 이중 라이선스 중 MIT 를 선택한다(위 ExcelJS 항목에 원문 수록).
 export const PLANNED_NOTES = [
-  'LiberationSans 글꼴(GPL-2.0 + 글꼴 예외)은 정책상 번들하지 않았다. 글꼴이 들어 있지 않은 PDF의 Helvetica, Arial 글자는 기기 기본 글꼴로 보인다.',
-  'SheetJS(xlsx 0.20.3, Apache-2.0)는 서식 보존 비교 시험에만 쓴 개발 도구이며 앱 번들에 포함되지 않는다.',
+  t('LiberationSans 글꼴(GPL-2.0 + 글꼴 예외)은 정책상 번들하지 않았다. 글꼴이 들어 있지 않은 PDF의 Helvetica, Arial 글자는 기기 기본 글꼴로 보인다.'),
+  t('SheetJS(xlsx 0.20.3, Apache-2.0)는 서식 보존 비교 시험에만 쓴 개발 도구이며 앱 번들에 포함되지 않는다.'),
 ];
 
 export const TRADEMARK_NOTICE =
-  '"한글", "한컴", "HWP", "HWPX"는 주식회사 한글과컴퓨터의 등록 상표입니다. 이 앱은 한글과컴퓨터와 제휴하거나 승인받은 관계가 없는 독립 프로젝트입니다. 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.';
+  t('"한글", "한컴", "HWP", "HWPX"는 주식회사 한글과컴퓨터의 등록 상표입니다. 이 앱은 한글과컴퓨터와 제휴하거나 승인받은 관계가 없는 독립 프로젝트입니다. 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.');
 
 export const PRIVACY_NOTICE =
-  '개인정보 안내: 문서는 이 기기 안에서만 처리되며 서버로 보내지 않습니다(아래 선택 기능 AI 도우미를 켜지 않는 한). 안드로이드 앱은 새 버전 확인을 위해 하루 한 번 GitHub(api.github.com)에 최신 릴리즈의 버전 정보만 조회합니다. 이때 문서, 파일 이름, 기기 식별자를 보내지 않으며, 일반 웹 요청에 따르는 접속 정보(IP 주소 등)는 GitHub에 전달됩니다. 웹(PWA) 버전은 업데이트 확인을 위해 이 사이트의 서버에서 앱 파일 변경 여부만 확인합니다. 선택 기능인 AI 도우미는 기본이 꺼져 있으며, 사용자가 설정에서 켜고 본인의 Anthropic API 키를 넣은 경우에만, 그리고 보낼 때마다 확인을 누른 뒤에만 현재 문서의 글이 Anthropic(api.anthropic.com)으로 전송됩니다. API 키는 이 기기에만 저장되고 다른 곳으로 보내지 않습니다(Anthropic 요청 인증 제외).';
+  t('개인정보 안내: 문서는 이 기기 안에서만 처리되며 서버로 보내지 않습니다(아래 선택 기능 AI 도우미를 켜지 않는 한). 안드로이드 앱은 새 버전 확인을 위해 하루 한 번 GitHub(api.github.com)에 최신 릴리즈의 버전 정보만 조회합니다. 이때 문서, 파일 이름, 기기 식별자를 보내지 않으며, 일반 웹 요청에 따르는 접속 정보(IP 주소 등)는 GitHub에 전달됩니다. 웹(PWA) 버전은 업데이트 확인을 위해 이 사이트의 서버에서 앱 파일 변경 여부만 확인합니다. 선택 기능인 AI 도우미는 기본이 꺼져 있으며, 사용자가 설정에서 켜고 본인의 Anthropic API 키를 넣은 경우에만, 그리고 보낼 때마다 확인을 누른 뒤에만 현재 문서의 글이 Anthropic(api.anthropic.com)으로 전송됩니다. API 키는 이 기기에만 저장되고 다른 곳으로 보내지 않습니다(Anthropic 요청 인증 제외).');

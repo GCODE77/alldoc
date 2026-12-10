@@ -1,5 +1,6 @@
 // xlsx 뷰어와 편집기 (2단계). 시트 탭, 가상 스크롤 표, 수식 입력줄, 손가락으로 셀 선택과 편집.
 // 읽기와 저장은 ExcelJS(model.js), 수식 계산은 fast-formula-parser + 자체 의존 그래프(calc.js).
+import { t } from '../common/i18n.js';
 import { loadModel, saveModel, displayText, editText, normalizeInput, refOf, colName, MAX_ROW, MAX_COL } from './model.js';
 import { CalcEngine, keyOf, UNCALC, CIRC } from './calc.js';
 import { formatSize } from '../common/fileio.js';
@@ -32,18 +33,18 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   // 화면 뼈대
   const root = el('div', { class: 'xl-root', id: 'xl-root' });
   const info = el('div', { class: 'fileinfo', id: 'xl-info' });
-  info.textContent = name + ' | 시트 ' + wb.sheets.length + '개 | ' + formatSize(bytes.length);
+  info.textContent = name + ' | ' + t('시트 {n}개 | {size}', { n: wb.sheets.length, size: formatSize(bytes.length) });
   const notice = el('div', { class: 'notice', id: 'xl-notice' });
-  notice.textContent = '차트, 그림은 저장 시 보존되지 않을 수 있습니다. 병합 셀은 보기만 지원합니다.';
-  const tabs = el('div', { class: 'xl-tabs', id: 'xl-tabs', role: 'tablist', 'aria-label': '시트' });
+  notice.textContent = t('차트, 그림은 저장 시 보존되지 않을 수 있습니다. 병합 셀은 보기만 지원합니다.');
+  const tabs = el('div', { class: 'xl-tabs', id: 'xl-tabs', role: 'tablist', 'aria-label': t('시트') });
   const fbar = el('div', { class: 'xl-fbar' });
   const addr = el('span', { class: 'xl-addr', id: 'xl-addr', 'aria-live': 'polite' }, 'A1');
-  const input = el('input', { class: 'xl-input', id: 'xl-input', type: 'text', 'aria-label': '셀 내용', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
-  const btnOk = el('button', { type: 'button', id: 'xl-ok', class: 'accent' }, '확인');
-  const btnCancel = el('button', { type: 'button', id: 'xl-cancel' }, '취소');
+  const input = el('input', { class: 'xl-input', id: 'xl-input', type: 'text', 'aria-label': t('셀 내용'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
+  const btnOk = el('button', { type: 'button', id: 'xl-ok', class: 'accent' }, t('확인'));
+  const btnCancel = el('button', { type: 'button', id: 'xl-cancel' }, t('취소'));
   fbar.append(addr, input, btnOk, btnCancel);
   const status = el('div', { class: 'xl-status', id: 'xl-status', role: 'status' });
-  const grid = el('div', { class: 'xl-grid', id: 'xl-grid', tabindex: '0', 'aria-label': '표' });
+  const grid = el('div', { class: 'xl-grid', id: 'xl-grid', tabindex: '0', 'aria-label': t('표') });
   const colHead = el('div', { class: 'xl-colhead', id: 'xl-colhead' });
   const corner = el('div', { class: 'xl-corner' });
   colHead.appendChild(corner);
@@ -187,12 +188,12 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
   function describe(r, c) {
     const m = sheet().cells.get(keyOf(r, c));
     const mg = mergeAt(r, c);
-    if (mg) return '병합 셀은 보기만 지원합니다.';
-    if (m && m.v === CIRC) return '순환 참조가 있어 계산하지 않았습니다. 수식을 고치면 다시 계산합니다.';
+    if (mg) return t('병합 셀은 보기만 지원합니다.');
+    if (m && m.v === CIRC) return t('순환 참조가 있어 계산하지 않았습니다. 수식을 고치면 다시 계산합니다.');
     if (m && m.unsupported) {
       return m.v === UNCALC
-        ? '계산 불가: 지원하지 않는 함수(' + m.unsupported.join(', ') + ')입니다. 수식은 저장되고 엑셀에서 열 때 계산됩니다.'
-        : '지원하지 않는 함수(' + m.unsupported.join(', ') + ')가 있어 이 셀은 다시 계산하지 않고 저장된 값을 유지합니다.';
+        ? t('계산 불가: 지원하지 않는 함수({fns})입니다. 수식은 저장되고 엑셀에서 열 때 계산됩니다.', { fns: m.unsupported.join(', ') })
+        : t('지원하지 않는 함수({fns})가 있어 이 셀은 다시 계산하지 않고 저장된 값을 유지합니다.', { fns: m.unsupported.join(', ') });
     }
     return '';
   }
@@ -233,7 +234,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     const sh = sheet();
     const old = sh.cells.get(keyOf(sel.r, sel.c));
     if (!editing && input.value === editText(old)) {
-      setStatus('바뀐 내용이 없습니다.');
+      setStatus(t('바뀐 내용이 없습니다.'));
       return;
     }
     const text = normalizeInput(input.value, old);
@@ -243,10 +244,10 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     editing = false;
     const m = sheet().cells.get(keyOf(sel.r, sel.c));
     input.value = editText(m);
-    let msg = refOf(sel.r, sel.c) + ' 수정됨. 다시 계산한 셀 ' + Math.max(0, changed.length - 1) + '개.';
-    if (m && m.v === CIRC) msg = '순환 참조: ' + refOf(sel.r, sel.c) + ' 와 이어진 셀은 계산하지 않습니다.';
+    let msg = t('{ref} 수정됨. 다시 계산한 셀 {n}개.', { ref: refOf(sel.r, sel.c), n: Math.max(0, changed.length - 1) });
+    if (m && m.v === CIRC) msg = t('순환 참조: {ref} 와 이어진 셀은 계산하지 않습니다.', { ref: refOf(sel.r, sel.c) });
     else if (m && m.unsupported) msg = describe(sel.r, sel.c);
-    else if (m && m.v === '#ERROR!') msg = '수식을 해석하지 못했습니다. 괄호나 쉼표를 확인해 주세요.';
+    else if (m && m.v === '#ERROR!') msg = t('수식을 해석하지 못했습니다. 괄호나 쉼표를 확인해 주세요.');
     setStatus(msg, m && (m.v === CIRC || m.v === '#ERROR!'));
     input.blur();
     render();
@@ -264,7 +265,7 @@ export async function mountXlsx(container, { name, bytes, setSaveEnabled, starte
     input.value = editText(sheet().cells.get(keyOf(sel.r, sel.c)));
     editing = false;
     input.blur();
-    setStatus('편집을 취소했습니다.');
+    setStatus(t('편집을 취소했습니다.'));
   }
   btnCancel.addEventListener('click', cancel);
 

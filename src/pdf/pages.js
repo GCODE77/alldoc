@@ -1,6 +1,7 @@
 // PDF 쪽 관리의 순수 로직(DOM 없음). 병합, 분할, 쪽 추출, 회전, 삭제, 순서 바꾸기는 모두
 // "쪽 목록(list)"을 바꾸고 buildPdf 로 새 PDF 를 만드는 방식이다. 쪽 안의 글자와 그림은 pdf-lib 가 그대로 복사한다.
 // list 의 원소: { src: 원본 번호(sources 배열 위치), idx: 그 원본의 쪽 번호(0부터), rot: 추가 회전(0, 90, 180, 270) }
+import { t } from '../common/i18n.js';
 import { PDFDocument, degrees } from 'pdf-lib';
 
 export function identityList(src, count) {
@@ -14,15 +15,15 @@ export function isIdentity(list, count) {
 // "1-3, 5, 8-10" 형태를 [[1,3],[5,5],[8,10]](1부터)로 바꾼다. 오류 문구는 사용자에게 그대로 보인다.
 export function parseRanges(text, n) {
   const parts = String(text || '').split(/[,\s]+/).filter(Boolean);
-  if (parts.length === 0) return { ok: false, message: '쪽 범위를 입력해 주세요. 예: 1-3, 5' };
+  if (parts.length === 0) return { ok: false, message: t('쪽 범위를 입력해 주세요. 예: 1-3, 5') };
   const ranges = [];
   for (const s of parts) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(s);
-    if (!m) return { ok: false, message: '"' + s + '" 을 읽지 못했습니다. 예: 1-3, 5' };
+    if (!m) return { ok: false, message: t('"{s}" 을 읽지 못했습니다. 예: 1-3, 5', { s }) };
     const a = Number(m[1]);
     const b = m[2] === undefined ? a : Number(m[2]);
-    if (a < 1 || b < 1 || a > n || b > n) return { ok: false, message: '쪽 번호는 1부터 ' + n + ' 사이여야 합니다(' + s + ').' };
-    if (a > b) return { ok: false, message: '"' + s + '" 은 시작이 끝보다 큽니다.' };
+    if (a < 1 || b < 1 || a > n || b > n) return { ok: false, message: t('쪽 번호는 1부터 {n} 사이여야 합니다({s}).', { n, s }) };
+    if (a > b) return { ok: false, message: t('"{s}" 은 시작이 끝보다 큽니다.', { s }) };
     ranges.push([a, b]);
   }
   return { ok: true, ranges };
@@ -67,7 +68,7 @@ export function moveItems(list, picked, dir) {
 }
 
 export async function buildPdf(sources, list) {
-  if (list.length === 0) throw new Error('쪽이 없습니다');
+  if (list.length === 0) throw new Error(t('쪽이 없습니다'));
   const loaded = new Map();
   const getSrc = async (i) => {
     if (!loaded.has(i)) loaded.set(i, await PDFDocument.load(sources[i], { updateMetadata: false }));

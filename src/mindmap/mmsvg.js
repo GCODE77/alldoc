@@ -1,5 +1,6 @@
 // 배치 결과를 SVG 로 만든다. svgsafe.js 의 svgEl(createElementNS + setAttribute + textContent)만 쓰고 마크업 문자열 조립은 하지 않는다.
 // 문서 안의 글과 색은 신뢰하지 않는다: 색은 safeColor 를 거치고(url( 등은 기본색으로), 글은 textContent 로만 넣는다.
+import { t } from '../common/i18n.js';
 import { svgEl, safeColor } from './../common/svgsafe.js';
 import { FONT, LINE_H, PAD_X, PAD_Y } from './mmlayout.js';
 
@@ -24,7 +25,7 @@ export function buildSvg(layout, opts = {}) {
   const z = opts.zoom || 1;
   const W = layout.width;
   const H = layout.height;
-  const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: Math.round(W * z), height: Math.round(H * z), viewBox: '0 0 ' + W + ' ' + H, role: 'group', 'aria-label': '마인드맵' }, undefined, doc);
+  const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: Math.round(W * z), height: Math.round(H * z), viewBox: '0 0 ' + W + ' ' + H, role: 'group', 'aria-label': t('마인드맵') }, undefined, doc);
   const edges = svgEl('g', { class: 'mm-edges' }, undefined, doc);
   const nodes = svgEl('g', { class: 'mm-nodes' }, undefined, doc);
   svg.append(edges, nodes);
@@ -46,14 +47,14 @@ export function buildSvg(layout, opts = {}) {
     const dflt = r.depth === 0 ? PALETTE[0] : PALETTE[1 + ((r.depth - 1) % 5)];
     const fill = safeColor(n.fill, dflt) === 'none' ? dflt : safeColor(n.fill, dflt);
     const tcol = safeColor(n.color, '') && safeColor(n.color, '') !== 'none' ? safeColor(n.color, '') : textOn(fill);
-    const g = svgEl('g', { 'data-id': r.idx, 'data-kind': 'node', role: 'button', tabindex: 0, 'aria-label': (n.text || '(빈 가지)').slice(0, 200) + (sel ? ' (선택됨)' : '') }, undefined, doc);
+    const g = svgEl('g', { 'data-id': r.idx, 'data-kind': 'node', role: 'button', tabindex: 0, 'aria-label': (n.text || t('(빈 가지)')).slice(0, 200) + (sel ? t(' (선택됨)') : '') }, undefined, doc);
     g.appendChild(svgEl('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 9, ry: 9, fill, stroke: sel ? '#1d4ed8' : '#64748b', 'stroke-width': sel ? 3.5 : 1 }, undefined, doc));
-    const t = svgEl('text', { x: r.x + PAD_X, y: r.y + PAD_Y + FONT, 'font-size': FONT, fill: tcol, 'font-family': 'sans-serif' }, undefined, doc);
-    r.lines.forEach((ln, i) => t.appendChild(svgEl('tspan', { x: r.x + PAD_X, y: r.y + PAD_Y + FONT + i * LINE_H }, ln, doc)));
-    g.appendChild(t);
+    const tx = svgEl('text', { x: r.x + PAD_X, y: r.y + PAD_Y + FONT, 'font-size': FONT, fill: tcol, 'font-family': 'sans-serif' }, undefined, doc);
+    r.lines.forEach((ln, i) => tx.appendChild(svgEl('tspan', { x: r.x + PAD_X, y: r.y + PAD_Y + FONT + i * LINE_H }, ln, doc)));
+    g.appendChild(tx);
     nodes.appendChild(g);
     if (r.kids) {
-      const tg = svgEl('g', { 'data-id': r.idx, 'data-kind': 'toggle', role: 'button', tabindex: 0, 'aria-label': r.folded ? '가지 펼치기' : '가지 접기' }, undefined, doc);
+      const tg = svgEl('g', { 'data-id': r.idx, 'data-kind': 'toggle', role: 'button', tabindex: 0, 'aria-label': r.folded ? t('가지 펼치기') : t('가지 접기') }, undefined, doc);
       const cx = r.x + r.w + 15;
       const cy = r.y + r.h / 2;
       tg.appendChild(svgEl('circle', { cx, cy, r: 22, fill: 'transparent', stroke: 'none' }, undefined, doc)); // 누르기 쉬운 넓은 영역

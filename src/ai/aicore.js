@@ -2,13 +2,15 @@
 // 사용자가 자기 Anthropic API 키를 넣고 켜야만 동작하며, 보낼 때마다 확인을 받은 뒤에만 전송한다.
 // 키는 이 기기의 저장소(localStorage)에만 두고, 로그, 오류 문구, 파일에 남기지 않는다.
 
+import { t } from '../common/i18n.js';
+
 export const AI_ENDPOINT = 'https://api.anthropic.com/v1/messages';
 export const AI_VERSION = '2023-06-01';
 export const MAX_TOKENS = 4096;
 export const MODELS = [
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (기본)' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (빠르고 저렴)' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (가장 강력)' },
+  { id: 'claude-sonnet-5-5', label: t('Claude Sonnet 5.5 (기본)') },
+  { id: 'claude-haiku-5-5', label: t('Claude Haiku 5.5 (빠르고 저렴)') },
+  { id: 'claude-opus-5-5', label: t('Claude Opus 5.5 (가장 강력)') },
 ];
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export const MAX_DOC_CHARS = 100000; // 한 번에 보낼 수 있는 문서 글자 수(넘으면 보내지 않고 안내)
@@ -20,9 +22,9 @@ const K_MODEL = 'alldoc.ai.model';
 const K_SKILLS = 'alldoc.ai.skills';
 
 export const BUILTIN_SKILLS = [
-  { id: 'builtin-spell', name: '맞춤법 고치기', instruction: '맞춤법, 띄어쓰기, 오탈자만 바로잡아 주세요. 내용과 문장 구조는 바꾸지 마세요.', builtin: true },
-  { id: 'builtin-summary', name: '요약하기', instruction: '핵심 내용만 간결하게 요약해 주세요.', builtin: true },
-  { id: 'builtin-polite', name: '공손하게 바꾸기', instruction: '문체를 공손하고 정중한 존댓말로 바꿔 주세요. 내용은 그대로 두세요.', builtin: true },
+  { id: 'builtin-spell', name: t('맞춤법 고치기'), instruction: t('맞춤법, 띄어쓰기, 오탈자만 바로잡아 주세요. 내용과 문장 구조는 바꾸지 마세요.'), builtin: true },
+  { id: 'builtin-summary', name: t('요약하기'), instruction: t('핵심 내용만 간결하게 요약해 주세요.'), builtin: true },
+  { id: 'builtin-polite', name: t('공손하게 바꾸기'), instruction: t('문체를 공손하고 정중한 존댓말로 바꿔 주세요. 내용은 그대로 두세요.'), builtin: true },
 ];
 
 export class AiError extends Error {
@@ -37,8 +39,8 @@ export class AiError extends Error {
 // 문구에 키가 섞여 들어가지 않게 지운다(방어용)
 export function scrub(msg, key) {
   let s = String(msg == null ? '' : msg);
-  if (key) s = s.split(key).join('[키]');
-  return s.replace(/sk-[A-Za-z0-9_-]{6,}/g, '[키]');
+  if (key) s = s.split(key).join(t('[키]'));
+  return s.replace(/sk-[A-Za-z0-9_-]{6,}/g, t('[키]'));
 }
 
 export function createAiStore(storage) {
@@ -54,7 +56,7 @@ export function createAiStore(storage) {
   const clean = (name, instruction) => {
     const n = String(name || '').trim().slice(0, 40);
     const i = String(instruction || '').trim().slice(0, 2000);
-    if (!n || !i) throw new AiError('skill', '스킬 이름과 지시문을 모두 적어 주세요.');
+    if (!n || !i) throw new AiError('skill', t('스킬 이름과 지시문을 모두 적어 주세요.'));
     return { name: n, instruction: i };
   };
   return {
@@ -65,7 +67,7 @@ export function createAiStore(storage) {
     setKey(k) {
       const v = String(k || '').trim();
       if (!v) { del(K_KEY); return; }
-      if (/[^\x21-\x7e]/.test(v)) throw new AiError('badkey', 'API 키에 쓸 수 없는 글자가 있습니다. 키만 붙여넣어 주세요.');
+      if (/[^\x21-\x7e]/.test(v)) throw new AiError('badkey', t('API 키에 쓸 수 없는 글자가 있습니다. 키만 붙여넣어 주세요.'));
       set(K_KEY, v);
     },
     clearKey: () => del(K_KEY),
@@ -77,7 +79,7 @@ export function createAiStore(storage) {
     listSkills: () => [...BUILTIN_SKILLS, ...readSkills()],
     addSkill(name, instruction) {
       const list = readSkills();
-      if (list.length >= MAX_SKILLS) throw new AiError('skill', '스킬은 ' + MAX_SKILLS + '개까지 저장할 수 있습니다.');
+      if (list.length >= MAX_SKILLS) throw new AiError('skill', t('스킬은 {n}개까지 저장할 수 있습니다.', { n: MAX_SKILLS }));
       const s = { id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...clean(name, instruction) };
       list.push(s);
       set(K_SKILLS, JSON.stringify(list));
@@ -86,7 +88,7 @@ export function createAiStore(storage) {
     updateSkill(id, name, instruction) {
       const list = readSkills();
       const s = list.find((x) => x.id === id);
-      if (!s) throw new AiError('skill', '스킬을 찾을 수 없습니다.');
+      if (!s) throw new AiError('skill', t('스킬을 찾을 수 없습니다.'));
       Object.assign(s, clean(name, instruction));
       set(K_SKILLS, JSON.stringify(list));
       return s;
@@ -124,25 +126,25 @@ export function buildRequest({ key, model, text, instruction }) {
 }
 
 export function httpErrorMessage(status) {
-  if (status === 401 || status === 403) return 'API 키가 올바르지 않거나 권한이 없습니다. 설정에서 키를 확인해 주세요.';
-  if (status === 429) return '요청이 너무 많거나 사용 한도를 넘었습니다. 잠시 뒤에 다시 시도해 주세요.';
-  if (status === 413) return '문서가 너무 커서 보낼 수 없습니다. 내용을 줄여 다시 시도해 주세요.';
-  if (status === 400 || status === 404 || status === 422) return '요청이 받아들여지지 않았습니다(코드 ' + status + '). 선택한 모델을 쓸 수 없거나 요청이 올바르지 않을 수 있습니다.';
-  if (status >= 500) return 'Anthropic 서버에 문제가 있습니다(코드 ' + status + '). 잠시 뒤에 다시 시도해 주세요.';
-  return '요청이 실패했습니다(코드 ' + status + ').';
+  if (status === 401 || status === 403) return t('API 키가 올바르지 않거나 권한이 없습니다. 설정에서 키를 확인해 주세요.');
+  if (status === 429) return t('요청이 너무 많거나 사용 한도를 넘었습니다. 잠시 뒤에 다시 시도해 주세요.');
+  if (status === 413) return t('문서가 너무 커서 보낼 수 없습니다. 내용을 줄여 다시 시도해 주세요.');
+  if (status === 400 || status === 404 || status === 422) return t('요청이 받아들여지지 않았습니다(코드 {status}). 선택한 모델을 쓸 수 없거나 요청이 올바르지 않을 수 있습니다.', { status });
+  if (status >= 500) return t('Anthropic 서버에 문제가 있습니다(코드 {status}). 잠시 뒤에 다시 시도해 주세요.', { status });
+  return t('요청이 실패했습니다(코드 {status}).', { status });
 }
 
 // 편집 요청 한 번. confirm(chars) 가 true 로 풀려야만 전송한다.
 // 반환: { status:'cancelled' } 또는 { status:'ok', text, truncated }. 실패는 userMessage 가 있는 AiError 로 던진다.
 export async function runAi({ store, fetchImpl, confirm, text, instruction, model, isOnline = () => true, signal }) {
-  if (!store.isEnabled() || !store.hasKey()) throw new AiError('nokey', 'AI 도우미가 꺼져 있거나 API 키가 없습니다. ⚙ 설정에서 켜고 키를 넣어 주세요.');
+  if (!store.isEnabled() || !store.hasKey()) throw new AiError('nokey', t('AI 도우미가 꺼져 있거나 API 키가 없습니다. ⚙ 설정에서 켜고 키를 넣어 주세요.'));
   const ins = String(instruction || '').trim();
-  if (!ins) throw new AiError('noinstr', '무엇을 할지 적거나 스킬을 골라 주세요.');
-  if (typeof text !== 'string' || !text.trim()) throw new AiError('empty', '문서가 비어 있습니다.');
-  if (text.length > MAX_DOC_CHARS) throw new AiError('toobig', '문서가 너무 깁니다(' + text.length + '자). 한 번에 ' + MAX_DOC_CHARS + '자까지 보낼 수 있습니다.');
+  if (!ins) throw new AiError('noinstr', t('무엇을 할지 적거나 스킬을 골라 주세요.'));
+  if (typeof text !== 'string' || !text.trim()) throw new AiError('empty', t('문서가 비어 있습니다.'));
+  if (text.length > MAX_DOC_CHARS) throw new AiError('toobig', t('문서가 너무 깁니다({len}자). 한 번에 {max}자까지 보낼 수 있습니다.', { len: text.length, max: MAX_DOC_CHARS }));
   const ok = await confirm(text.length);
   if (!ok) return { status: 'cancelled' };
-  if (!isOnline()) throw new AiError('offline', '인터넷에 연결되어 있지 않습니다. 연결을 확인한 뒤 다시 시도해 주세요.');
+  if (!isOnline()) throw new AiError('offline', t('인터넷에 연결되어 있지 않습니다. 연결을 확인한 뒤 다시 시도해 주세요.'));
   const key = store.getKey();
   const req = buildRequest({ key, model: model || store.getModel(), text, instruction: ins });
   let res;
@@ -150,14 +152,14 @@ export async function runAi({ store, fetchImpl, confirm, text, instruction, mode
     res = await fetchImpl(req.url, { ...req.init, signal });
   } catch (e) {
     if (e && e.name === 'AbortError') return { status: 'cancelled' };
-    throw new AiError('network', '인터넷 연결 또는 서버에 닿지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.');
+    throw new AiError('network', t('인터넷 연결 또는 서버에 닿지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.'));
   }
   if (!res.ok) throw new AiError('http' + res.status, httpErrorMessage(res.status));
   let data;
-  try { data = await res.json(); } catch { throw new AiError('parse', '응답을 읽지 못했습니다. 다시 시도해 주세요.'); }
+  try { data = await res.json(); } catch { throw new AiError('parse', t('응답을 읽지 못했습니다. 다시 시도해 주세요.')); }
   const parts = Array.isArray(data && data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string') : [];
   const out = parts.map((b) => b.text).join('');
-  if (!out) throw new AiError('empty-result', 'AI가 결과를 돌려주지 않았습니다. 지시를 바꿔 다시 시도해 주세요.');
+  if (!out) throw new AiError('empty-result', t('AI가 결과를 돌려주지 않았습니다. 지시를 바꿔 다시 시도해 주세요.'));
   return { status: 'ok', text: out, truncated: data.stop_reason === 'max_tokens' };
 }
 

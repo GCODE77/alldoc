@@ -1,6 +1,7 @@
 // drawio 한 페이지를 그림으로 만든다(12단계). layoutPage 는 DOM 이 없어 노드 시험 가능, buildDrawioSvg 는 svgsafe.js 의 svgEl 만 쓴다.
 // 1차 범위: 사각형, 둥근 사각형, 타원, 마름모, 글(text), 선(직선, 꺾은선 waypoints, 직각), 중앙 라벨, 부모 좌표 누적.
 // 모르는 도형(shape=..., swimlane, cylinder, 그림 등)은 회색 상자 + 라벨. 색은 safeColor 를 거친다(url( 등은 기본색).
+import { t } from '../common/i18n.js';
 import { svgEl, safeColor, safeNum } from '../common/svgsafe.js';
 
 export const MARGIN = 24;
@@ -223,7 +224,7 @@ export function buildDrawioSvg(layout, opts = {}) {
   const z = opts.zoom || 1;
   const W = layout.width;
   const H = layout.height;
-  const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: Math.round(W * z), height: Math.round(H * z), viewBox: '0 0 ' + W + ' ' + H, role: 'group', 'aria-label': 'drawio 도형 그림' }, undefined, doc);
+  const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: Math.round(W * z), height: Math.round(H * z), viewBox: '0 0 ' + W + ' ' + H, role: 'group', 'aria-label': t('drawio 도형 그림') }, undefined, doc);
   const g0 = svgEl('g', { class: 'dx-cells' }, undefined, doc);
   svg.appendChild(g0);
   layout.items.forEach((it, idx) => {
@@ -231,7 +232,7 @@ export function buildDrawioSvg(layout, opts = {}) {
     const sel = idx === opts.selectedIdx;
     const st = c.style.map;
     const fs = Math.max(6, Math.min(48, safeNum(st.get('fontSize'), FONT_DEFAULT)));
-    const g = svgEl('g', { 'data-id': idx, 'data-kind': 'cell', role: 'button', tabindex: 0, 'aria-label': (c.text || (it.kind === 'edge' ? '(빈 선)' : '(빈 도형)')).replace(/\s+/g, ' ').slice(0, 200) + (sel ? ' (선택됨)' : '') }, undefined, doc);
+    const g = svgEl('g', { 'data-id': idx, 'data-kind': 'cell', role: 'button', tabindex: 0, 'aria-label': (c.text || (it.kind === 'edge' ? t('(빈 선)') : t('(빈 도형)'))).replace(/\s+/g, ' ').slice(0, 200) + (sel ? t(' (선택됨)') : '') }, undefined, doc);
     const strokeW = Math.max(0.5, Math.min(8, safeNum(st.get('strokeWidth'), 1)));
     if (it.kind === 'vertex') {
       const r = it.rect;

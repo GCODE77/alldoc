@@ -1,3 +1,4 @@
+import { t } from '../common/i18n.js';
 // 텍스트 해석과 저장용 변환. DOM에 의존하지 않는다.
 // 열기: UTF-8(BOM 포함), UTF-16(BOM 있음), 그 외는 CP949(euc-kr 디코더)로 읽는다.
 // 저장: 항상 UTF-8(BOM 없음). 줄바꿈은 원본 방식(CRLF 또는 LF)을 유지한다.
@@ -27,8 +28,8 @@ export function decodeText(bytes) {
     }
   }
   const lossy = text.includes('�');
-  if (encoding !== 'utf-8') note = '원본 인코딩은 ' + encoding.toUpperCase() + ' 입니다. 저장하면 UTF-8로 저장됩니다.';
-  if (lossy) note += ' 일부 글자를 읽지 못해 대체 문자가 있습니다.';
+  if (encoding !== 'utf-8') note = t('원본 인코딩은 {enc} 입니다. 저장하면 UTF-8로 저장됩니다.', { enc: encoding.toUpperCase() });
+  if (lossy) note += ' ' + t('일부 글자를 읽지 못해 대체 문자가 있습니다.');
   const crlf = (text.match(/\r\n/g) || []).length;
   const lf = (text.match(/(?<!\r)\n/g) || []).length;
   const eol = crlf > 0 && crlf >= lf ? '\r\n' : '\n';
