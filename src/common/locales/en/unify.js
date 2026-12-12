@@ -1,6 +1,5 @@
 // 영어 사전(28단계: 마크다운/HTML/텍스트/마인드맵/화이트보드/PDF/EPUB/머메이드 리본 통일). 키는 한국어 원문.
 export default {
-  "\"{name}\" 쪽과 그 안의 모든 요소를 지울까요? 쪽 삭제는 되돌릴 수 없습니다.": "Delete the page \"{name}\" and everything on it? Deleting a page cannot be undone.",
   "(빈 제목)": "(empty heading)",
   "1 이상의 숫자를 넣어 주세요.": "Enter a number 1 or higher.",
   "1단계: 준비": "Phase 1: Prepare",

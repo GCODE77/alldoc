@@ -197,6 +197,7 @@ export function delAttr(el, name) {
 }
 // beforeEl 바로 앞에 child 를 넣는다(들여쓰기는 앞 공백 글을 따라 한다). beforeEl 이 없으면 맨 끝. 28단계.
 export function insertBeforeEl(parent, child, beforeEl) {
+  if (parent.selfClosing) parent._sc = true;
   parent.selfClosing = false;
   const idx = beforeEl ? parent.children.indexOf(beforeEl) : -1;
   if (idx < 0) { parent.children.push(child); return; }
@@ -222,6 +223,7 @@ export function newEl(name, attrs) {
 // parent 의 자식 목록에서 afterEl(요소) 바로 뒤에 넣는다. afterEl 이 null 이면 마지막 요소 자식 뒤, 요소 자식이 없으면 맨 끝.
 // 들여쓰기는 앞 형제 앞의 공백 글을 그대로 따라 한다.
 export function insertChildEl(parent, child, afterEl, siblingName) {
+  if (parent.selfClosing) parent._sc = true;
   parent.selfClosing = false;
   let idx;
   if (afterEl) idx = parent.children.indexOf(afterEl);
@@ -254,5 +256,7 @@ export function removeChildEl(parent, child) {
   const prev = parent.children[idx - 1];
   if (prev && prev.type === 'text' && /^\s+$/.test(prev.raw)) from = idx - 1;
   parent.children.splice(from, idx - from + 1);
+  // 요소를 넣을 때 <a/> 가 <a></a> 로 바뀌었던 부모는, 다시 비면 원래대로 <a/> 로 돌려 놓는다(29단계)
+  if (parent._sc && !parent.children.length) { parent.selfClosing = true; parent._sc = false; }
   return true;
 }

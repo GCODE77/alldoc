@@ -3,7 +3,8 @@
 // 마인드맵·drawio 뷰어와 같은 계약: 보이는 탭에서만 그리고(onShow), 숨기면 SVG 를 비운다(onHide, 편집 상태는 모델에 남음).
 // 입력은 pointer events 하나로 마우스·터치·펜을 다룬다. 요소 위에서는 touch-action:none(끌기), 빈 곳에서는 스크롤, 펜/그리기 도구에서는 어디서나 none.
 import { t } from '../common/i18n.js';
-import { openWhiteboard, WB_MIME, isLive } from './wbmodel.js';
+import { openWhiteboard, WB_MIME, isLive, parseClipboard, canBindText } from './wbmodel.js';
+import { HANDLES, MIN_SIZE, boxCenterOf, cornersOf, handlePoint, resizeBox, rotateHandlePoint, rotatedAngle } from './wbxform.js';
 import { layoutScene, buildWhiteboardSvg, elBox } from './wbsvg.js';
 import { SHAPE_KINDS, STICKY_COLORS, TEMPLATES, makeShape, makeLine, makeText, makeSticky, makeConnector, alignDeltas, distributeDeltas, buildTemplate } from './wbtools.js';
 import { svgEl } from '../common/svgsafe.js';
@@ -151,6 +152,38 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
       scroll.scrollTop = 0;
     }
     zl.textContent = Math.round(zoom * 100) + '%';
+    addHandles();
+  }
+  // 29단계: 선택 틀의 크기 조절 손잡이 8개와 회전 손잡이(선택 도구일 때, 잠긴 요소가 없을 때)
+  const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' };
+  function addHandles() {
+    if (!svg || tool !== 'select' || present || !sel.size) return;
+    const fr = model.selectionFrame(selList());
+    if (!fr) return;
+    const z = zoom;
+    const sz = 10 / z;
+    const g = svgEl('g', { 'data-kind': 'handles' });
+    g.appendChild(svgEl('polygon', { points: cornersOf(fr.box, fr.angle).map((c) => c[0] + ',' + c[1]).join(' '), fill: 'none', stroke: '#1d4ed8', 'stroke-width': 1.5 / z, 'pointer-events': 'none' }));
+    const deg = (fr.angle * 180) / Math.PI;
+    const flatW = fr.box.w < 1;
+    const flatH = fr.box.h < 1;
+    for (const h of HANDLES) {
+      if ((flatW && /[ew]/.test(h)) || (flatH && /[ns]/.test(h))) continue;
+      const p = handlePoint(fr.box, fr.angle, h);
+      const r = svgEl('rect', { x: p.x - sz / 2, y: p.y - sz / 2, width: sz, height: sz, fill: '#ffffff', stroke: '#1d4ed8', 'stroke-width': 1.5 / z, 'data-handle': h, 'pointer-events': 'all', role: 'button', 'aria-label': t('크기 조절 손잡이') });
+      if (deg) r.setAttribute('transform', 'rotate(' + deg + ' ' + p.x + ' ' + p.y + ')');
+      r.style.cursor = CURSORS[h];
+      r.style.touchAction = 'none';
+      g.appendChild(r);
+    }
+    const tp = handlePoint(fr.box, fr.angle, 'n');
+    const rp = rotateHandlePoint(fr.box, fr.angle, 26 / z);
+    g.appendChild(svgEl('line', { x1: tp.x, y1: tp.y, x2: rp.x, y2: rp.y, stroke: '#1d4ed8', 'stroke-width': 1.5 / z, 'pointer-events': 'none' }));
+    const rc = svgEl('circle', { cx: rp.x, cy: rp.y, r: sz * 0.6, fill: '#ffffff', stroke: '#1d4ed8', 'stroke-width': 1.5 / z, 'data-handle': 'rot', 'pointer-events': 'all', role: 'button', 'aria-label': t('회전 손잡이') });
+    rc.style.cursor = 'grab';
+    rc.style.touchAction = 'none';
+    g.appendChild(rc);
+    svg.appendChild(g);
   }
   // 바뀐 뒤 공통 마무리
   function changed(msg, { fit = false } = {}) {
@@ -204,15 +237,30 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
   bSel.addEventListener('click', () => setTool('select'));
   bPen.addEventListener('click', () => setTool('pen'));
 
-  function doUndo() {
-    if (!model.undo()) return say(t('되돌릴 내용이 없습니다.'));
+  // 쪽 추가/삭제/이름 바꾸기도 일어난 순서대로 되돌린다(model.undoAny)
+  function pageChanged(msg) {
     clearSel();
-    changed(t('되돌렸습니다.'));
+    fitPending = true;
+    origin = null;
+    afterChange();
+    draw({ fit: true });
+    updateButtons();
+    notify(false);
+    say(msg);
+  }
+  function doUndo() {
+    const r = model.undoAny();
+    if (!r) return say(t('되돌릴 내용이 없습니다.'));
+    clearSel();
+    if (r === 'page') pageChanged(t('쪽 변경을 되돌렸습니다.'));
+    else changed(t('되돌렸습니다.'));
   }
   function doRedo() {
-    if (!model.redo()) return say(t('다시 실행할 내용이 없습니다.'));
+    const r = model.redoAny();
+    if (!r) return say(t('다시 실행할 내용이 없습니다.'));
     clearSel();
-    changed(t('다시 실행했습니다.'));
+    if (r === 'page') pageChanged(t('쪽 변경을 다시 실행했습니다.'));
+    else changed(t('다시 실행했습니다.'));
   }
   bUndo.addEventListener('click', doUndo);
 
@@ -227,7 +275,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
       const it = layout.items.find((i) => i.el === e);
       if (it) targets.add(String(it.target));
     }
-    return [...svg.querySelectorAll('[data-kind="el"]')].filter((g) => targets.has(g.getAttribute('data-id'))).concat([...svg.querySelectorAll('[data-kind="selection"]')]);
+    return [...svg.querySelectorAll('[data-kind="el"]')].filter((g) => targets.has(g.getAttribute('data-id'))).concat([...svg.querySelectorAll('[data-kind="selection"], [data-kind="handles"]')]);
   }
   const elAt = (target) => {
     const g = target && target.closest ? target.closest('[data-kind="el"]') : null;
@@ -251,7 +299,16 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
     const p = toScene(e.clientX, e.clientY);
     const hit = elAt(e.target);
     const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, p0: p, pt: e.pointerType };
-    if (tool === 'pen' || tool === 'highlighter') {
+    const hh = tool === 'select' && e.target && e.target.closest ? e.target.closest('[data-handle]') : null;
+    if (hh) {
+      const fr = model.selectionFrame(selList());
+      if (fr) {
+        const id = hh.getAttribute('data-handle');
+        const pv = preview(svgEl('polygon', { points: cornersOf(fr.box, fr.angle).map((c) => c[0] + ',' + c[1]).join(' '), fill: 'rgba(29,78,216,0.06)', stroke: '#1d4ed8', 'stroke-width': 1.5 / zoom, 'stroke-dasharray': '6 4', 'pointer-events': 'none' }));
+        gesture = id === 'rot' ? { ...base, kind: 'rotate', fr, center: boxCenterOf(fr.box), pv, ang: fr.angle } : { ...base, kind: 'resize', fr, handle: id, pv, nb: fr.box };
+        e.preventDefault();
+      }
+    } else if (tool === 'pen' || tool === 'highlighter') {
       const hl = tool === 'highlighter';
       const path = preview(svgEl('path', { d: 'M' + p[0] + ' ' + p[1], fill: 'none', stroke: hl ? cur.hl : cur.pen, 'stroke-width': hl ? 14 : cur.width, 'stroke-opacity': hl ? 0.4 : 1, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
       gesture = { ...base, kind: 'pen', hl, pts: [p], path };
@@ -354,6 +411,16 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
       m.setAttribute('width', g.rect.w);
       m.setAttribute('height', g.rect.h);
       e.preventDefault();
+    } else if (g.kind === 'resize') {
+      const p = toScene(e.clientX, e.clientY);
+      g.nb = resizeBox(g.fr.box, g.fr.angle, g.handle, p[0] - g.p0[0], p[1] - g.p0[1], { keep: e.shiftKey });
+      g.pv.setAttribute('points', cornersOf(g.nb, g.fr.angle).map((c) => c[0] + ',' + c[1]).join(' '));
+      e.preventDefault();
+    } else if (g.kind === 'rotate') {
+      const p = toScene(e.clientX, e.clientY);
+      g.ang = rotatedAngle(g.center, g.fr.angle, { x: g.p0[0], y: g.p0[1] }, { x: p[0], y: p[1] }, e.shiftKey);
+      g.pv.setAttribute('points', cornersOf(g.fr.box, g.ang).map((c) => c[0] + ',' + c[1]).join(' '));
+      e.preventDefault();
     } else if (g.kind === 'maybe-move') {
       const dx = e.clientX - g.sx;
       const dy = e.clientY - g.sy;
@@ -447,6 +514,12 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
         setSel(made);
         changed(t('추가했습니다.'));
       }
+    } else if (g.kind === 'resize') {
+      g.pv.remove();
+      if (g.nb && g.nb.w >= MIN_SIZE - 1e-9 && model.resizeSelection(selList(), g.fr.box, g.nb)) changed(t('크기를 바꿨습니다.'));
+    } else if (g.kind === 'rotate') {
+      g.pv.remove();
+      if (model.rotateSelection(selList(), g.ang - g.fr.angle, g.center)) changed(t('돌렸습니다.'));
     } else if (g.kind === 'place') {
       const isSticky = tool === 'sticky';
       const txt = await askText(isSticky ? t('스티커 메모') : t('글상자'), { initial: '', hint: isSticky ? t('메모에 적을 내용') : t('상자에 넣을 글'), okLabel: t('넣기') });
@@ -506,7 +579,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
   async function editTextOf(target) {
     if (!target || target.locked === true) return;
     const has = model.canEditText(target);
-    if (!has && !['rectangle', 'ellipse', 'diamond'].includes(target.type)) return say(t('이 요소에는 글을 넣을 수 없습니다. 글상자를 따로 놓아 주세요.'));
+    if (!has && !canBindText(target)) return say(t('이 요소에는 글을 넣을 수 없습니다. 글상자를 따로 놓아 주세요.'));
     const txt = await askText(t('글 고치기'), { initial: has ? model.getText(target) : '', hint: t('도형 안에 들어갈 글'), okLabel: t('확인') });
     if (txt == null || disposed) return;
     try {
@@ -535,6 +608,12 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
     else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(); }
     else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); }
     else if (e.key === 'F5') { e.preventDefault(); startPresent(); }
+    else if (e.altKey && e.key.startsWith('Arrow') && sel.size) {
+      e.preventDefault();
+      const k = e.shiftKey ? 1 : 10;
+      keyResize(e.key === 'ArrowRight' ? k : e.key === 'ArrowLeft' ? -k : 0, e.key === 'ArrowDown' ? k : e.key === 'ArrowUp' ? -k : 0);
+    }
+    else if (e.altKey && (e.key === '[' || e.key === ']') && sel.size) { e.preventDefault(); rotateBy(e.key === ']' ? 15 : -15); }
     else if (e.key.startsWith('Arrow') && sel.size) {
       e.preventDefault();
       const k = e.shiftKey ? 10 : 1;
@@ -657,6 +736,78 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
     else say(sel.size && selList().every((x) => x.locked === true) ? t('잠긴 요소는 고칠 수 없습니다.') : t('바뀐 것이 없습니다.'));
   }
 
+  // ---- 29단계: 키보드·리본으로 크기 조절/회전, 복사·붙여넣기 ----
+  function keyResize(dw, dh) {
+    const fr = model.selectionFrame(selList());
+    if (!fr) return say(t('잠긴 요소는 고칠 수 없습니다.'), true);
+    const nb = { x: fr.box.x, y: fr.box.y, w: Math.max(MIN_SIZE, fr.box.w + dw), h: Math.max(MIN_SIZE, fr.box.h + dh) };
+    if (fr.box.w < 1) nb.w = fr.box.w;
+    if (fr.box.h < 1) nb.h = fr.box.h;
+    if (model.resizeSelection(selList(), fr.box, nb)) changed('');
+  }
+  function rotateBy(deg) {
+    if (!sel.size) return say(t('먼저 요소를 선택해 주세요.'), true);
+    const fr = model.selectionFrame(selList());
+    if (!fr) return say(t('잠긴 요소는 고칠 수 없습니다.'), true);
+    if (model.rotateSelection(selList(), (deg * Math.PI) / 180, boxCenterOf(fr.box))) changed(t('돌렸습니다.'));
+  }
+  function resetRotation() {
+    const fr = model.selectionFrame(selList());
+    if (!fr) return say(t('먼저 요소를 선택해 주세요.'), true);
+    if (fr.angle === 0 || fr.els.length !== 1) return say(t('바뀐 것이 없습니다.'));
+    if (model.rotateSelection(selList(), -fr.angle, boxCenterOf(fr.box))) changed(t('돌렸습니다.'));
+  }
+  let clipText = ''; // 앱 안 클립보드(시스템 클립보드를 못 읽을 때 대신 쓴다)
+  let pasteN = 1;
+  function doCopy(cut, ev) {
+    const list = selList();
+    if (!list.length) return say(t('먼저 요소를 선택해 주세요.'), true);
+    const json = model.clipboardJson(list);
+    if (!json) return;
+    clipText = json;
+    pasteN = cut ? 0 : 1;
+    if (ev && ev.clipboardData) {
+      ev.clipboardData.setData('text/plain', json);
+      ev.preventDefault();
+    } else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(json).catch(() => {});
+    if (cut) {
+      if (model.removeMany(list)) {
+        clearSel();
+        changed(t('잘라냈습니다. 붙여넣기(Ctrl+V)로 다시 놓을 수 있습니다.'));
+      } else say(t('잠긴 요소는 지울 수 없습니다.'), true);
+    } else say(t('복사했습니다. 붙여넣기(Ctrl+V)로 놓을 수 있습니다.'));
+  }
+  async function doPaste(ev) {
+    let text = '';
+    if (ev && ev.clipboardData) {
+      text = ev.clipboardData.getData('text/plain');
+      ev.preventDefault();
+    } else if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        text = await navigator.clipboard.readText();
+      } catch {
+        text = '';
+      }
+    }
+    if (disposed) return;
+    let parsed = parseClipboard(text);
+    if (!parsed && !String(text || '').trim()) parsed = parseClipboard(clipText);
+    if (!parsed) return say(t('붙여넣을 수 있는 화이트보드 내용이 아닙니다.'), true);
+    let made;
+    try {
+      made = model.pasteClipboard(parsed, 24 * pasteN, 24 * pasteN);
+    } catch (err) {
+      return say((err && err.userMessage) || t('붙여넣지 못했습니다.'), true);
+    }
+    pasteN++;
+    tool = 'select';
+    setSel(made.filter((x) => !(x.type === 'text' && x.containerId)));
+    changed(t('붙여넣었습니다.'));
+  }
+  scroll.addEventListener('copy', (e) => { if (!(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) doCopy(false, e); });
+  scroll.addEventListener('cut', (e) => { if (!(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) doCopy(true, e); });
+  scroll.addEventListener('paste', (e) => { if (!(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) doPaste(e); });
+
   // ---- 쪽 ----
   function gotoPage(i) {
     if (!model.setPage(i)) return;
@@ -691,7 +842,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
   }
   async function deletePage() {
     if (model.pageCount <= 1) return say(t('쪽이 하나뿐이라 지울 수 없습니다.'), true);
-    const ok = await askConfirm(t('"{name}" 쪽과 그 안의 모든 요소를 지울까요? 쪽 삭제는 되돌릴 수 없습니다.', { name: model.pageNames()[model.cur] }), { okLabel: t('지우기'), title: t('쪽 삭제') });
+    const ok = await askConfirm(t('"{name}" 쪽과 그 안의 모든 요소를 지울까요? 되돌리기(Ctrl+Z)로 복구할 수 있습니다.', { name: model.pageNames()[model.cur] }), { okLabel: t('지우기'), title: t('쪽 삭제') });
     if (!ok || disposed) return;
     model.removePage(model.cur);
     clearSel();
@@ -837,6 +988,14 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
         { label: t('모두 선택'), icon: '▦', title: t('Ctrl+A'), run: () => { setSel(model.live().filter((x) => !(x.type === 'text' && x.containerId))); draw({ keep: 'same' }); updateButtons(); notify(true); } },
         { label: t('글 고치기'), icon: '✎', title: t('도형 안의 글을 넣거나 고치기(두 번 누르기)'), run: () => editTextOf(reps()[0]), disabled: () => reps().length !== 1 },
       ], row: true },
+      { tab: edt, group: t('클립보드'), items: [
+        { label: t('복사'), icon: '📄', title: t('Ctrl+C'), run: () => doCopy(false), disabled: noSel, small: true },
+        { label: t('잘라내기'), icon: '✂', title: t('Ctrl+X'), run: () => doCopy(true), disabled: noSel, small: true },
+        { label: t('붙여넣기'), icon: '📥', title: t('Ctrl+V'), run: () => doPaste(null), small: true },
+      ], row: true },
+      { tab: edt, group: t('크기와 회전'), items: [
+        { kind: 'menu', label: t('회전'), icon: '⟳', title: t('선택한 요소 돌리기(Alt+[ , Alt+])'), items: () => [[-90, t('왼쪽으로 90도')], [90, t('오른쪽으로 90도')], [-15, t('왼쪽으로 15도')], [15, t('오른쪽으로 15도')]].map(([d, l]) => ({ label: l, run: () => rotateBy(d) })).concat([{ label: t('회전 없애기'), run: resetRotation }]), disabled: noSel },
+      ] },
       { tab: ins, group: t('템플릿'), items: [
         { kind: 'menu', label: t('템플릿'), icon: '📋', title: t('칸반, SWOT, KPT 등 틀을 지금 쪽 아래에 넣기'), items: () => TEMPLATES.map((k) => ({ label: t(k.label), run: () => insertTemplate(k.id) })) },
       ] },

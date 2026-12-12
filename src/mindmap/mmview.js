@@ -7,6 +7,8 @@ import { openMindmap, mimeFor, countNodes } from './mmmodel.js';
 import { layoutTree } from './mmlayout.js';
 import { buildSvg } from './mmsvg.js';
 import { svgEl, safeLink } from '../common/svgsafe.js';
+import { fromDataUri } from './mmimg.js';
+import { pickImageDataUri } from '../common/pickfile.js';
 import { serializeSvgElement } from '../export/svgdom.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm, askText, showToast } from '../common/ui.js';
@@ -66,6 +68,7 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
   let drag = null;
   let justDragged = false;
   let folded = new Set();
+  let relPick = null; // 연결선: 시작 가지를 골라 둔 상태(다음에 누르는 가지가 끝)
   const initFold = (rootNode, total) => {
     // 큰 지도는 둘째 단계부터 접어서 시작한다(보기 상태일 뿐 파일은 바뀌지 않는다)
     const st = [[rootNode, 0]];
@@ -137,6 +140,7 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
   root.appendChild(info);
   if (model.notice) root.appendChild(el('div', { class: 'notice', id: 'mm-notice' }, model.notice));
   if (model.format === 'opml') root.appendChild(el('div', { class: 'notice', id: 'mm-opml-note' }, t('OPML 은 개요(들여쓰기 목록) 형식이라 가지 모양 그림으로 보여 줍니다.')));
+  if (model.extraReason && model.extraReason !== model.notice) root.appendChild(el('div', { class: 'notice', id: 'mm-extra-note' }, model.extraReason));
 
   const bar = el('div', { class: 'mm-bar', id: 'mm-bar' });
   let sheetSel = null;
@@ -191,6 +195,24 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     bAll.textContent = folded.size ? t('모두 펼치기') : t('모두 접기');
   }
   const gl = () => layoutTree(cur().root, (n) => folded.has(n), { dir });
+  // 29단계: 연결선/경계/요약을 그리기 위한 자료(형식이 담을 수 있는 것만)
+  function extrasNow() {
+    const c = model.caps;
+    if (!c || (!c.relations && !c.boundaries && !c.summaries)) return null;
+    const sh = cur();
+    const boundaries = [];
+    const summaries = [];
+    const st = [sh.root];
+    while (st.length) {
+      const n = st.pop();
+      if (!n.virtual) {
+        for (const b of model.listBoundaries(n)) boundaries.push({ node: n, from: b.from, to: b.to, master: b.master });
+        for (const q of model.listSummaries(n)) summaries.push({ node: n, from: q.from, to: q.to, text: q.text });
+      }
+      for (const k of n.children) st.push(k);
+    }
+    return { relations: model.listRelations(sh), boundaries, summaries };
+  }
 
   // 개요 패널: 가지 전체를 들여쓴 목록으로. 누르면 선택하고 위쪽 접힘을 펼친다.
   function updateOutline() {
@@ -229,7 +251,7 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     const cx = (sx + scroll.clientWidth / 2) / Math.max(1, svg ? svg.getAttribute('width') : 1);
     const cy = (sy + scroll.clientHeight / 2) / Math.max(1, svg ? svg.getAttribute('height') : 1);
     const prev = svg;
-    svg = buildSvg(layout, { selectedIdx: selIdx, zoom, edgeStyle });
+    svg = buildSvg(layout, { selectedIdx: selIdx, zoom, edgeStyle, extras: extrasNow() });
     if (prev && prev.parentNode === scroll) scroll.replaceChild(svg, prev);
     else scroll.replaceChildren(svg);
     if (keep === 'center') {
@@ -331,10 +353,19 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     }
     if (kind === 'link') { openLink(r.node.link); return; }
     if (kind === 'memo') { select(r.node); editMemo(); return; }
+    if (relPick && kind === 'node') {
+      const a = relPick;
+      relPick = null;
+      notify(true);
+      if (r.node !== a) addRelation(a, r.node);
+      else say(t('연결선 만들기를 취소했습니다.'));
+      return;
+    }
     select(r.node);
   }
   scroll.addEventListener('click', onSvgClick);
   scroll.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && relPick) { relPick = null; say(t('연결선 만들기를 취소했습니다.')); notify(true); return; }
     if (e.target !== scroll && !(e.target.closest && e.target.closest('[data-kind]'))) return;
     if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); addSibling(); return; }
     if (e.key === 'Insert') { e.preventDefault(); addChild(); return; }
@@ -461,6 +492,99 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
     touched();
     draw({ keep: 'same' });
     say(v.trim() ? t('링크를 달았습니다.') : t('링크를 지웠습니다.'));
+  }
+
+  // ---- 29단계: 연결선, 경계, 요약, 그림 ----
+  const nodeName = (n) => (n.text.replace(/\s+/g, ' ').slice(0, 14) || t('(빈 가지)'));
+  function startRelation() {
+    if (!sel || !model.canRelate(sel)) return;
+    relPick = sel;
+    say(t('연결선: 이어 줄 다른 가지를 누르세요(취소는 Esc).'));
+    notify(true);
+  }
+  async function addRelation(a, b) {
+    let title = '';
+    if (model.format === 'xmind') {
+      const v = await askText(t('연결선 이름'), { initial: '', hint: t('비워 두면 이름 없는 연결선이 됩니다.'), okLabel: t('확인') });
+      if (v == null || disposed) return;
+      title = v;
+    }
+    try {
+      model.addRelation(cur(), a, b, title);
+    } catch (e) {
+      return fail(e, t('연결선을 만들지 못했습니다.'));
+    }
+    touched();
+    draw({ keep: 'same' });
+    say(t('연결선을 만들었습니다.'));
+  }
+  function addBoundary(kind) {
+    if (!sel || !model.canBound(sel)) return;
+    try {
+      if (kind === 'children') {
+        const cnt = model.attachedCount(sel);
+        model.addBoundary(sel, { from: 0, to: cnt - 1 });
+      } else model.addBoundary(sel, null);
+    } catch (e) {
+      return fail(e, t('경계를 만들지 못했습니다.'));
+    }
+    touched();
+    draw({ keep: 'same' });
+    say(t('경계를 만들었습니다.'));
+  }
+  async function addSummary() {
+    if (!sel || !model.canSummarize(sel)) return;
+    const v = await askText(t('요약 글'), { initial: t('요약'), hint: t('아래 가지 전체를 묶어 설명하는 글'), okLabel: t('확인') });
+    if (v == null || disposed) return;
+    try {
+      model.addSummary(sel, 0, model.attachedCount(sel) - 1, v);
+    } catch (e) {
+      return fail(e, t('요약을 만들지 못했습니다.'));
+    }
+    unfold(sel);
+    touched();
+    draw({ keep: 'same' });
+    say(t('요약을 만들었습니다.'));
+  }
+  async function pickImage() {
+    if (!sel || !model.canImage(sel)) return;
+    let pick;
+    try {
+      pick = await pickImageDataUri(3 * 1024 * 1024);
+    } catch (e) {
+      return fail(e, t('그림을 넣지 못했습니다.'));
+    }
+    if (!pick || disposed) return;
+    const bytes = fromDataUri(pick.dataUri);
+    if (!bytes) return say(t('PNG, JPEG, GIF, WebP 그림만 넣을 수 있습니다.'), true);
+    try {
+      model.setImage(sel, bytes);
+    } catch (e) {
+      return fail(e, t('그림을 넣지 못했습니다.'));
+    }
+    touched();
+    draw({ keep: 'same' });
+    say(t('그림을 넣었습니다.'));
+  }
+  function dropExtra(fn, msg) {
+    try {
+      if (!fn()) return;
+    } catch (e) {
+      return fail(e, t('지우지 못했습니다.'));
+    }
+    touched();
+    draw({ keep: 'same' });
+    say(msg);
+  }
+  // 선택한 가지와 관련된 연결 요소(연결선, 경계, 요약, 그림)를 지우는 메뉴 항목
+  function removeExtraItems() {
+    if (!sel || model.readOnly) return [{ label: t('(먼저 가지를 선택하세요)'), run: () => {} }];
+    const out = [];
+    for (const r of model.listRelations(cur())) if (r.a === sel || r.b === sel) out.push({ label: t('연결선 지우기: {a} → {b}', { a: nodeName(r.a), b: nodeName(r.b) }), run: () => dropExtra(() => model.removeRelation(cur(), r), t('연결선을 지웠습니다.')) });
+    for (const b of model.listBoundaries(sel)) out.push({ label: b.master ? t('경계 지우기: 이 가지 전체') : t('경계 지우기: 하위 가지 {i}~{j}번', { i: b.from + 1, j: b.to + 1 }), run: () => dropExtra(() => model.removeBoundary(sel, b), t('경계를 지웠습니다.')) });
+    for (const q of model.listSummaries(sel)) out.push({ label: t('요약 지우기: {text}', { text: q.text.slice(0, 14) }), run: () => dropExtra(() => model.removeSummary(sel, q), t('요약을 지웠습니다.')) });
+    if (sel.image) out.push({ label: t('그림 지우기'), run: () => dropExtra(() => model.removeImage(sel), t('그림을 지웠습니다.')) });
+    return out.length ? out : [{ label: t('(지울 연결 요소가 없습니다)'), run: () => {} }];
   }
 
   // ---- 위치 옮기기(리본 단추: 위/아래/들여쓰기/내어쓰기, 끌어 놓기) ----
@@ -619,6 +743,13 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
           { label: t('링크'), icon: '🔗', title: t('선택한 가지에 웹 링크 달기/고치기'), run: editLink, disabled: () => !sel || !model.canLink(sel), active: () => !!sel && !!sel.link },
           { label: t('링크 열기'), icon: '↗', run: () => sel && openLink(sel.link), disabled: () => !sel || !sel.link },
         ] },
+        { tab: ins, group: t('연결 요소'), items: [
+          { label: t('연결선'), icon: '⤳', title: model.caps && model.caps.relations ? t('선택한 가지에서 다른 가지로 잇는 선(다음에 누르는 가지가 끝)') : model.extraReason, run: startRelation, disabled: () => !sel || !model.canRelate(sel), active: () => !!relPick },
+          { kind: 'menu', label: t('경계'), icon: '▭', title: model.caps && model.caps.boundaries ? t('가지를 상자로 둘러싸기') : model.extraReason, items: () => (model.format === 'xmind' ? [{ label: t('이 가지 전체 둘러싸기'), run: () => addBoundary('self') }, { label: t('하위 가지 전체 둘러싸기'), run: () => addBoundary('children') }] : [{ label: t('이 가지 전체 둘러싸기(구름)'), run: () => addBoundary('self') }]), disabled: () => !sel || !model.canBound(sel) },
+          { label: t('요약'), icon: '}', title: model.caps && model.caps.summaries ? t('하위 가지 전체를 묶어 설명하는 요약 달기') : model.extraReason, run: addSummary, disabled: () => !sel || !model.canSummarize(sel) },
+          { label: t('그림'), icon: '🖼', title: model.caps && model.caps.images ? t('선택한 가지에 그림 넣기(PNG, JPEG, GIF, WebP, 3MB 이하)') : model.extraReason, run: pickImage, disabled: () => !sel || !model.canImage(sel), active: () => !!sel && !!sel.image },
+          { kind: 'menu', label: t('연결 요소 지우기'), icon: '✖', title: t('선택한 가지의 연결선, 경계, 요약, 그림 지우기'), items: removeExtraItems, disabled: () => !sel || !model.caps || !(model.caps.relations || model.caps.boundaries || model.caps.summaries || model.caps.images) },
+        ] },
         { tab: vw, group: t('확대'), items: [
           { label: t('축소'), icon: '➖', run: () => setZoom(zoom / 1.25) },
           { label: t('확대'), icon: '➕', run: () => setZoom(zoom * 1.25) },
@@ -636,7 +767,7 @@ export async function mountMindmap(container, { name, bytes, setSaveEnabled, sta
       ];
     },
     // 23단계 내보내기: 지금 시트를 보이는 접힘 상태 그대로, 선택 표시 없이 100% 크기로 만든 SVG 문자열
-    exportSvg: () => serializeSvgElement(buildSvg(gl(), { zoom: 1, selectedIdx: -1, edgeStyle })),
+    exportSvg: () => serializeSvgElement(buildSvg(gl(), { zoom: 1, selectedIdx: -1, edgeStyle, extras: extrasNow() })),
     getState() {
       return { format: model.format, count: model.count(), sheets: model.sheets.length, sheet: sheetIdx, zoom, drawn: !!svg && !needsDraw, openMs, dirty: model.dirty, readOnly: model.readOnly, selected: sel ? sel.text : null, dir, histPos: pos, histLen: hist.length };
     },

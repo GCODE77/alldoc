@@ -618,3 +618,7 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .has-ribbon .ep-nav { min-height: 0; }
 .ep-body.ep-dev-phone { max-width: 375px; margin: 0 auto; width: 100%; box-shadow: 0 0 0 6px #1f2937; border-radius: 12px; }
 .ep-body.ep-dev-tablet { max-width: 768px; margin: 0 auto; width: 100%; box-shadow: 0 0 0 6px #1f2937; border-radius: 12px; }
+
+/* 29단계: 마크다운 미리보기 블록 편집 */
+.md-edit-host { outline: 2px solid #1d4ed8; outline-offset: 2px; border-radius: 3px; background: #f3f7ff; cursor: text; display: inline-block; min-width: 2em; max-width: 100%; }
+.md-edit-host:focus { outline-color: #1d4ed8; }

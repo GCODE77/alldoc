@@ -80,10 +80,12 @@ function layoutRight(root, isFolded, rootKids) {
     const lines = wrapText(n.text);
     const f = scaleOf(n);
     const extra = (n.memo ? INDICATOR_W : 0) + (n.link ? INDICATOR_W : 0);
-    const w = Math.max(MIN_W, Math.ceil(Math.max(...lines.map(lineWidth)) * f * (n.bold ? 1.06 : 1)) + PAD_X * 2 + extra);
-    const h = Math.max(36, Math.ceil(lines.length * LINE_H * f) + PAD_Y * 2);
+    const im = n.image && n.image.w > 0 && n.image.h > 0 ? n.image : null; // 29단계: 토픽 그림은 글 위에
+    const imgH = im ? im.h + 6 : 0;
+    const w = Math.max(MIN_W, Math.ceil(Math.max(...lines.map(lineWidth)) * f * (n.bold ? 1.06 : 1)) + PAD_X * 2 + extra, im ? im.w + PAD_X * 2 : 0);
+    const h = Math.max(36, Math.ceil(lines.length * LINE_H * f) + PAD_Y * 2 + imgH);
     const folded = n.children.length > 0 && !!isFolded(n);
-    const rec = { node: n, idx: list.length, parent: parentIdx, x: 0, y: 0, w, h, depth, lines, kids: n.children.length, folded, sub: 0, kidIdx: [], side: 'r', fs: Math.round(FONT * f * 100) / 100, lh: Math.round(LINE_H * f * 100) / 100 };
+    const rec = { node: n, idx: list.length, parent: parentIdx, x: 0, y: 0, w, h, depth, lines, kids: n.children.length, folded, sub: 0, kidIdx: [], side: 'r', fs: Math.round(FONT * f * 100) / 100, lh: Math.round(LINE_H * f * 100) / 100, imgH };
     list.push(rec);
     info.set(n, rec);
     if (!folded) {

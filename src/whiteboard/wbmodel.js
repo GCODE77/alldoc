@@ -4,12 +4,16 @@
 // 28단계: 여러 쪽(첫 쪽은 표준 elements, 둘째 쪽부터는 확장 키 alldocPages 에 저장 — 다른 프로그램은 모르는 키라 무시한다),
 //   다시 실행, 여러 요소 이동/스타일/삭제/순서/그룹/잠금/복제, 변경 묶음(batch).
 import { t } from '../common/i18n.js';
+import { boxOf, unionBox, boxCenterOf, rot, normAngle, MIN_SIZE } from './wbxform.js';
 export const WB_MIME = 'application/vnd.excalidraw+json';
 export const MAX_BYTES = 16 * 1024 * 1024;
 export const MAX_ELEMENTS = 20000;
 export const MAX_UNDO = 100;
 export const MAX_STROKE_POINTS = 3000;
 export const MAX_PAGES = 30;
+export const CLIP_TYPE = 'excalidraw/clipboard';
+export const MAX_CLIP_BYTES = 5 * 1024 * 1024;
+const MAX_PAGE_OPS = 100;
 
 export const SHAPES = new Set(['rectangle', 'ellipse', 'diamond']);
 export const DRAWN = new Set(['rectangle', 'ellipse', 'diamond', 'line', 'arrow', 'text', 'freedraw']);
@@ -49,6 +53,57 @@ export function measureText(text, fontSize, lineHeight) {
 
 export function isLive(el) {
   return isObj(el) && el.isDeleted !== true;
+}
+
+// 글을 넣을 수 있는 도형: 사각형·타원·마름모, 그리고 닫힌 선(삼각형·육각형·별·평행사변형 등, polygon:true)
+export function canBindText(c) {
+  if (!isLive(c)) return false;
+  if (SHAPES.has(c.type)) return true;
+  return c.type === 'line' && c.polygon === true && Array.isArray(c.points) && c.points.length >= 4;
+}
+
+// 요소 목록을 새 id 로 복사한다(복제와 붙여넣기 공용). id, 그룹 id 를 모두 새로 발급하고 도형 안 글, 묶인 화살표, 그룹은 복사본끼리 다시 잇는다.
+// 목록 밖 요소를 가리키던 연결은 끊는다. 입력은 건드리지 않는다.
+export function reissue(set, dx = 0, dy = 0) {
+  const idMap = new Map(set.map((e) => [e.id, newId()]));
+  const gMap = new Map();
+  return set.map((e) => {
+    const c = clone(e);
+    c.id = idMap.get(e.id);
+    c.x = num(c.x) + dx;
+    c.y = num(c.y) + dy;
+    c.seed = rnd();
+    c.version = 1;
+    c.versionNonce = rnd();
+    c.updated = Date.now();
+    c.locked = false;
+    c.isDeleted = false;
+    c.index = null;
+    if (Array.isArray(c.groupIds)) c.groupIds = c.groupIds.map((g) => { if (!gMap.has(g)) gMap.set(g, newId()); return gMap.get(g); });
+    if (c.containerId) c.containerId = idMap.get(c.containerId) || null;
+    if (Array.isArray(c.boundElements)) c.boundElements = c.boundElements.filter((b) => isObj(b) && idMap.has(b.id)).map((b) => ({ ...b, id: idMap.get(b.id) }));
+    if (!c.boundElements || !c.boundElements.length) c.boundElements = null;
+    for (const k of ['startBinding', 'endBinding']) {
+      if (isObj(c[k])) c[k] = idMap.has(c[k].elementId) ? { ...c[k], elementId: idMap.get(c[k].elementId) } : null;
+    }
+    return c;
+  });
+}
+
+// 붙여넣기 글(Excalidraw 클립보드 JSON) 검사. 형식이 맞지 않거나 5MB 를 넘으면 null.
+export function parseClipboard(text) {
+  if (typeof text !== 'string' || !text || text.length > MAX_CLIP_BYTES) return null;
+  let o;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObj(o) || (o.type !== CLIP_TYPE && o.type !== 'excalidraw/clipboard_with_api') || !Array.isArray(o.elements)) return null;
+  if (o.elements.length > MAX_ELEMENTS) return null;
+  const elements = o.elements.filter((e) => isObj(e) && typeof e.id === 'string' && typeof e.type === 'string' && e.isDeleted !== true);
+  if (!elements.length) return null;
+  return { elements, files: isObj(o.files) ? o.files : {} };
 }
 
 export function openWhiteboard(bytes, name = '') {
@@ -98,6 +153,9 @@ class Whiteboard {
     this.cur = 0;
     this.structDirty = false;
     this._tx = null;
+    this._seq = 0;
+    this.pageOps = []; // 쪽 추가/삭제/이름 바꾸기 되돌리기 기록
+    this.pageRedo = [];
   }
 
   // 지금 쪽의 요소 목록과 되돌리기 기록(기존 코드와 시험은 이 이름 그대로 쓴다)
@@ -123,10 +181,10 @@ class Whiteboard {
     return this.structDirty || this.pages.some((p) => p.undoStack.length !== p.cleanLen);
   }
   get canUndo() {
-    return this.undoStack.length > 0;
+    return this.undoStack.length > 0 || this.pageOps.length > 0;
   }
   get canRedo() {
-    return this.redoStack.length > 0;
+    return this.redoStack.length > 0 || this.pageRedo.length > 0;
   }
   live() {
     return this.elements.filter(isLive);
@@ -168,13 +226,21 @@ class Whiteboard {
     this.pages.push({ name: cleanName(name, this.pages.length), elements: [], undoStack: [], redoStack: [], cleanLen: 0 });
     this.structDirty = true;
     this.cur = this.pages.length - 1;
+    this._pageOp({ kind: 'add', page: this.pages[this.cur], index: this.cur });
     return this.cur;
+  }
+  _pageOp(op) {
+    op.seq = ++this._seq;
+    this.pageOps.push(op);
+    if (this.pageOps.length > MAX_PAGE_OPS) this.pageOps.shift();
+    this.pageRedo.length = 0;
   }
   renamePage(i, name) {
     const p = this.pages[i];
     if (!p) return false;
     const nm = cleanName(name, i);
     if (nm === p.name) return false;
+    this._pageOp({ kind: 'rename', page: p, from: p.name, to: nm, firstSet: this.firstNameSet });
     p.name = nm;
     if (i === 0) this.firstNameSet = true;
     this.structDirty = true;
@@ -182,6 +248,7 @@ class Whiteboard {
   }
   removePage(i) {
     if (this.pages.length <= 1 || !this.pages[i]) return false;
+    this._pageOp({ kind: 'remove', page: this.pages[i], index: i });
     this.pages.splice(i, 1);
     this.structDirty = true;
     if (this.cur > i) this.cur--;
@@ -208,8 +275,9 @@ class Whiteboard {
     this._tx = null;
     if (!tx.changed.size && this.elements.length === tx.addedFrom && !tx.reorder) return false;
     const pg = this.pages[this.cur];
-    pg.undoStack.push({ changed: [...tx.changed.entries()], addedFrom: tx.addedFrom, reorder: tx.reorder });
+    pg.undoStack.push({ changed: [...tx.changed.entries()], addedFrom: tx.addedFrom, reorder: tx.reorder, seq: ++this._seq });
     pg.redoStack.length = 0;
+    this.pageRedo.length = 0;
     if (pg.undoStack.length > MAX_UNDO) {
       pg.undoStack.shift();
       pg.cleanLen = pg.cleanLen > 0 ? pg.cleanLen - 1 : -1;
@@ -219,7 +287,7 @@ class Whiteboard {
   // 기록 한 건을 되돌리면서 그 반대 기록(다시 실행용)을 만들어 돌려준다
   _invert(s) {
     const els = this.elements;
-    const inv = { changed: s.changed.map(([idx]) => [idx, els[idx] ? clone(els[idx]) : null]), addedFrom: s.addedFrom, reorder: s.reorder ? els.slice() : null, added: els.slice(s.addedFrom) };
+    const inv = { changed: s.changed.map(([idx]) => [idx, els[idx] ? clone(els[idx]) : null]), addedFrom: s.addedFrom, reorder: s.reorder ? els.slice() : null, added: els.slice(s.addedFrom), seq: s.seq };
     if (s.reorder) {
       els.length = 0;
       els.push(...s.reorder);
@@ -242,7 +310,7 @@ class Whiteboard {
     if (!s) return false;
     const els = this.elements;
     // 다시 하기 전 상태를 되돌리기 기록으로 쌓는다
-    const back = { changed: s.changed.map(([idx]) => [idx, els[idx] ? clone(els[idx]) : null]), addedFrom: s.addedFrom, reorder: s.reorder ? els.slice() : null };
+    const back = { changed: s.changed.map(([idx]) => [idx, els[idx] ? clone(els[idx]) : null]), addedFrom: s.addedFrom, reorder: s.reorder ? els.slice() : null, seq: s.seq };
     for (const [idx, after] of s.changed) if (after) els[idx] = after;
     if (s.reorder) {
       // s.reorder 는 되돌리기 전(= 다시 하면 되는) 순서
@@ -252,6 +320,58 @@ class Whiteboard {
     if (s.added && s.added.length) els.push(...s.added);
     pg.undoStack.push(back);
     return true;
+  }
+  // 29단계: 요소 편집과 쪽 추가/삭제/이름 바꾸기를 일어난 순서대로 되돌린다. 'edit' | 'page' | false
+  undoAny() {
+    const pg = this.pages[this.cur];
+    const e = pg.undoStack[pg.undoStack.length - 1];
+    const p = this.pageOps[this.pageOps.length - 1];
+    if (!e && !p) return false;
+    if (e && (!p || (e.seq || 0) >= p.seq)) return this.undo() ? 'edit' : false;
+    if ((p.kind === 'remove') && this.pages.length >= MAX_PAGES) return false;
+    this.pageOps.pop();
+    this._applyPageOp(p, true);
+    this.pageRedo.push(p);
+    this.structDirty = true;
+    return 'page';
+  }
+  redoAny() {
+    const pg = this.pages[this.cur];
+    const e = pg.redoStack[pg.redoStack.length - 1];
+    const p = this.pageRedo[this.pageRedo.length - 1];
+    if (!e && !p) return false;
+    if (e && (!p || (e.seq || 0) <= p.seq)) return this.redo() ? 'edit' : false;
+    if (p.kind === 'add' && this.pages.length >= MAX_PAGES) return false;
+    this.pageRedo.pop();
+    this._applyPageOp(p, false);
+    this.pageOps.push(p);
+    this.structDirty = true;
+    return 'page';
+  }
+  _dropPage(page) {
+    const i = this.pages.indexOf(page);
+    if (i < 0 || this.pages.length <= 1) return;
+    this.pages.splice(i, 1);
+    if (this.cur === i) this.cur = Math.max(0, i - 1);
+    else if (this.cur > i) this.cur--;
+  }
+  _putPage(page, index) {
+    if (this.pages.includes(page)) return;
+    const i = Math.max(0, Math.min(this.pages.length, index));
+    this.pages.splice(i, 0, page);
+    this.cur = i;
+  }
+  _applyPageOp(op, undo) {
+    if (op.kind === 'add') {
+      if (undo) this._dropPage(op.page);
+      else this._putPage(op.page, op.index);
+    } else if (op.kind === 'remove') {
+      if (undo) this._putPage(op.page, op.index);
+      else this._dropPage(op.page);
+    } else if (op.kind === 'rename') {
+      op.page.name = undo ? op.from : op.to;
+      if (this.pages[0] === op.page) this.firstNameSet = true;
+    }
   }
   // 한 번의 변경으로 묶는다(이미 묶음 안이면 그 안에서 그대로 실행)
   _run(fn) {
@@ -523,9 +643,9 @@ class Whiteboard {
     });
   }
 
-  // 글이 없는 도형(사각형, 타원, 마름모)에 글을 넣는다(도형에 묶인 글 요소를 만든다). 만든 글 요소를 돌려준다.
+  // 글이 없는 도형(사각형, 타원, 마름모, 닫힌 선)에 글을 넣는다(도형에 묶인 글 요소를 만든다). 만든 글 요소를 돌려준다.
   addBoundText(c, text, fontSize = 18) {
-    if (!isLive(c) || !SHAPES.has(c.type) || c.locked === true || this.boundText(c)) return null;
+    if (!canBindText(c) || c.locked === true || this.boundText(c)) return null;
     const s = String(text).replace(/\r\n?/g, '\n').slice(0, 5000);
     if (!s) return null;
     return this._run(() => {
@@ -625,28 +745,112 @@ class Whiteboard {
     const set = this.moveSetMany(els);
     if (!set.length) return [];
     if (this.countAll() + set.length > MAX_ELEMENTS) throw fail(t('요소가 너무 많습니다(최대 {max}개).', { max: MAX_ELEMENTS }));
-    const idMap = new Map(set.map((e) => [e.id, newId()]));
-    const gMap = new Map();
-    const made = set.map((e) => {
-      const c = clone(e);
-      c.id = idMap.get(e.id);
-      c.x = num(c.x) + dx;
-      c.y = num(c.y) + dy;
-      c.seed = rnd();
-      c.version = 1;
-      c.versionNonce = rnd();
-      c.updated = Date.now();
-      c.locked = false;
-      c.index = null;
-      if (Array.isArray(c.groupIds)) c.groupIds = c.groupIds.map((g) => { if (!gMap.has(g)) gMap.set(g, newId()); return gMap.get(g); });
-      if (c.containerId) c.containerId = idMap.get(c.containerId) || null;
-      if (Array.isArray(c.boundElements)) c.boundElements = c.boundElements.filter((b) => isObj(b) && idMap.has(b.id)).map((b) => ({ ...b, id: idMap.get(b.id) }));
-      if (!c.boundElements || !c.boundElements.length) c.boundElements = null;
-      for (const k of ['startBinding', 'endBinding']) {
-        if (isObj(c[k])) c[k] = idMap.has(c[k].elementId) ? { ...c[k], elementId: idMap.get(c[k].elementId) } : null;
-      }
-      return c;
+    const made = reissue(set, dx, dy);
+    return this._run(() => {
+      for (const c of made) this.elements.push(c);
+      return made;
     });
+  }
+
+  // ---- 29단계: 크기 조절, 회전 ----
+  // 선택한 요소들의 틀: { box, angle, els }. 요소 하나(그 안 글 포함)면 그 요소의 회전 각도를 따르고, 여러 개(그룹 포함)면 각도 0 의 묶음 상자.
+  // 잠긴 요소가 하나라도 있거나 선택이 비면 null.
+  selectionFrame(els) {
+    const set = this.moveSetMany(els);
+    if (!set.length || set.some((e) => e.locked === true)) return null;
+    const main = set.filter((e) => !(e.type === 'text' && e.containerId));
+    if (!main.length) return null;
+    const box = unionBox(main.map(boxOf));
+    if (!box) return null;
+    const angle = main.length === 1 ? normAngle(num(main[0].angle)) : 0;
+    return { box, angle, els: main };
+  }
+  // 틀을 oldBox 에서 newBox 로 바꾸는 비율로 선택한 요소들을 키우거나 줄인다(표준 필드 x, y, width, height, points 만 바꾼다).
+  resizeSelection(els, oldBox, newBox) {
+    const fr = this.selectionFrame(els);
+    if (!fr || !oldBox || !newBox) return false;
+    if (!(newBox.w >= MIN_SIZE || oldBox.w < 1e-9) || !(newBox.h >= MIN_SIZE || oldBox.h < 1e-9)) return false;
+    const sx = oldBox.w > 1e-9 ? newBox.w / oldBox.w : 1;
+    const sy = oldBox.h > 1e-9 ? newBox.h / oldBox.h : 1;
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return false;
+    if (Math.abs(sx - 1) < 1e-9 && Math.abs(sy - 1) < 1e-9 && Math.abs(newBox.x - oldBox.x) < 1e-9 && Math.abs(newBox.y - oldBox.y) < 1e-9) return false;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    return this._run(() => {
+      for (const e of fr.els) {
+        this._touch(e);
+        e.x = r2(newBox.x + (num(e.x) - oldBox.x) * sx);
+        e.y = r2(newBox.y + (num(e.y) - oldBox.y) * sy);
+        if (Array.isArray(e.points) && e.points.length) {
+          e.points = e.points.map((p) => (Array.isArray(p) ? [r2(num(p[0]) * sx), r2(num(p[1]) * sy)] : p));
+          const b = boxOf({ ...e, x: 0, y: 0 });
+          e.width = r2(b.w);
+          e.height = r2(b.h);
+        } else if (e.type === 'text') {
+          const fs = Math.max(8, Math.min(120, Math.round(num(e.fontSize, 20) * ((sx + sy) / 2))));
+          e.fontSize = fs;
+          const m = measureText(e.text, fs, e.lineHeight);
+          e.width = m.width;
+          e.height = m.height;
+        } else {
+          e.width = r2(num(e.width) * sx);
+          e.height = r2(num(e.height) * sy);
+        }
+      }
+      return true;
+    });
+  }
+  // 선택한 요소들을 center(장면 좌표) 둘레로 delta 라디안 돌린다. 요소마다 angle 을 더하고 중심을 같이 돌린다. 도형 안 글은 도형 각도를 따른다.
+  rotateSelection(els, delta, center) {
+    const fr = this.selectionFrame(els);
+    delta = num(delta);
+    if (!fr || !center || Math.abs(delta) < 1e-9) return false;
+    return this._run(() => {
+      for (const e of fr.els) {
+        this._touch(e);
+        const b = boxOf(e);
+        const c = boxCenterOf(b);
+        const [rx, ry] = rot(c.x - center.x, c.y - center.y, delta);
+        const nx = center.x + rx;
+        const ny = center.y + ry;
+        e.x = Math.round((num(e.x) + (nx - c.x)) * 100) / 100;
+        e.y = Math.round((num(e.y) + (ny - c.y)) * 100) / 100;
+        e.angle = Math.round(normAngle(num(e.angle) + delta) * 1e6) / 1e6;
+        for (const t2 of this.elements) {
+          if (isLive(t2) && t2.type === 'text' && t2.containerId === e.id) {
+            this._touch(t2);
+            t2.angle = e.angle;
+          }
+        }
+      }
+      return true;
+    });
+  }
+
+  // ---- 29단계: 복사, 붙여넣기 ----
+  // 선택한 요소(이동 단위 전체)를 Excalidraw 클립보드 JSON 글로 만든다.
+  clipboardJson(els) {
+    const set = this.moveSetMany(els);
+    if (!set.length) return '';
+    const files = {};
+    for (const e of set) if (e.type === 'image' && typeof e.fileId === 'string' && isObj(this.files[e.fileId])) files[e.fileId] = this.files[e.fileId];
+    return JSON.stringify({ type: CLIP_TYPE, version: 2, source: 'alldoc', elements: set.map((e) => clone(e)), files });
+  }
+  // parseClipboard 결과를 지금 쪽에 붙인다(새 id, 새 그룹 id). (dx, dy) 만큼 옆에. 만든 요소 목록을 돌려준다.
+  pasteClipboard(parsed, dx = 24, dy = 24) {
+    if (!parsed || !Array.isArray(parsed.elements) || !parsed.elements.length) return [];
+    if (this.countAll() + parsed.elements.length > MAX_ELEMENTS) throw fail(t('요소가 너무 많습니다(최대 {max}개).', { max: MAX_ELEMENTS }));
+    const made = reissue(parsed.elements, dx, dy);
+    const src = isObj(parsed.files) ? parsed.files : {};
+    const okFile = (f) => isObj(f) && typeof f.dataURL === 'string' && f.dataURL.length <= 8 * 1024 * 1024 && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]*$/.test(f.dataURL);
+    for (const e of made) {
+      if (e.type !== 'image' || typeof e.fileId !== 'string') continue;
+      if (isObj(this.files[e.fileId])) continue;
+      if (okFile(src[e.fileId])) {
+        if (!isObj(this.data.files)) this.data.files = {};
+        this.data.files[e.fileId] = clone(src[e.fileId]);
+        this.structDirty = true;
+      }
+    }
     return this._run(() => {
       for (const c of made) this.elements.push(c);
       return made;

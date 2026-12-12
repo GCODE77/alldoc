@@ -271,7 +271,7 @@ test('도형에 글 넣기(addBoundText), 복제 때 글과 묶음 연결이 새
   assert.ok(tx);
   assert.equal(m.getText(a), '안에 글');
   assert.equal(m.addBoundText(a, 'again'), null, '이미 글이 있으면 만들지 않는다');
-  assert.equal(m.addBoundText(makeShape('star', 0, 0, 10, 10), 'x'), null, '닫힌 선에는 못 넣는다');
+  assert.equal(m.addBoundText(makeLine(0, 0, 10, 10), 'x'), null, '열린 선에는 못 넣는다(29단계부터 닫힌 선은 넣을 수 있다)');
   const d = m.duplicate([a]);
   assert.equal(d.length, 2);
   const [ca, ct] = d[0].type === 'text' ? [d[1], d[0]] : d;

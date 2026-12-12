@@ -10,7 +10,7 @@ const ATTRS = new Set([
   'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'd', 'points', 'transform', 'viewBox', 'preserveAspectRatio',
   'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'fill-opacity', 'stroke-opacity', 'opacity',
   'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'text-decoration',
-  'id', 'class', 'role', 'aria-label', 'tabindex', 'data-id', 'data-kind', 'marker-end', 'marker-start', 'markerWidth', 'markerHeight', 'refX', 'refY', 'orient', 'markerUnits',
+  'id', 'class', 'role', 'aria-label', 'tabindex', 'data-id', 'data-kind', 'data-handle', 'data-extra', 'paint-order', 'marker-end', 'marker-start', 'markerWidth', 'markerHeight', 'refX', 'refY', 'orient', 'markerUnits',
   'xmlns', 'pointer-events', 'vector-effect', 'fill-rule', 'clip-rule',
 ]);
 const COLOR_ATTRS = new Set(['fill', 'stroke']);

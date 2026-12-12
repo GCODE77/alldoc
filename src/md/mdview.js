@@ -5,6 +5,7 @@ import { renderMarkdown } from './mdsafe.js';
 import { headingLevelAt, insertCodeBlock, insertHr, insertImage, insertLink, insertTable, lineKindAt, outline, setHeading, stats, toggleLinePrefix, wrapInline, MD_IMG_MAX } from './mdedit.js';
 import { pickImageDataUri } from '../common/pickfile.js';
 import { askText, showToast } from '../common/ui.js';
+import { attachBlockEdit } from './mdwysiwyg.js';
 import { t } from '../common/i18n.js';
 
 export function mountMd(container, ctx) {
@@ -104,5 +105,6 @@ export function mountMd(container, ctx) {
       ];
     },
   });
+  attachBlockEdit(v.api);
   return v;
 }

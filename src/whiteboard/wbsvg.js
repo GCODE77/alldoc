@@ -3,7 +3,7 @@
 // 손그림 느낌(roughjs)은 쓰지 않고 단순한 선으로 그린다. 채우기 무늬(hachure 등)는 모두 단색 채우기로 그린다.
 import { t } from '../common/i18n.js';
 import { svgEl, safeColor, safeNum, svgImage } from '../common/svgsafe.js';
-import { DRAWN, SHAPES, isLive, measureText } from './wbmodel.js';
+import { DRAWN, SHAPES, isLive, measureText, canBindText } from './wbmodel.js';
 
 const LIM = 20000; // 화면 좌표 한계(엄청 큰 숫자가 SVG 크기를 터뜨리지 않게)
 const C = (v) => Math.max(-LIM, Math.min(LIM, safeNum(v, 0)));
@@ -87,7 +87,7 @@ export function textLayout(model, el) {
   const c = el.containerId ? model.byId(el.containerId) : null;
   if (c && isLive(c) && (SHAPES.has(c.type) || c.type === 'arrow' || c.type === 'line')) {
     containerIdx = model.elements.indexOf(c);
-    if (c.type === 'arrow' || c.type === 'line') {
+    if (c.type === 'arrow' || (c.type === 'line' && !canBindText(c))) {
       const mp = midPoint(c);
       x = mp.x - w / 2;
       y = mp.y - h / 2;
@@ -279,8 +279,15 @@ export function buildWhiteboardSvg(model, layout, opts = {}) {
     const { out, op } = drawElement(model, it.el, doc);
     if (!out.length) continue;
     const attrs = { 'data-id': it.target, 'data-kind': 'el' };
-    const ang = safeNum(it.el.angle, 0);
-    if (ang && it.el.type !== 'text') attrs.transform = 'rotate(' + Math.round(((ang * 180) / Math.PI) * 100) / 100 + ' ' + (it.box.x + it.box.w / 2) + ' ' + (it.box.y + it.box.h / 2) + ')';
+    // 29단계: 도형 안 글은 도형의 각도와 중심을 따라 돈다. 그 밖의 요소는 자기 상자 중심 둘레로 돈다.
+    let ang = safeNum(it.el.angle, 0);
+    let rb = it.box;
+    if (it.el.type === 'text' && it.el.containerId) {
+      const ci = layout.items.find((q) => q.idx === it.target);
+      ang = ci ? safeNum(ci.el.angle, 0) : 0;
+      if (ci) rb = ci.box;
+    }
+    if (ang) attrs.transform = 'rotate(' + Math.round(((ang * 180) / Math.PI) * 100) / 100 + ' ' + (rb.x + rb.w / 2) + ' ' + (rb.y + rb.h / 2) + ')';
     if (op < 100) attrs.opacity = op / 100;
     const g = svgEl('g', attrs, undefined, doc);
     for (const n of out) g.appendChild(n);
@@ -292,7 +299,10 @@ export function buildWhiteboardSvg(model, layout, opts = {}) {
     for (const i of layout.items) {
       if (!many.has(i.idx) || (i.el.type === 'text' && i.target !== i.idx)) continue;
       const b = i.box;
-      svg.appendChild(svgEl('rect', { x: b.x - 6, y: b.y - 6, width: b.w + 12, height: b.h + 12, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'pointer-events': 'none', 'data-kind': 'selection' }, undefined, doc));
+      const a2 = safeNum(i.el.angle, 0);
+      const ra = { x: b.x - 6, y: b.y - 6, width: b.w + 12, height: b.h + 12, fill: 'none', stroke: '#1d4ed8', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'pointer-events': 'none', 'data-kind': 'selection' };
+      if (a2) ra.transform = 'rotate(' + Math.round(((a2 * 180) / Math.PI) * 100) / 100 + ' ' + (b.x + b.w / 2) + ' ' + (b.y + b.h / 2) + ')';
+      svg.appendChild(svgEl('rect', ra, undefined, doc));
     }
   } else {
     const sel = opts.selectedIdx >= 0 ? layout.items.filter((i) => i.target === opts.selectedIdx || i.idx === opts.selectedIdx) : [];
