@@ -25,17 +25,17 @@ function treeOfBlock(text, idx) {
 }
 const render = (src) => { const md = createMd(); const t = md.parse(src, {}).filter((x) => x.type === 'inline'); return t.map((x) => canonical(htmlToTree(md.renderer.renderInline(x.children, md.options, {})))); };
 
-test('블록 목록: 문단, 제목, 목록 항목, 인용은 편집 가능, 표/그림 든 문단은 아님, 범위는 원문 글자와 같다', () => {
+test('블록 목록: 문단, 제목, 목록 항목, 인용, data: 그림 든 문단은 편집 가능, 표는 아님, 범위는 원문 글자와 같다', () => {
   const pb = parseBlocks(DOC);
   assert.equal(pb.ok, true);
   const kinds = pb.blocks.map((b) => b.kind + (b.editable ? '+' : '-'));
-  assert.deepEqual(kinds, ['h+', 'p+', 'li+', 'li+', 'quote+', 'table-', 'table-', 'table-', 'table-', 'p-', 'p+']);
+  assert.deepEqual(kinds, ['h+', 'p+', 'li+', 'li+', 'quote+', 'table-', 'table-', 'table-', 'table-', 'p+', 'p+']);
   assert.equal(DOC.slice(pb.blocks[0].from, pb.blocks[0].to), '제목 *강조*');
   assert.equal(DOC.slice(pb.blocks[1].from, pb.blocks[1].to), '첫 문단 **굵게** 와 `코드`\n둘째 줄 [링크](https://a.com/x)');
   assert.equal(DOC.slice(pb.blocks[2].from, pb.blocks[2].to), '항목 하나');
   assert.equal(DOC.slice(pb.blocks[3].from, pb.blocks[3].to), '항목 **둘**\n  이어진 줄', '목록 이어진 줄의 들여쓰기는 범위 안에 남는다');
   assert.equal(DOC.slice(pb.blocks[4].from, pb.blocks[4].to), '인용 글\n> 둘째');
-  assert.equal(pb.blocks[9].reason, 'inline', '그림이 든 문단');
+  assert.equal(pb.blocks[9].editable, true, 'data: 그림이 든 문단(31단계부터 편집 가능)');
   assert.equal(pb.blocks[5].reason, 'kind');
   // 코드 블록은 인라인 블록이 아니므로 목록에 없다(블록 번호가 하나도 안 밀린다)
   assert.equal(pb.inlineCount, 11);
@@ -143,7 +143,7 @@ test('되돌릴 수 없는 편집은 거절한다: 사유별', () => {
   const doc = DOC;
   // 편집 불가 블록(표, 그림 든 문단)
   assert.deepEqual(blockEdit(doc, 5, [T('x')]), { ok: false, reason: 'not-editable:kind' });
-  assert.deepEqual(blockEdit(doc, 9, [T('x')]), { ok: false, reason: 'not-editable:inline' });
+  assert.deepEqual(blockEdit('![웹](https://a.com/p.png) 글\n', 0, [T('x')]), { ok: false, reason: 'not-editable:img' }, '미리보기에 글자로만 보이는 그림');
   assert.equal(blockEdit(doc, 99, [T('x')]).reason, 'missing');
   // 지원하지 않는 요소(그림, 밑줄 아님의 알 수 없는 태그)
   assert.equal(blockEdit(doc, 10, [T('a'), el('img')]).reason, 'unsupported');
@@ -174,10 +174,9 @@ test('원문이 CRLF 이거나 NUL 이 있으면 블록 편집을 하지 않는�
   assert.equal(blockEdit('a\r\n', 0, [T('x')]).ok, false);
 });
 
-test('링크 제목이 있거나 안전하지 않은 링크가 든 블록은 편집 가능으로 치지 않는다', () => {
+test('안전하지 않은 링크가 든 블록은 편집 가능으로 치지 않는다(제목 있는 링크는 31단계부터 가능)', () => {
   const pb = parseBlocks('[제목 있는](https://a.b "제목")\n\n[상대](./x.md)\n\n[안전](https://a.b)\n\n<https://auto.link> 글\n');
-  assert.deepEqual(pb.blocks.map((b) => b.editable), [false, false, true, true]);
-  assert.equal(pb.blocks[0].reason, 'link');
+  assert.deepEqual(pb.blocks.map((b) => b.editable), [true, false, true, true]);
   assert.equal(pb.blocks[1].reason, 'link');
 });
 
@@ -206,4 +205,35 @@ test('샘플 마크다운 파일: 모든 편집 가능 블록이 변경 없음�
       assert.equal(r.text.slice(r.from + r.insert.length), doc.slice(b.to));
     } else assert.ok(/mismatch|structure|unsupported/.test(r.reason), f + ' ' + r.reason);
   }
+});
+
+// ---------------------------------------------------------------- 31단계: 그림 문단, 제목 달린 링크
+const IMG = (src, alt) => ({ t: 'img', src, alt });
+const PNG = 'data:image/png;base64,AAAA';
+test('31단계: 그림이 든 문단의 글을 고쳐도 그림(주소, 대체 글, 제목)이 그대로 남는다', () => {
+  const doc = '앞\n\n![고양이](' + PNG + ' "제목 \\"따옴\\"") 그림 설명\n\n뒤\n';
+  const pb = parseBlocks(doc);
+  assert.equal(pb.blocks[1].editable, true);
+  const r = blockEdit(doc, 1, [IMG(PNG, '고양이'), T(' 고친 '), { t: 'el', tag: 'strong', kids: [T('설명')] }]);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.text, '앞\n\n![고양이](' + PNG + ' "제목 \\"따옴\\"") 고친 **설명**\n\n뒤\n');
+  // 그림을 지우는 것도 된다
+  const d = blockEdit(doc, 1, [T('그림 없음')]);
+  assert.equal(d.ok, true);
+  assert.equal(d.text, '앞\n\n그림 없음\n\n뒤\n');
+  // 미리보기에 없는 새 그림 주소는 거절
+  assert.equal(blockEdit(doc, 1, [IMG('https://x.com/a.png', 'a'), T('x')]).ok, false);
+});
+
+test('31단계: 제목이 달린 링크가 든 문단을 고쳐도 링크 제목이 남는다', () => {
+  const doc = '[가](https://a.com "첫 제목") 와 [나](https://b.com "둘째") 끝\n';
+  assert.equal(parseBlocks(doc).blocks[0].editable, true);
+  const A2 = (href, ...kids) => ({ t: 'el', tag: 'a', href, kids });
+  const r2 = blockEdit(doc, 0, [A2('https://a.com', T('가')), T(' 그리고 '), A2('https://b.com', T('나')), T(' 끝')]);
+  assert.equal(r2.ok, true, JSON.stringify(r2));
+  assert.equal(r2.text, '[가](https://a.com "첫 제목") 그리고 [나](https://b.com "둘째") 끝\n');
+  // 링크 하나를 지우면 남은 링크의 제목만 남는다
+  const r3 = blockEdit(doc, 0, [T('가 와 '), A2('https://b.com', T('나')), T(' 끝')]);
+  assert.equal(r3.ok, true, JSON.stringify(r3));
+  assert.equal(r3.text, '가 와 [나](https://b.com "둘째") 끝\n');
 });

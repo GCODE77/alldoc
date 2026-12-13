@@ -332,3 +332,7 @@
 
 * (구현 메모) HWP 는 HWPX 로 바꾸지 않고 exportHwp 로 .hwp 그대로 저장하도록 바꿨다(다시 열기 확인). 마크다운 그림 문단은 다음으로 미룸.
 
+
+## 31단계: 30단계에서 못한 것 마무리 [Opus · default]
+* 마크다운 그림 문단·제목 링크 블록 편집, 한글 홀수/짝수 머리말, 배포용 문서 변환(convertToEditable). 결과는 reports/stage31_finish.md.
+

@@ -67,9 +67,12 @@ export function buildHwpRibbon(H) {
     { sep: true, label: '-' },
     { label: t('아래 가운데, 줄표(- 1 -)'), run: () => H.pageNumber(5, true) },
   ];
+  // 모든 쪽(0), 홀수 쪽(2), 짝수 쪽(1) 따로 넣을 수 있다
   const hfItems = (isHeader) => [
-    { label: H.hasHf(isHeader) ? t('글 바꾸기') : t('넣기'), run: () => H.setHeaderFooter(isHeader) },
-    { label: t('지우기'), run: () => H.removeHeaderFooter(isHeader), disabled: () => !H.hasHf(isHeader) },
+    { label: H.hasHf(isHeader, 0) ? t('글 바꾸기: 모든 쪽') : t('넣기: 모든 쪽'), run: () => H.setHeaderFooter(isHeader, 0) },
+    { label: H.hasHf(isHeader, 2) ? t('글 바꾸기: 홀수 쪽') : t('넣기: 홀수 쪽'), run: () => H.setHeaderFooter(isHeader, 2) },
+    { label: H.hasHf(isHeader, 1) ? t('글 바꾸기: 짝수 쪽') : t('넣기: 짝수 쪽'), run: () => H.setHeaderFooter(isHeader, 1) },
+    { label: t('모두 지우기'), run: () => H.removeHeaderFooter(isHeader), disabled: () => !H.hasHf(isHeader) },
   ];
   const memoItems = () => {
     const out = [];
@@ -134,8 +137,8 @@ export function buildHwpRibbon(H) {
       { kind: 'menu', label: t('메모 목록'), icon: '☰', items: memoItems, disabled: () => !(H.memoList() || []).length, title: t('문서의 메모를 고치거나 지웁니다') },
     ] },
     { tab: inp, group: t('머리말/꼬리말'), items: [
-      { kind: 'menu', label: t('머리말'), icon: '⎺', items: () => hfItems(true), title: t('모든 쪽 위에 들어갈 글') },
-      { kind: 'menu', label: t('꼬리말'), icon: '⎽', items: () => hfItems(false), title: t('모든 쪽 아래에 들어갈 글') },
+      { kind: 'menu', label: t('머리말'), icon: '⎺', items: () => hfItems(true), title: t('쪽 위에 들어갈 글(모든 쪽, 홀수 쪽, 짝수 쪽)') },
+      { kind: 'menu', label: t('꼬리말'), icon: '⎽', items: () => hfItems(false), title: t('쪽 아래에 들어갈 글(모든 쪽, 홀수 쪽, 짝수 쪽)') },
     ] },
     { tab: inp, group: t('쪽'), items: [
       { label: t('쪽 나누기'), icon: '⏎', run: () => H.pageBreak(), disabled: noBody, title: t('고른 문단 끝에서 쪽을 나눕니다') },

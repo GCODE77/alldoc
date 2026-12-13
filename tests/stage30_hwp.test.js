@@ -147,6 +147,26 @@ test('리본: 입력 탭에 각주, 메모, 머리말/꼬리말이 있고 고른
   assert.equal(find('각주').disabled(), true);
   assert.equal(find('메모 목록').disabled(), true);
   const hf = find('머리말').items();
-  assert.equal(hf.length, 2);
-  assert.equal(hf[1].disabled(), true);
+  assert.deepEqual(hf.map((x) => x.label), ['넣기: 모든 쪽', '넣기: 홀수 쪽', '넣기: 짝수 쪽', '모두 지우기']);
+  assert.equal(hf[3].disabled(), true);
+});
+
+test('홀수 쪽과 짝수 쪽 머리말을 따로 넣으면 해당 쪽에만 나오고 HWP 저장 뒤에도 남는다', () => {
+  const d = new HwpDocument(hwpx);
+  d.insertPageBreak(0, 0, 5);
+  assert.ok(d.pageCount() >= 2);
+  assert.equal(J(d.createHeaderFooter(0, true, 2)).ok, true);
+  d.insertTextInHeaderFooter(0, true, 2, 0, 0, 'ODDHDR');
+  assert.equal(J(d.createHeaderFooter(0, true, 1)).ok, true);
+  d.insertTextInHeaderFooter(0, true, 1, 0, 0, 'EVENHDR');
+  const txt = (p) => [...d.renderPageSvg(p).matchAll(/>([^<]+)</g)].map((m) => m[1].trim()).join('');
+  assert.ok(txt(0).includes('ODDHDR') && !txt(0).includes('EVENHDR'));
+  assert.ok(txt(1).includes('EVENHDR') && !txt(1).includes('ODDHDR'));
+  const e = new HwpDocument(d.exportHwp());
+  assert.deepEqual(J(e.getHeaderFooterList(0, true, 0)).items.map((x) => x.applyTo).sort(), [1, 2]);
+});
+
+test('일반 문서에 배포용 변환을 불러도 바뀌지 않는다(converted:false)', () => {
+  const d = new HwpDocument(hwpx);
+  assert.equal(J(d.convertToEditable()).converted, false);
 });

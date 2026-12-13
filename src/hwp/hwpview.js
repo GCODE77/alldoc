@@ -116,6 +116,9 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     throw err;
   }
   liveDoc = doc;
+  // 배포용(읽기 전용) 문서는 rhwp 가 편집 가능한 일반 문서로 바꿔 준다. 일반 문서는 converted:false 로 그대로.
+  let wasDistribution = false;
+  try { wasDistribution = JSON.parse(doc.convertToEditable()).converted === true; } catch { /* 지원 안 하면 그대로 */ }
   const fmt = doc.getSourceFormat(); // 'hwp' | 'hwpx'
   const editable = (fmt === 'hwpx' || fmt === 'hwp') && fmt === kind;
   let pages = doc.pageCount();
@@ -131,9 +134,9 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   const root = el('div', { class: 'hw-root', id: 'hw-root' });
   const info = el('div', { class: 'fileinfo', id: 'hw-info' }, name + ' | ' + (fmt === 'hwpx' ? 'HWPX' : 'HWP') + ' | ' + t('{n}쪽 | {size}', { n: pages, size: formatSize(bytes.length) }));
   const notice = el('div', { class: 'notice', id: 'hw-notice' });
-  notice.textContent = editable
+  notice.textContent = (wasDistribution ? t('배포용(읽기 전용) 문서라 편집할 수 있는 일반 문서로 바꿔 열었습니다. 저장하면 배포용 보호가 없는 파일이 됩니다.') + ' ' : '') + (editable
     ? t('본문 문단과 표 칸의 글자와 서식을 고칠 수 있습니다. 입력칸에서 글자 일부를 고른 뒤 서식 단추를 누르면 고른 글자에만 적용됩니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.')
-    : t('보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.');
+    : t('보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.'));
   const first = el('div', { class: 'fileinfo', id: 'hw-first' }, t('한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB). 한 번 받으면 이후에는 연결 없이 열립니다.'));
   // 보기 전환: 쪽 보기(원본 배치) / 흐름 보기(폰 폭에 맞춰 다시 흘림)
   const modes = el('div', { class: 'hw-modes', role: 'group', 'aria-label': t('보기 방식') });
@@ -720,20 +723,23 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   function hfList() {
     try { return JSON.parse(doc.getHeaderFooterList(0, true, 0)).items || []; } catch { return []; }
   }
-  const hasHf = (isHeader) => hfList().some((x) => x.sectionIdx === 0 && x.isHeader === isHeader);
-  async function setHeaderFooter(isHeader) {
+  // applyTo: 0 = 모든 쪽, 1 = 짝수 쪽, 2 = 홀수 쪽 (rhwp 확인값). 생략하면 아무 범위나.
+  const hasHf = (isHeader, applyTo) => hfList().some((x) => x.sectionIdx === 0 && x.isHeader === isHeader && (applyTo === undefined || x.applyTo === applyTo));
+  const hfScope = (a) => [t('모든 쪽'), t('짝수 쪽'), t('홀수 쪽')][a] || t('모든 쪽');
+  async function setHeaderFooter(isHeader, applyTo = 0) {
     const what = isHeader ? t('머리말') : t('꼬리말');
-    const text = await askText(t('{what} 글자', { what }), { hint: hasHf(isHeader) ? t('지금 {what}을 지우고 새 글로 바꿉니다(모든 쪽).', { what }) : t('모든 쪽 {what}에 넣을 글입니다.', { what }) });
+    const scope = hfScope(applyTo);
+    const text = await askText(t('{what} 글자', { what }), { hint: hasHf(isHeader, applyTo) ? t('지금 {what}을 지우고 새 글로 바꿉니다({scope}).', { what, scope }) : t('{scope} {what}에 넣을 글입니다.', { what, scope }) });
     if (text === null || !text.trim()) return;
     mutate(() => {
       for (let sI = 0; sI < doc.getSectionCount(); sI++) {
-        if (hfList().some((x) => x.sectionIdx === sI && x.isHeader === isHeader && x.applyTo === 0)) {
-          const d = JSON.parse(doc.deleteHeaderFooter(sI, isHeader, 0));
+        if (hfList().some((x) => x.sectionIdx === sI && x.isHeader === isHeader && x.applyTo === applyTo)) {
+          const d = JSON.parse(doc.deleteHeaderFooter(sI, isHeader, applyTo));
           if (d.ok === false) return JSON.stringify(d);
         }
-        const c = JSON.parse(doc.createHeaderFooter(sI, isHeader, 0));
+        const c = JSON.parse(doc.createHeaderFooter(sI, isHeader, applyTo));
         if (c.ok === false) return JSON.stringify(c);
-        const r = JSON.parse(doc.insertTextInHeaderFooter(sI, isHeader, 0, 0, 0, text.trim()));
+        const r = JSON.parse(doc.insertTextInHeaderFooter(sI, isHeader, applyTo, 0, 0, text.trim()));
         if (r.ok === false) return JSON.stringify(r);
       }
       return '{"ok":true}';

@@ -1,7 +1,7 @@
 // 마크다운 미리보기 블록 편집의 화면 쪽(29단계). 순수 계산은 mdblock.js 에 있다.
 // 미리보기에서 문단, 제목, 목록 항목, 인용 안 문단을 두 번 누르면 그 블록의 글만 고칠 수 있게 되고(contenteditable),
 // 끝내면(바깥 누르기, Enter) 인라인 서식만 마크다운으로 되돌려 원본 글의 그 범위만 바꾼다.
-// 되돌릴 수 없는 블록(표, 코드 블록, 그림이 든 문단 등)이나 되돌린 결과가 달라지는 편집은 반영하지 않고 원본 편집으로 안내한다.
+// 되돌릴 수 없는 블록(표, 코드 블록, 글자로만 보이는 그림이 든 문단 등)이나 되돌린 결과가 달라지는 편집은 반영하지 않고 원본 편집으로 안내한다.
 import { parseBlocks, blockEdit } from './mdblock.js';
 import { t } from '../common/i18n.js';
 import { showToast } from '../common/ui.js';
@@ -38,6 +38,7 @@ export function domToTree(parent) {
       else if (tag === 'em' || tag === 'i') out.push({ t: 'el', tag: 'em', kids: walk(n.childNodes) });
       else if (tag === 's' || tag === 'del' || tag === 'strike') out.push({ t: 'el', tag: 's', kids: walk(n.childNodes) });
       else if (tag === 'code') out.push({ t: 'code', s: n.textContent });
+      else if (tag === 'img') out.push({ t: 'img', src: n.getAttribute('src') || '', alt: n.getAttribute('alt') || '' });
       else if (tag === 'a') out.push({ t: 'el', tag: 'a', href: n.getAttribute('href') || '', kids: walk(n.childNodes) });
       else if (tag === 'span' || tag === 'font' || tag === 'u') out.push(...walk(n.childNodes));
       else if (tag === 'div' || tag === 'p') { if (out.length) out.push({ t: 'text', s: '\n' }); out.push(...walk(n.childNodes)); }
