@@ -2,6 +2,8 @@
 // 숨긴 슬라이드는 건너뛴다(숨긴 슬라이드에서 시작하면 그 슬라이드부터 보인다). 쇼가 열려 있는 동안에만 키를 가로챈다.
 import { renderSlide, prepareMedia } from './render.js';
 import { t } from '../common/i18n.js';
+import { animSteps } from './themeanim.js';
+import { shapeId } from './shapes.js';
 
 const EMU_PX = 9525;
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -32,6 +34,8 @@ export function startShow(deck, start, { onExit } = {}) {
   let closed = false;
   let seq = 0;
   let infoTimer = 0;
+  // 35B: 이 슬라이드의 남은 나타내기 단계(클릭마다 하나씩)
+  let steps = [];
 
   async function draw() {
     const my = ++seq;
@@ -53,6 +57,20 @@ export function startShow(deck, start, { onExit } = {}) {
     box.style.height = hh * k + 'px';
     box.appendChild(node);
     stage.replaceChildren(box);
+    // 35B: 나타내기 효과가 있는 개체는 숨겼다가 클릭할 때 차례로 보인다(간단한 미리보기)
+    steps = [];
+    try {
+      const st = animSteps(s.part);
+      if (st.length) {
+        const byId = new Map();
+        for (const n of node.querySelectorAll('.pp-shapes > *')) { const id = n._sh && shapeId(n._sh); if (id) byId.set(String(id), n); }
+        for (const step of st) {
+          const list = step.map((x) => ({ n: byId.get(x.spid), kind: x.kind })).filter((x) => x.n);
+          for (const x of list) x.n.classList.add('ps-anim-hide');
+          if (list.length) steps.push(list);
+        }
+      }
+    } catch { steps = []; }
     info.textContent = pos + 1 + ' / ' + order.length;
     info.classList.add('on');
     clearTimeout(infoTimer);
@@ -61,7 +79,14 @@ export function startShow(deck, start, { onExit } = {}) {
     const nx = order[pos + 1];
     if (nx != null) prepareMedia(deck, deck.slide(nx).part).catch(() => {});
   }
-  const next = () => { if (pos >= order.length) { close(); return; } pos++; draw(); };
+  function revealStep() {
+    const list = steps.shift();
+    for (const x of list) {
+      x.n.classList.remove('ps-anim-hide');
+      x.n.classList.add('ps-anim-' + (x.kind === 'fade' || x.kind === 'fly' ? x.kind : 'appear'));
+    }
+  }
+  const next = () => { if (pos >= order.length) { close(); return; } if (steps.length) { revealStep(); return; } pos++; draw(); };
   const prev = () => { if (pos > 0) { pos = Math.min(pos, order.length) - 1; draw(); } };
   function close() {
     if (closed) return;

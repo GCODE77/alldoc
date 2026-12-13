@@ -4,10 +4,11 @@ import { getAttr, localName, elChildren, textOf } from '../mindmap/xmlmini.js';
 import { child, userError, T, resolvePath } from './deck.js';
 import { renderSlide, prepareMedia, renderText, slideCtx } from './render.js';
 import { parseTxBody, rebuild, commit, applyRunProps, allRange, setParaProp, paraLen, readPPr, newTxBody, changeRunCase } from './text.js';
-import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName } from './shapes.js';
+import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName, shapeId } from './shapes.js';
 import { fillOf, lineOf } from './dml.js';
 import { computeSnap, clampZoom, nextPreset, prevPreset } from './slidesize.js';
 import { t } from '../common/i18n.js';
+import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim } from './themeanim.js';
 
 const PT = 96 / 72;
 const EMU_PX = 9525;
@@ -920,6 +921,20 @@ export function createEditor(host, deck, hooks) {
     // 디자인
     setSize(cx, cy) { return exec(() => deck.setSize(cx, cy), { all: true, sel: [] }); },
     setBackground(color, all) { return exec(() => deck.setBackground(all ? 'all' : cur, color), { all: !!all }); },
+    // 35B: 테마 색 묶음 바꾸기(모든 슬라이드), 고른 개체 하나의 나타나기 애니메이션 넣기/빼기
+    setThemePalette(key) {
+      const pal = paletteOf(key);
+      if (!pal) return false;
+      return exec(() => { if (!setThemeColors(deck, pal.colors, 'AllDoc ' + pal.key)) throw Object.assign(new Error('no theme'), { userMessage: t('이 파일에는 바꿀 테마 색이 없습니다.') }); }, { all: true, sel });
+    },
+    animKind() { if (sel.length !== 1) return null; const id = shapeId(sel[0]); return id ? animOf(part(), id) : null; },
+    canAnim() { return sel.length === 1 && !!shapeId(sel[0]) && canEditAnim(part()); },
+    setAnim(kind) {
+      if (sel.length !== 1) { if (toast) toast(t('애니메이션을 줄 개체 하나를 먼저 고르세요.'), true); return false; }
+      const id = shapeId(sel[0]);
+      if (!id || !canEditAnim(part())) { if (toast) toast(t('이 슬라이드의 애니메이션 구조는 여기서 고칠 수 없습니다.'), true); return false; }
+      return exec(() => { setAnim(part(), id, kind); }, { sel });
+    },
     // 글자
     fontName: (n) => runProps({ font: n }),
     fontSize: (pt) => runProps({ sz: Math.max(1, Math.min(400, pt)) }),

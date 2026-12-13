@@ -2,7 +2,7 @@
 // 서식 명령은 mdedit.js 의 순수 함수가 만든 편집 서술자를 글상자에 그대로 적용한다(원본은 건드린 곳만 바뀜).
 import { mountSourceView } from '../common/srcview.js';
 import { renderMarkdown } from './mdsafe.js';
-import { headingLevelAt, insertCodeBlock, insertHr, insertImage, insertLink, insertTable, lineKindAt, outline, setHeading, stats, toggleLinePrefix, wrapInline, MD_IMG_MAX, insertAt, indentLines, changeCaseEdit, replaceAllEdit } from './mdedit.js';
+import { headingLevelAt, insertCodeBlock, insertHr, insertImage, insertLink, insertTable, lineKindAt, outline, setHeading, stats, toggleLinePrefix, wrapInline, MD_IMG_MAX, insertAt, indentLines, changeCaseEdit, replaceAllEdit, insertFootnote } from './mdedit.js';
 import { caseMenuItems, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 import { pickImageDataUri } from '../common/pickfile.js';
 import { askText, showToast } from '../common/ui.js';
@@ -67,6 +67,9 @@ export function mountMd(container, ctx) {
           { label: t('기울임'), icon: 'I', small: true, title: t('기울임(*글*)'), run: inline('*', '*', t('기울인 글')), active: inlineOn('*') },
           { label: t('취소선'), icon: 'S̶', small: true, title: t('취소선(~~글~~)'), run: inline('~~', '~~', t('취소선 글')), active: inlineOn('~~') },
           { label: t('코드'), icon: '<>', small: true, title: t('글 속 코드(`글`)'), run: inline('`', '`', t('코드')), active: inlineOn('`') },
+          { label: t('형광'), icon: '🖍', small: true, title: t('형광 표시(==글==)'), run: inline('==', '==', t('형광 글')), active: inlineOn('==') },
+          { label: t('위 첨자'), icon: 'x²', small: true, title: t('위 첨자(^글^, 띄어쓰기 없는 낱말만)'), run: inline('^', '^', '2'), active: inlineOn('^') },
+          { label: t('아래 첨자'), icon: 'x₂', small: true, title: t('아래 첨자(~글~, 띄어쓰기 없는 낱말만)'), run: inline('~', '~', '2'), active: inlineOn('~') },
           { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', small: true, items: caseMenuItems((m) => { const [s, e] = sel(); const ed = changeCaseEdit(a.area.value, s, e, m); if (!ed) { showToast(t('바꿀 글자를 먼저 고르세요.'), { kind: 'error' }); return; } a.applyEdit(ed); }), title: t('고른 영문 글자의 대/소문자를 바꿉니다') },
         ], row: true },
         { tab: home, group: t('문단'), items: [
@@ -96,6 +99,9 @@ export function mountMd(container, ctx) {
         { tab: ins, group: t('기호'), items: [
           { kind: 'menu', label: t('날짜/시간'), icon: '📅', items: dateMenuItems((x) => { const [s, e] = sel(); a.applyEdit(insertAt(a.area.value, s, e, x)); }), title: t('오늘 날짜나 지금 시각을 커서 자리에 넣습니다') },
           { kind: 'menu', label: t('자주 쓰는 기호'), icon: '※', grid: 8, items: symbolMenuItems((x) => { const [s, e] = sel(); a.applyEdit(insertAt(a.area.value, s, e, x)); }) },
+        ] },
+        { tab: ins, group: t('각주'), items: [
+          { label: t('각주'), icon: '¹', title: t('커서 자리에 각주 번호를 넣고 문서 끝에 각주 내용 줄을 만듭니다'), run: () => { const [s, e] = sel(); a.applyEdit(insertFootnote(a.area.value, s, e)); } },
         ] },
         { tab: ins, group: t('링크'), items: [
           { label: t('링크'), icon: '🔗', title: t('선택한 글을 링크로 만듭니다(http, https, mailto 만)'), run: async () => {

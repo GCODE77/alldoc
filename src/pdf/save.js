@@ -7,14 +7,17 @@
 //   { type:'underline', page, rect:[x1,y1,x2,y2], color? }            밑줄(color: red|blue|black) (Underline 주석 + 외형 스트림, 사각형 아래 가장자리에 선)
 //   { type:'memo',      page, x, yTop, text }                         메모 (Text 주석 + 외형 스트림, 내용은 UTF-16)
 //   { type:'signature', page, x, yTop, width, height, png:Uint8Array }  손글씨 서명 (PNG 이미지 삽입)
-//   { type:'replace',   page, cover:[x1,y1,x2,y2], x, y, size, text }   34B 글 고치기: 옛 글을 흰 사각형으로 덮고 새 글을 기준선(y)에 그린다(덮어쓰기 방식)
+//   { type:'replace',   page, cover:[x1,y1,x2,y2], x, y, size, text, orig }   글 고치기: 35C 부터 옛 글(orig)을 내용 흐름에서 지우고(textremove.js),
+//                       지울 수 없을 때만 흰 사각형으로 덮는다. 새 글은 기준선(y)에 그린다. 어느 방식이었는지는 opts.report 에 쌓인다
 //   { type:'image',     page, x, yTop, width, height, bytes, format }   34B 그림 넣기. format: 'png' | 'jpg'
-//   { type:'ocrtext',   page, words:[{text, x, y, size, width}] }       34B 글자 인식 결과를 보이지 않는 글자(Tr 3)로 기록해 찾기, 선택, 복사가 되게 한다
+//                       35C 회전된 쪽: matrix:[a,b,c,d,e,f] 가 있으면 그림 단위 사각형을 그 행렬로 그린다(edit34.imageMatrix)
+//   { type:'ocrtext',   page, words:[{text, x, y, size, width, rot?}] }  34B 글자 인식 결과를 보이지 않는 글자(Tr 3)로 기록. rot 는 회전된 쪽에서 글 방향(도, 반시계)
 //
 // page 는 0부터 시작한다.
 import { t } from '../common/i18n.js';
-import { PDFDocument, PDFHexString, PDFOperator, PDFNumber, rgb, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFOperator, PDFNumber, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject, degrees, setTextRenderingMode, TextRenderingMode } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { removeRun } from './textremove.js';
 
 export const MEMO_ICON = 20; // 메모 아이콘 한 변(포인트)
 export const TEXT_LINE_HEIGHT = 1.3;
@@ -86,11 +89,22 @@ function addMemo(doc, page, x, yTop, text) {
 // 반환: 저장한 PDF 바이트
 // subset 기본값 false: pdf-lib 의 글꼴 서브셋(subset:true)은 나눔고딕에서 일부 글자 모양을 빠뜨린다
 // (2026-12-09 렌더링 캡처로 확인. 글자 추출은 정상이어서 추출 시험만으로는 걸러지지 않는다). 시험용 음성 대조에서만 true 로 쓴다.
-export async function applyEdits(pdfBytes, items, { fontBytes, subset = false }) {
+export async function applyEdits(pdfBytes, items, { fontBytes, subset = false, report = null }) {
   const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: false });
   doc.registerFontkit(fontkit);
   const pages = doc.getPages();
   let font = null;
+  // 35C: 글을 그리기 전에 원래 내용 흐름에서 고친 글을 먼저 지운다(새로 그린 흐름과 섞이지 않게)
+  const removed = new Set();
+  for (const it of items) {
+    if (it.type !== 'replace' || !pages[it.page]) continue;
+    let r = { removed: false, why: 'mode' };
+    if (it.mode !== 'cover' && it.orig) {
+      try { r = removeRun(doc, it.page, { str: it.orig, x: it.x, y: it.y, size: it.size }); } catch { r = { removed: false, why: 'error' }; }
+    }
+    if (r.removed) removed.add(it);
+    if (report) report.push({ page: it.page, orig: it.orig, method: r.removed ? 'removed' : 'covered', why: r.why || '' });
+  }
   for (const it of items) {
     const page = pages[it.page];
     if (!page) throw new Error(t('없는 페이지입니다: {n}', { n: it.page + 1 }));
@@ -114,12 +128,15 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
     } else if (it.type === 'replace') {
       if (!font) font = await doc.embedFont(fontBytes, { subset });
       const [ax, ay, bx, by] = it.cover;
-      page.drawRectangle({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), color: rgb(1, 1, 1) });
+      if (!removed.has(it)) page.drawRectangle({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), color: rgb(1, 1, 1) });
       const line = String(it.text).replace(/[\r\n]+/g, ' ');
       if (line) page.drawText(line, { x: it.x, y: it.y, size: it.size, font, color: rgb(0, 0, 0) });
     } else if (it.type === 'image') {
       const img = it.format === 'jpg' ? await doc.embedJpg(it.bytes) : await doc.embedPng(it.bytes);
-      page.drawImage(img, { x: it.x, y: it.yTop - it.height, width: it.width, height: it.height });
+      if (Array.isArray(it.matrix) && it.matrix.length === 6) {
+        const name = page.node.newXObject('Image', img.ref);
+        page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...it.matrix.map(num)), drawObject(name), popGraphicsState());
+      } else page.drawImage(img, { x: it.x, y: it.yTop - it.height, width: it.width, height: it.height });
     } else if (it.type === 'ocrtext') {
       if (!font) font = await doc.embedFont(fontBytes, { subset });
       for (const w of it.words || []) {
@@ -128,7 +145,7 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
         const natural = font.widthOfTextAtSize(text, w.size);
         const hs = natural > 0 && w.width > 0 ? Math.max(10, Math.min(400, (100 * w.width) / natural)) : 100;
         page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible), PDFOperator.of('Tz', [PDFNumber.of(num(hs))]));
-        page.drawText(text, { x: w.x, y: w.y, size: w.size, font });
+        page.drawText(text, { x: w.x, y: w.y, size: w.size, font, rotate: degrees(w.rot || 0) });
         page.pushOperators(popGraphicsState());
       }
     } else {

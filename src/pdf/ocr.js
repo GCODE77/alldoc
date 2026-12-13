@@ -38,11 +38,11 @@ async function getWorker(onStatus) {
   return workerPromise;
 }
 
-// canvas: 쪽을 그린 그림, scale: 그림 px / 포인트, view: 쪽 [x0,y0,x1,y1]
-export async function recognizeCanvas(canvas, { scale, view, onStatus }) {
+// canvas: 쪽을 그린 그림, scale: 그림 px / 포인트, view: 쪽 [x0,y0,x1,y1], rotate: 쪽 회전(35C, 그림은 회전을 적용해 그린 것)
+export async function recognizeCanvas(canvas, { scale, view, rotate = 0, onStatus }) {
   const w = await getWorker(onStatus);
   const r = await w.recognize(canvas, {}, { blocks: true, text: true });
-  return ocrWords(r.data.blocks, { scale, view });
+  return ocrWords(r.data.blocks, { scale, view, rotate });
 }
 
 export async function disposeOcr() {

@@ -14,6 +14,37 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
+// 35B 찾기 막대용 순수 함수: 일치 시작 위치 목록(겹치지 않게, 최대 limit 개)
+export function findMatches(text, q, caseSensitive = false, limit = 10000) {
+  const out = [];
+  if (!q) return out;
+  const hay = caseSensitive ? String(text) : String(text).toLowerCase();
+  const nd = caseSensitive ? String(q) : String(q).toLowerCase();
+  // 소문자로 바꿔 길이가 달라지는 글자가 있으면 정확히 비교하지 못하므로 대소문자 구분으로 찾는다
+  if (hay.length !== String(text).length || nd.length !== String(q).length) return findMatches(text, q, true, limit);
+  let i = hay.indexOf(nd);
+  while (i >= 0 && out.length < limit) { out.push(i); i = hay.indexOf(nd, i + nd.length); }
+  return out;
+}
+// 커서 위치에서 다음(dir 1) 또는 이전(dir -1) 일치 번호. 끝에서 처음으로 돈다. 없으면 -1
+export function pickMatch(starts, pos, dir) {
+  if (!starts.length) return -1;
+  if (dir > 0) { const i = starts.findIndex((x) => x >= pos); return i < 0 ? 0 : i; }
+  for (let i = starts.length - 1; i >= 0; i--) if (starts[i] < pos) return i;
+  return starts.length - 1;
+}
+// 모두 바꾸기: 첫 일치부터 마지막 일치 끝까지만 바꾸는 편집 범위(바깥 글은 그대로)
+export function replaceAllRange(text, q, rep, caseSensitive = false) {
+  const st = findMatches(text, q, caseSensitive, Infinity);
+  if (!st.length) return null;
+  const from = st[0];
+  const to = st[st.length - 1] + q.length;
+  let ins = '';
+  let at = from;
+  for (const x of st) { ins += text.slice(at, x) + rep; at = x + q.length; }
+  return { from, to, insert: ins, count: st.length };
+}
+
 const MODE_LABEL = { preview: N_('미리보기'), edit: N_('원본'), split: N_('분할'), visual: N_('시각 편집') };
 const MODE_ICON = { preview: '👁', edit: '✏️', split: '◫', visual: '🖋' };
 
@@ -49,6 +80,19 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
   panes.append(area, preview, vbox);
   body.append(side, panes);
   container.appendChild(body);
+  // 35B 찾기 막대(원본 편집 글상자용). Ctrl+F 로 열고 Esc 로 닫는다.
+  const fbar = el('div', { class: 'src-find', id: prefix + '-find', role: 'search' });
+  fbar.hidden = true;
+  const fIn = el('input', { type: 'search', class: 'src-find-q', id: prefix + '-find-q', 'aria-label': t('찾을 글'), placeholder: t('찾을 글') });
+  const rIn = el('input', { type: 'text', class: 'src-find-r', id: prefix + '-find-r', 'aria-label': t('바꿀 글'), placeholder: t('바꿀 글') });
+  const caseBox = el('input', { type: 'checkbox', id: prefix + '-find-case' });
+  const caseLbl = el('label', { class: 'src-find-case', for: prefix + '-find-case' });
+  caseLbl.append(caseBox, document.createTextNode(' ' + t('대/소문자 구분')));
+  const fCount = el('span', { class: 'src-find-count', id: prefix + '-find-count', 'aria-live': 'polite' });
+  const fbtn = (txt, title, fn) => { const b = el('button', { type: 'button', class: 'src-find-btn', title }, txt); b.addEventListener('click', fn); return b; };
+  fbar.append(fIn, fbtn('▲', t('이전 찾기(Shift+Enter)'), () => findStep(-1)), fbtn('▼', t('다음 찾기(Enter)'), () => findStep(1)), fCount, caseLbl, rIn,
+    fbtn(t('바꾸기'), t('지금 고른 일치를 바꾸고 다음으로 갑니다'), () => replaceOne()), fbtn(t('모두 바꾸기'), t('일치하는 글을 모두 바꿉니다'), () => replaceAll()), fbtn('✕', t('찾기 막대 닫기(Esc)'), () => closeFind()));
+  container.insertBefore(fbar, body);
   const statusEl = el('div', { class: 'src-status', id: prefix + '-status', role: 'status' });
   if (opts.statusText) container.appendChild(statusEl);
 
@@ -174,6 +218,79 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
     }
   }
 
+  // ---- 35B 찾기 막대
+  const matches = () => findMatches(area.value, fIn.value, caseBox.checked);
+  function showCount(idx, n) {
+    fCount.textContent = !fIn.value ? '' : n ? t('{i}/{n}개', { i: idx + 1, n }) : t('찾는 글이 없습니다.');
+  }
+  function ensureSource() {
+    if (mode === 'preview' || mode === 'visual') show(modes.includes('split') ? 'split' : 'edit');
+  }
+  function selectMatch(at) {
+    const q = fIn.value;
+    area.setSelectionRange(at, at + q.length);
+    const lh = parseFloat(getComputedStyle(area).lineHeight) || 24;
+    const lineNo = area.value.slice(0, at).split('\n').length - 1;
+    area.scrollTop = Math.max(0, lineNo * lh - area.clientHeight / 3);
+  }
+  function findStep(dir) {
+    ensureSource();
+    const st = matches();
+    if (!st.length) { showCount(-1, 0); return false; }
+    const [a0, b0] = [area.selectionStart, area.selectionEnd];
+    const onMatch = st.indexOf(a0) >= 0 && b0 - a0 === fIn.value.length;
+    const k = pickMatch(st, dir > 0 ? (onMatch ? a0 + 1 : a0) : a0, dir);
+    selectMatch(st[k]);
+    showCount(k, st.length);
+    return true;
+  }
+  function replaceOne() {
+    ensureSource();
+    const q = fIn.value;
+    if (!q) return;
+    const st = matches();
+    const a0 = area.selectionStart;
+    if (st.indexOf(a0) >= 0 && area.selectionEnd - a0 === q.length) {
+      replaceRange(a0, a0 + q.length, rIn.value, a0 + rIn.value.length, a0 + rIn.value.length);
+    }
+    findStep(1);
+    fIn.focus();
+  }
+  function replaceAll() {
+    ensureSource();
+    const r = replaceAllRange(area.value, fIn.value, rIn.value, caseBox.checked);
+    if (!r) { showCount(-1, 0); return; }
+    replaceRange(r.from, r.to, r.insert, r.from, r.from + r.insert.length);
+    fCount.textContent = t('{n}곳을 바꿨습니다.', { n: r.count });
+    fIn.focus();
+  }
+  function openFind() {
+    ensureSource();
+    fbar.hidden = false;
+    const selTxt = area.value.slice(area.selectionStart, area.selectionEnd);
+    if (selTxt && !selTxt.includes('\n') && selTxt.length < 200) fIn.value = selTxt;
+    fIn.focus();
+    fIn.select();
+    const st = matches();
+    showCount(st.length ? Math.max(0, pickMatch(st, area.selectionStart, 1)) : -1, st.length);
+    notify(true);
+  }
+  function closeFind() { fbar.hidden = true; if (!area.hidden) area.focus(); notify(true); }
+  fIn.addEventListener('input', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
+  caseBox.addEventListener('change', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
+  fIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); fIn.focus(); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+  });
+  rIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); replaceOne(); rIn.focus(); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); } });
+  container.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+      if (!container.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openFind();
+    }
+  });
+
   // 실행취소/다시실행: 편집 글상자의 기본 기록을 쓴다. 미리보기 중이면 원본으로 돌아가서 한다.
   function editCmd(cmd) {
     if (mode === 'preview') show(modes.includes('split') ? 'split' : 'edit');
@@ -202,13 +319,17 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
     refreshPreview: () => { if (mode === 'preview' || mode === 'split') drawPreview(); },
     refreshSave,
     notify,
+    openFind,
+    closeFind,
+    findStep,
+    isFindOpen: () => !fbar.hidden,
   };
   if (opts.setApi) opts.setApi(api);
   show(opts.startMode || 'preview');
 
   const viewGroup = () => {
     const items = modes.map((m) => ({ label: t(MODE_LABEL[m]), icon: MODE_ICON[m], run: () => show(m), active: () => mode === m }));
-    const g = [{ tab: t('보기'), group: t('보기 방식'), items }];
+    const g = [{ tab: t('홈'), group: t('찾기'), items: [{ label: t('찾기'), icon: '🔎', title: t('원본에서 글을 찾고 바꿉니다(Ctrl+F)'), run: () => (fbar.hidden ? openFind() : closeFind()), active: () => !fbar.hidden }] }, { tab: t('보기'), group: t('보기 방식'), items }];
     if (opts.outline) g.push({ tab: t('보기'), group: t('패널'), items: [{ label: t('개요'), icon: '☰', title: t('제목 목록 패널 열고 닫기'), run: () => api.togglePanel(), active: () => panelOn }] });
     return g;
   };

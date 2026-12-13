@@ -17,7 +17,10 @@ const el = (tag, cls, text) => {
 export const TWIPS_PX = 15; // 1px = 15 twips(96dpi)
 
 const BASE_CSS = `
-.dx-body p{margin:0}
+.dx-body p{margin:0;position:relative}
+.dx-body .dx-shape{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+.dx-body .dx-shape[data-ui-sel]{outline:2px solid #1f5fd1;outline-offset:1px}
+.dx-body .dx-shape[data-ui-sel]::after{content:'';position:absolute;right:0;bottom:0;width:10px;height:10px;background:#1f5fd1;cursor:nwse-resize}
 .dx-body a{color:#0563c1;text-decoration:underline}
 .dx-body p[data-num]::before{content:attr(data-num);display:inline-block;margin-right:.5em}
 .dx-body .dx-raw{background:rgba(31,95,209,.08);border-radius:3px;padding:0 2px;user-select:all}

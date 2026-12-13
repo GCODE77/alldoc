@@ -10,7 +10,7 @@ import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
 import { askText as askLine } from '../common/ui.js';
-import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from './edit34.js';
+import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix } from './edit34.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -134,7 +134,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     memo: t('메모를 달 곳을 터치하세요'),
     signature: t('서명할 곳을 터치하세요'),
     delete: t('지울 항목을 터치하세요'),
-    edittext: t('고칠 글 조각(파란 상자)을 터치하세요. 옛 글은 흰 상자로 덮고 새 글을 그 위에 씁니다'),
+    edittext: t('고칠 글 조각(파란 상자)을 터치하세요. 저장할 때 옛 글을 PDF에서 지우고 새 글을 씁니다. 지울 수 없는 글만 흰 상자로 덮습니다'),
   };
   for (const [key, label] of toolDefs) {
     const b = el('button', { type: 'button', id: 'tool-' + key, class: 'pdf-toolbar-dup', 'aria-pressed': 'false' }, label);
@@ -168,7 +168,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const info = el('div', { class: 'fileinfo', id: 'pdf-info' }, name + ' | ' + t('{n}쪽 | {size}', { n: pdf.numPages, size: formatSize(bytes.length) }));
   wrap.appendChild(info);
   const rotated = pageInfos.filter((p) => p.rotate !== 0).length;
-  if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, t('회전된 쪽이 {n}개 있습니다. 회전된 쪽은 보기만 되고 편집할 수 없습니다.', { n: rotated })));
+  if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, t('회전된 쪽이 {n}개 있습니다. 회전된 쪽에서는 그림 넣기와 글자 인식만 되고 다른 편집은 할 수 없습니다.', { n: rotated })));
   // PDF -> 한글(HWPX) 변환: 글자만 옮긴다. 결과는 새 탭으로 열고, 저장 단추를 보여 준다.
   const convBox = el('div', { id: 'pdf-conv-box', class: 'notice', role: 'status', 'aria-live': 'polite' });
   convBox.hidden = true;
@@ -182,7 +182,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     try {
       const r = await convertPdfToHwpx(pdf, name, (i, n) => {
         convBox.textContent = t('변환하는 중입니다... {i} / {n}쪽', { i, n });
-      });
+      }, ocrExtra);
       convBox.replaceChildren(document.createTextNode(t('{name} 을(를) 새 탭에서 열었습니다. {notice}. ', { name: r.name, notice: NOTICE_MESSAGE })));
       const save = el('button', { type: 'button', id: 'pdf-conv-save' }, t('변환 파일 저장'));
       save.addEventListener('click', () => exportFile(r.name, r.bytes, 'application/hwp+zip'));
@@ -457,7 +457,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         const p = toPx(i, it.x, it.yTop);
         node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${it.width * s}px;height:${it.height * s}px`;
       } else if (it.type === 'replace') {
-        node = el('div', { class: 'pdf-item item-replace', title: t('고친 글(덮어쓰기)') });
+        node = el('div', { class: 'pdf-item item-replace', title: it.planned === 'covered' ? t('고친 글(흰 상자로 덮음)') : t('고친 글(옛 글을 지움)') });
         node.textContent = it.text;
         const [x1, y1, x2, y2] = it.cover;
         const p = toPx(i, Math.min(x1, x2), Math.max(y1, y2));
@@ -465,8 +465,9 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       } else if (it.type === 'image') {
         node = el('img', { class: 'pdf-item item-image', alt: t('그림') });
         node.src = it.url;
-        const p = toPx(i, it.x, it.yTop);
-        node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${it.width * s}px;height:${it.height * s}px;outline:1px dashed #2563eb;touch-action:none;cursor:move`;
+        const p = it.disp ? { left: it.disp.X * s, top: it.disp.Y * s } : toPx(i, it.x, it.yTop);
+        const iw = it.disp ? it.disp.w : it.width, ih = it.disp ? it.disp.h : it.height;
+        node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${iw * s}px;height:${ih * s}px;outline:1px dashed #2563eb;touch-action:none;cursor:move`;
         attachImageDrag(node, it);
       } else if (it.type === 'ocrtext') {
         continue; // 보이지 않는 글자 층(저장할 때 기록)
@@ -556,13 +557,18 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           return;
         }
         const prev = items.find((x) => x.type === 'replace' && x.page === i && x.runIdx === run.idx);
-        const r = await askText({ title: t('글 고치기 (덮어쓰기)'), initial: prev ? prev.text : run.str });
+        const r = await askText({ title: t('글 고치기'), initial: prev ? prev.text : run.str });
         if (r == null) return;
+        const planned = await planRemoval(i, run);
+        hint.textContent = planned === 'removed'
+          ? t('저장할 때 옛 글을 PDF에서 지우고 새 글을 씁니다.')
+          : t('이 글은 PDF 안에서 안전하게 지울 수 없어(글꼴, 묶음 그림 안 글 등) 흰 상자로 덮고 새 글을 씁니다. 옛 글은 PDF 안에 남습니다.');
         if (prev) {
           prev.text = r.replace(/[\r\n]+/g, ' ');
+          prev.planned = planned;
           renderItems(i);
           changed();
-        } else addItem({ ...replaceItem(i, run, r), runIdx: run.idx });
+        } else addItem({ ...replaceItem(i, run, r), runIdx: run.idx, planned });
       } else if (tool === 'text') {
         const r = await askText({ title: t('텍스트 추가'), withSize: true });
         if (r) addItem({ type: 'text', page: i, x: at.x, yTop: at.yTop, size: r.size, text: r.text });
@@ -594,7 +600,17 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     });
   }
 
-  // ----- 34B 글 고치기(덮고 새 글) -----
+  // ----- 34B 글 고치기, 35C 내용 흐름에서 옛 글 지우기 -----
+  let probeDoc = null;
+  async function planRemoval(i, run) {
+    try {
+      if (!probeDoc) probeDoc = import('pdf-lib').then(({ PDFDocument }) => PDFDocument.load(bytes));
+      const { locateRun } = await import('./textremove.js');
+      return locateRun(await probeDoc, i, { str: run.str, x: run.x, y: run.y, size: run.size }).ok ? 'removed' : 'covered';
+    } catch {
+      return 'covered';
+    }
+  }
   const runCache = new Map();
   async function runsOf(i) {
     if (!runCache.has(i)) {
@@ -659,15 +675,24 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     if (bmp.close) bmp.close();
     return { bytes, format: kind, w, h };
   }
-  async function insertImages(files, pageIndex, at) {
+  async function insertImages(files, pageIndex, at, atDisp) {
     let n = 0;
     for (const f of files) {
       try {
         const img = await imageFromFile(f);
         const i = pageIndex;
         if (pageInfos[i].rotate !== 0) {
-          hint.textContent = t('회전된 쪽에는 그림을 넣을 수 없습니다.');
-          return;
+          // 35C 회전된 쪽: 화면(표시) 좌표로 보관하고 저장 때 회전 행렬로 바꾼다
+          const ds = displaySize(pageInfos[i].view, pageInfos[i].rotate);
+          const sz = fitImage(img.w, img.h, ds.width, ds.height);
+          let X = atDisp ? atDisp.X : (ds.width - sz.width) / 2;
+          let Y = atDisp ? atDisp.Y : (ds.height - sz.height) / 2;
+          X = Math.min(Math.max(0, X), ds.width - sz.width) + n * 12;
+          Y = Math.min(Math.max(0, Y), ds.height - sz.height) + n * 12;
+          const url = URL.createObjectURL(new Blob([img.bytes], { type: img.format === 'jpg' ? 'image/jpeg' : 'image/png' }));
+          addItem({ type: 'image', page: i, disp: { X, Y, w: sz.width, h: sz.height }, bytes: img.bytes, format: img.format, url });
+          n++;
+          continue;
         }
         const v = pageInfos[i].view;
         const pw = v[2] - v[0], ph = v[3] - v[1];
@@ -708,12 +733,13 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     e.stopPropagation();
     const pe = e.target.closest && e.target.closest('.pdf-page');
     const i = pe ? Number(pe.dataset.page) : currentPage();
-    let at = null;
+    let at = null, atDisp = null;
     if (pe) {
       const r = pe.getBoundingClientRect();
       at = toPdf(i, e.clientX - r.left, e.clientY - r.top);
+      atDisp = { X: (e.clientX - r.left) / scaleOf(), Y: (e.clientY - r.top) / scaleOf() };
     }
-    insertImages(files, i, at);
+    insertImages(files, i, at, atDisp);
   });
   // 그림 항목: 도구를 고르지 않은 상태에서 끌면 옮기고, 오른쪽 아래 20px 안에서 끌면 비율을 지키며 크기를 바꾼다
   function attachImageDrag(node, it) {
@@ -725,11 +751,24 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       const s = scaleOf();
       const r = node.getBoundingClientRect();
       const resize = e.clientX > r.right - 20 && e.clientY > r.bottom - 20;
-      const st = { x: e.clientX, y: e.clientY, ix: it.x, iy: it.yTop, w: it.width, h: it.height };
+      const st = it.disp ? { x: e.clientX, y: e.clientY, ix: it.disp.X, iy: it.disp.Y, w: it.disp.w, h: it.disp.h } : { x: e.clientX, y: e.clientY, ix: it.x, iy: it.yTop, w: it.width, h: it.height };
       try { node.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 */ }
       const move = (ev) => {
         const dx = (ev.clientX - st.x) / s, dy = (ev.clientY - st.y) / s;
-        if (resize) {
+        if (it.disp) {
+          if (resize) {
+            const k = Math.max(0.05, (st.w + dx) / st.w);
+            it.disp.w = Math.max(8, st.w * k);
+            it.disp.h = Math.max(8, st.h * k);
+            node.style.width = it.disp.w * s + 'px';
+            node.style.height = it.disp.h * s + 'px';
+          } else {
+            it.disp.X = st.ix + dx;
+            it.disp.Y = st.iy + dy;
+            node.style.left = it.disp.X * s + 'px';
+            node.style.top = it.disp.Y * s + 'px';
+          }
+        } else if (resize) {
           const k = Math.max(0.05, (st.w + dx) / st.w);
           it.width = Math.max(8, st.w * k);
           it.height = Math.max(8, st.h * k);
@@ -777,7 +816,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         const pi = pageInfos[i];
         const vp0 = pi.page.getViewport({ scale: 1 });
         const sc = Math.min(4, 2400 / Math.max(1, vp0.width));
-        const vp = pi.page.getViewport({ scale: sc, rotation: 0 });
+        const vp = pi.page.getViewport({ scale: sc }); // 35C: 쪽 회전을 적용해 똑바로 선 그림을 인식
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.floor(vp.width));
         c.height = Math.max(1, Math.floor(vp.height));
@@ -785,13 +824,13 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         g.fillStyle = '#ffffff';
         g.fillRect(0, 0, c.width, c.height);
         await pi.page.render({ canvasContext: g, viewport: vp }).promise;
-        const r = await recognizeCanvas(c, { scale: sc, view: pi.view });
+        const r = await recognizeCanvas(c, { scale: sc, view: pi.view, rotate: pi.rotate });
         c.width = 0;
         c.height = 0;
         ocrTexts.set(i, r.text);
         if (r.words.length) {
           ocrExtra.set(i, wordsAsTextItems(r.words));
-          if (pi.rotate === 0) addItem({ type: 'ocrtext', page: i, words: r.words });
+          addItem({ type: 'ocrtext', page: i, words: r.words });
         }
         textCache.delete(i);
         done++;
@@ -1063,10 +1102,16 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       if (mgr && mgr.changed()) return { bytes: await mgr.build(), mime: 'application/pdf' };
       const fontBytes = await getFontBytes();
       const model = items.map((it) => {
-        const { id, dataUrl, url, runIdx, ...rest } = it;
+        const { id, dataUrl, url, runIdx, planned, disp, ...rest } = it;
+        if (disp) rest.matrix = imageMatrix(pageInfos[it.page].view, pageInfos[it.page].rotate, disp);
         return rest;
       });
-      const out = await applyEdits(bytes, model, { fontBytes });
+      const report = [];
+      const out = await applyEdits(bytes, model, { fontBytes, report });
+      if (report.length && toast) {
+        const nr = report.filter((r) => r.method === 'removed').length;
+        toast(t('고친 글 {a}개는 옛 글을 PDF에서 지웠고, {b}개는 지울 수 없어 흰 상자로 덮었습니다.', { a: nr, b: report.length - nr }), report.length - nr > 0);
+      }
       return { bytes: out, mime: 'application/pdf' };
     },
     // 21단계 리본(계약 선택 항목): 주석 / 쪽 / 보기. 쪽 관리 화면이 열려 있는 동안에는 주석 도구를 끈다.

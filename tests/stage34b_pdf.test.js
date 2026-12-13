@@ -51,7 +51,7 @@ test('글 조각: 가로 글만 고를 수 있고 덮을 사각형이 글을 감
 test('글 고치기 저장: 옛 글 위에 흰 사각형, 새 한글 글이 같은 기준선에 들어간다', async () => {
   const bytes = await makePdf([['Old text', 100, 700, 18]]);
   const run = editableRuns(await textOf(bytes))[0];
-  const item = replaceItem(0, run, '새 글 New');
+  const item = { ...replaceItem(0, run, '새 글 New'), mode: 'cover' }; // 35C 부터 기본은 내용 흐름에서 지우기, 여기서는 덮기 방식을 본다
   const out = await applyEdits(bytes, [item], { fontBytes });
   const items = await textOf(out);
   const nw = items.find((x) => x.str.includes('새 글'));

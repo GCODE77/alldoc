@@ -94,6 +94,14 @@ export function buildRibbon(ed, C, view) {
     { tab: ins, group: t('그림'), items: [
       { label: t('그림'), icon: '🖼', run: () => C.insertImage(), disabled: noSel, title: t('PNG, JPEG, GIF 그림 넣기') },
     ] },
+    { tab: ins, group: t('도형'), items: [
+      { kind: 'menu', label: t('도형'), icon: '◇', items: [
+        { label: t('사각형'), run: () => C.insertShape('rect') },
+        { label: t('타원'), run: () => C.insertShape('ellipse') },
+        { label: t('화살표'), run: () => C.insertShape('arrow') },
+      ], disabled: noSel, title: t('도형을 넣습니다. 끌어서 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다') },
+      { label: t('글상자'), icon: '▭', run: () => C.insertShape('textbox'), disabled: noSel },
+    ] },
     { tab: ins, group: t('링크'), items: [
       { label: t('링크'), icon: '🔗', run: () => C.link(), disabled: noSel, title: t('링크 넣기(Ctrl+K)') },
       { label: t('링크 해제'), icon: '⛓', run: () => C.unlink(), disabled: () => !st().link, small: true },
@@ -121,6 +129,18 @@ export function buildRibbon(ed, C, view) {
       { kind: 'menu', label: t('여백'), icon: '▢', items: () => C.marginPresets().map((m) => ({ label: ({ normal: t('보통'), narrow: t('좁게'), moderate: t('약간 좁게'), wide: t('넓게') })[m.id] + ' (' + m.top + ' / ' + m.left + ' cm)', run: () => C.setMargins(m) })) },
       { label: t('쪽 설정'), icon: '⚙', run: () => C.pageSetup(), title: t('용지, 방향, 여백을 숫자로 정하기') },
     ] },
+    { tab: lay, group: t('단'), items: [
+      { kind: 'menu', label: t('단'), icon: '▥', items: [1, 2, 3].map((n) => ({ label: t('{n}단', { n }), run: () => C.setCols(n), active: () => C.colsNum() === n })), title: t('본문을 여러 단으로 나눕니다') },
+    ] },
+    { tab: lay, group: t('쪽 배경'), items: [
+      { kind: 'menu', label: t('워터마크'), icon: '⌗', items: () => [
+        { label: t('초안'), run: () => C.setWatermark(t('초안')), active: () => C.watermarkText() === t('초안') },
+        { label: t('대외비'), run: () => C.setWatermark(t('대외비')), active: () => C.watermarkText() === t('대외비') },
+        { label: t('사용자 지정...'), run: () => C.customWatermark() },
+        { sep: true, label: '-' },
+        { label: t('워터마크 지우기'), run: () => C.setWatermark(null), disabled: () => !C.watermarkText() },
+      ], title: t('쪽 가운데에 비스듬한 회색 글을 넣습니다') },
+    ] },
 
     // ------------------------------------------------------------ 검토
     { tab: rev, group: t('교정'), items: [
@@ -136,6 +156,9 @@ export function buildRibbon(ed, C, view) {
       { label: t('웹 보기'), icon: '🌐', run: () => { C.setMode('web'); view.stateChanged(); }, active: () => ed.mode === 'web' },
       { label: t('눈금자'), icon: '📏', run: () => C.toggleRuler(), active: () => !!ed.rulerOn, disabled: () => ed.mode !== 'page' },
     ] },
+    { tab: vw, group: t('창'), items: [
+      { label: t('분할 보기'), icon: '⬓', run: () => C.toggleSplit(), active: () => C.splitOn(), title: t('같은 문서를 위아래 두 창으로 봅니다. 한쪽에서 고치면 다른 쪽에도 보입니다') },
+    ] },
     { tab: vw, group: t('확대/축소'), items: [
       { label: t('확대'), icon: '＋', run: () => C.zoomIn() },
       { label: t('축소'), icon: '－', run: () => C.zoomOut() },
@@ -143,6 +166,14 @@ export function buildRibbon(ed, C, view) {
       { label: t('폭 맞춤'), icon: '↔', run: () => C.zoomFit(), disabled: () => ed.mode !== 'page' },
     ] },
 
+    // ------------------------------------------------------------ 도형 서식(도형을 골랐을 때만)
+    { tab: t('도형 서식'), ctx: true, show: () => C.hasShape(), group: t('도형 스타일'), items: [
+      { kind: 'color', label: t('채우기'), icon: '◼', defaultColor: '#4472c4', color: () => view.lastShFill || '#4472c4', run: (c) => { if (c) view.lastShFill = c; C.shapeFill(c); }, noneLabel: t('채우기 없음') },
+      { kind: 'color', label: t('윤곽선'), icon: '▢', defaultColor: '#2f528f', color: () => view.lastShLine || '#2f528f', run: (c) => { if (c) view.lastShLine = c; C.shapeLine(c); }, noneLabel: t('윤곽선 없음') },
+      { label: t('도형 글'), icon: 'T', run: () => C.shapeText(), title: t('도형 안의 글을 고칩니다(두 번 눌러도 됩니다)') },
+      { label: t('크기'), icon: '⤡', run: () => C.shapeSize() },
+      { label: t('도형 지우기'), icon: '🗑', run: () => C.shapeDelete() },
+    ] },
     // ------------------------------------------------------------ 표 도구(표 안에 있을 때만)
     { tab: tb, ctx: true, show: () => st().inTable, group: t('행/열'), items: [
       { label: t('위에 행 넣기'), icon: '⬒', run: () => C.rowAbove() },

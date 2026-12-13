@@ -5,6 +5,7 @@ import { h, normalizeChildren, sig } from './vnode.js';
 import { fmtFromRpr, fmtToCss, pFromPpr, pToAttrs, pToCss, findChild } from './fmt.js';
 import { tableCss, tdCss, bdToAttr } from './tableops.js';
 import { t } from '../common/i18n.js';
+import { parseShapeRun, shapeAttrs } from './shapes.js';
 
 export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const MAX_BLOCKS = 40000;
@@ -126,6 +127,13 @@ function readRun(run, ctx, env, out) {
   const unsupported = parts.some((c) => !TEXT_KIDS.has(localName(c.name)) || (localName(c.name) === 'br' && !/^(textWrapping)?$/.test(getAttr(c, 'w:type') || '') && getAttr(c, 'w:type') !== 'page'));
   if (unsupported) {
     const hasDraw = parts.some((c) => ['drawing', 'pict', 'object'].includes(localName(c.name)));
+    const shp = parseShapeRun(run);
+    if (shp) {
+      shp['data-shr'] = ctx.keep(serEl(run));
+      const sa = shapeAttrs(shp);
+      out.push(h('span', sa, shp['data-txt'] ? [shp['data-txt']] : []));
+      return;
+    }
     if (hasDraw) { out.push(drawingChip(run, ctx, env)); return; }
     const fn = parts.find((c) => localName(c.name) === 'footnoteReference' || localName(c.name) === 'endnoteReference');
     if (fn) { out.push(chip(ctx, serEl(run), '[' + (getAttr(fn, 'w:id') || '') + ']', { title: t('각주') })); return; }
@@ -234,7 +242,7 @@ export function readPara(el, ctx, env) {
   let inl = normalizeChildren(readInlines(el.children, ctx, env));
   // 문단 끝이 글이 아니면(빈 문단, 줄바꿈, 칩, 쪽 나눔) 커서가 들어갈 자리 표시용 <br> 하나를 둔다(저장할 때 뺀다)
   const last = inl[inl.length - 1];
-  const needsBr = last === undefined || (typeof last !== 'string' && (last.t === 'br' || last.t === 'img' || (last.t === 'span' && (last.a['data-raw'] !== undefined || last.a.class === 'dx-pb'))));
+  const needsBr = last === undefined || (typeof last !== 'string' && (last.t === 'br' || last.t === 'img' || (last.t === 'span' && (last.a['data-raw'] !== undefined || last.a['data-shp'] !== undefined || last.a.class === 'dx-pb'))));
   if (needsBr) inl.push(h('br'));
   const v = h('p', a, inl);
   ctx.sigs.set(o, sig(v));

@@ -285,3 +285,21 @@ export function replaceAllEdit(text, find, rep) {
   const insert = parts.join(String(rep == null ? '' : rep));
   return { from: first, to: last, insert, selStart: first, selEnd: first + insert.length, count: parts.length - 1 };
 }
+
+// ---- 35B 각주 ----
+// 커서 자리에 [^n] 참조를 넣고 문서 끝에 [^n]: 정의 줄을 붙인다. n 은 이미 쓴 숫자 이름의 다음 수.
+// 편집 서술자 하나로 만들기 위해 커서부터 문서 끝까지를 한 범위로 바꾼다(그 사이 글은 그대로 다시 넣는다).
+export function insertFootnote(text, s, e, body) {
+  [s, e] = clampSel(text, s, e);
+  let n = 0;
+  for (const m of text.matchAll(/\[\^(\d{1,6})\]/g)) n = Math.max(n, Number(m[1]));
+  n++;
+  const ref = '[^' + n + ']';
+  const tail = text.slice(e);
+  const sep = tail.endsWith('\n\n') || (!tail && text.slice(0, s).endsWith('\n\n')) ? '' : tail.endsWith('\n') ? '\n' : '\n\n';
+  const note = String(body == null || body === '' ? t('각주 내용') : body).replace(/[\r\n]+/g, ' ');
+  const def = '[^' + n + ']: ' + note;
+  const insert = ref + tail + sep + def + '\n';
+  const defAt = s + ref.length + tail.length + sep.length + ('[^' + n + ']: ').length;
+  return { from: s, to: text.length, insert, selStart: defAt, selEnd: defAt + note.length, n };
+}

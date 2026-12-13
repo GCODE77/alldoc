@@ -335,7 +335,7 @@ test('리본 계약: 모든 항목이 유효하고 가짜 단추가 없다(글�
   const spec = buildRibbon(E, { startShow() {}, showStats() {} });
   for (const g of spec) for (const it of g.items) assert.ok(validItem(it), g.tab + '/' + g.group + '/' + it.label);
   const r = resolveRibbon({ ribbon: () => spec });
-  assert.deepEqual(r.tabs.map((x) => x.label), ['홈', '삽입', '디자인', '슬라이드 쇼', '보기']);
+  assert.deepEqual(r.tabs.map((x) => x.label), ['홈', '삽입', '디자인', '애니메이션', '슬라이드 쇼', '보기']);
   // 메뉴 항목(함수) 호출 가능
   for (const g of spec) for (const it of g.items) if (it.kind === 'menu' && typeof it.items === 'function') assert.ok(it.items().every((x) => x.label && typeof x.run === 'function'));
 });

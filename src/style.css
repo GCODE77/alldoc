@@ -654,3 +654,25 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
   #ribbon .rb-btn.small, #ribbon .rb-items.rows .rb-btn { min-width: 40px; min-height: 40px; }
   .rb-popup.rb-chargrid { grid-template-columns: repeat(6, 40px) !important; }
 }
+
+/* 35B: 마크다운 형광·첨자·각주, 원본 찾기 막대, 쇼 나타내기 미리보기 */
+.md-body mark { background: #fff3a0; color: inherit; padding: 0 2px; }
+.md-body sup.fn-ref { color: var(--accent, #1c64f2); font-size: 0.75em; }
+.md-body ol.footnotes { margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.9em; color: var(--muted); }
+.src-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; margin: 4px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel, #f7f8fa); }
+.src-find input[type="search"], .src-find input[type="text"] { min-width: 140px; flex: 1 1 140px; padding: 4px 6px; }
+.src-find-btn { padding: 3px 8px; }
+.src-find-count { min-width: 64px; font-size: 13px; color: var(--muted); }
+.src-find-case { font-size: 13px; white-space: nowrap; }
+.ps-anim-hide { visibility: hidden; }
+.ps-anim-fade { animation: psAnimFade 0.5s ease-out; }
+.ps-anim-fly { animation: psAnimFly 0.5s ease-out; }
+@keyframes psAnimFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes psAnimFly { from { transform: translateY(60vh); opacity: 0.2; } to { transform: none; opacity: 1; } }
+
+/* 35A 워드: 워터마크, 분할 보기 */
+.dx-page { position: relative; }
+.dx-wm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-45deg); font-size: 96px; font-weight: 700; color: rgba(128,128,128,.28); white-space: nowrap; pointer-events: none; user-select: none; z-index: 0; }
+.dx-wm[hidden] { display: none; }
+.dx-host.dx-split { display: flex; flex-direction: column; gap: 8px; }
+.dx-split2[hidden] { display: none; }

@@ -4,6 +4,7 @@ import { parseXml, serializeXml, newEl, setAttr, getAttr, localName, escapeText,
 import { sig, isEl } from './vnode.js';
 import { foldFmt, applyRpr, applyPpr, pFromAttrs, orderedInsert, removeNamed, findChild } from './fmt.js';
 import { layout, gridWidths, parseBd } from './tableops.js';
+import { shapeRunXml } from './shapes.js';
 
 const TCPR_ORDER = ['cnfStyle', 'tcW', 'gridSpan', 'hMerge', 'vMerge', 'tcBorders', 'shd', 'noWrap', 'tcMar', 'textDirection', 'tcFitText', 'vAlign', 'hideMark'];
 const TBLPR_ORDER = ['tblStyle', 'tblpPr', 'tblOverlap', 'bidiVisual', 'tblStyleRowBandSize', 'tblStyleColBandSize', 'tblW', 'jc', 'tblCellSpacing', 'tblInd', 'tblBorders', 'shd', 'tblLayout', 'tblCellMar', 'tblLook'];
@@ -29,6 +30,7 @@ function collect(nodes, chain, out) {
     if (typeof n === 'string') { out.push({ k: 't', text: n, chain }); continue; }
     if (!isEl(n)) continue;
     const a = n.a;
+    if (a['data-shp'] !== undefined) { out.push({ k: 'shp', a }); continue; }
     if (a['data-raw'] !== undefined) { out.push({ k: 'x', id: a['data-raw'] }); continue; }
     if (n.t === 'br') { out.push({ k: 'br' }); continue; }
     if (n.t === 'span' && (a['data-k'] === 'pb' || /(^| )dx-pb( |$)/.test(a.class || ''))) { out.push({ k: 'pb' }); continue; }
@@ -103,6 +105,7 @@ function itemsXml(items, w) {
     else if (it.k === 'br') xml += '<w:r><w:br/></w:r>';
     else if (it.k === 'pb') xml += '<w:r><w:br w:type="page"/></w:r>';
     else if (it.k === 'img') xml += drawingXml(w, it.a);
+    else if (it.k === 'shp') { const raw = it.a['data-shr'] !== undefined ? w.ctx.raw[Number(it.a['data-shr'])] : null; const keep = raw && it.a['data-sh0']; xml += shapeRunXml(it.a, raw, keep ? 0 : w.docPr++); }
     else if (it.k === 'a') {
       const inner = itemsXml(it.items, w);
       const a = it.a;

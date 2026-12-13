@@ -9,6 +9,7 @@ import { parseNumbering } from './numbering.js';
 import { orderedInsert, findChild } from './fmt.js';
 import { listParagraphs } from './docxmodel.js';
 import { t } from '../common/i18n.js';
+import { findWatermark, removeWatermark, addWatermark } from './watermark.js';
 
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const T_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
@@ -241,7 +242,8 @@ export async function openPackage(bytes, opts = {}) {
     if (!part) return { exists: false, lines: [], simple: true };
     const x = pkg.hf[kind] != null ? pkg.hf[kind] : await text(part);
     if (x == null) return { exists: false, lines: [], simple: true };
-    return { exists: true, part, lines: listParagraphs(x).map((p) => p.text), simple: !/<w:(fldChar|fldSimple|drawing|pict|object|tbl)\b/.test(x), hasPage: /PAGE/.test(x) };
+    const xs = removeWatermark(x);
+    return { exists: true, part, lines: listParagraphs(xs).map((p) => p.text), simple: !/<w:(fldChar|fldSimple|drawing|pict|object|tbl)\b/.test(xs), hasPage: /PAGE/.test(xs) };
   };
   const instr = (c) => '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ' + c + ' </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
   pkg.setHeaderFooter = async (kind, lines, { pageNumber = false } = {}) => {
@@ -249,12 +251,14 @@ export async function openPackage(bytes, opts = {}) {
     if (cur.exists && !cur.simple) throw Object.assign(new Error('복잡한 머리글'), { userMessage: t('이 머리글/바닥글에는 필드·그림·표가 있어 이 편집기에서 바꿀 수 없습니다.') });
     let tpl = '';
     let rtpl = '';
+    let keepWm = null;
     const tagName = kind === 'header' ? 'w:hdr' : 'w:ftr';
     let openTag = '<' + tagName + ' xmlns:w="' + W_NS + '" xmlns:r="' + R_NS + '">';
     let closeTag = '</' + tagName + '>';
     if (cur.exists) {
       const x = pkg.hf[kind] != null ? pkg.hf[kind] : await text(cur.part);
-      const doc = parseXml(x);
+      keepWm = findWatermark(x);
+      const doc = parseXml(removeWatermark(x));
       openTag = '<' + doc.root.name + doc.root.attrs.map((a) => ' ' + a.raw).join('') + '>';
       closeTag = '</' + doc.root.name + '>';
       const p0 = kids(doc.root, 'p')[0];
@@ -271,7 +275,8 @@ export async function openPackage(bytes, opts = {}) {
     list.forEach((ln, i) => {
       body += '<w:p>' + tpl + (ln ? '<w:r>' + rtpl + '<w:t xml:space="preserve">' + escapeText(ln) + '</w:t></w:r>' : '') + (pageNumber && i === list.length - 1 ? instr('PAGE') : '') + '</w:p>';
     });
-    const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + openTag + body + closeTag;
+    let xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + openTag + body + closeTag;
+    if (keepWm) xml = addWatermark(xml, keepWm.text, keepWm.run);
     if (cur.exists) { pkg.hf[kind] = xml; pkg.hfPart = pkg.hfPart || {}; pkg.hfPart[kind] = cur.part; }
     else {
       let n = 1;
@@ -295,6 +300,49 @@ export async function openPackage(bytes, opts = {}) {
       pkg.sect.selfClosing = false;
       pkg.dirtyPage = true;
     }
+  };
+
+  // ---- 35A 다단(마지막 구역 w:cols)
+  pkg.getCols = () => {
+    const c = pkg.sect ? findChild(pkg.sect, 'cols') : null;
+    const n = c ? Number(getAttr(c, 'w:num')) : 1;
+    const sp = c ? Number(getAttr(c, 'w:space')) : 720;
+    return { num: Number.isFinite(n) && n >= 1 ? Math.min(n, 45) : 1, space: Number.isFinite(sp) && sp >= 0 ? sp : 720 };
+  };
+  pkg.setCols = (num) => {
+    const n = Math.max(1, Math.min(3, Math.round(Number(num) || 1)));
+    if (!pkg.sect) pkg.setPage({});
+    let c = findChild(pkg.sect, 'cols');
+    if (!c) { if (n === 1) return; c = newEl('w:cols', [['w:space', '720']]); orderedInsert(pkg.sect, c, SECT_ORDER); }
+    c.children = [];
+    c.selfClosing = true;
+    c.attrs = c.attrs.filter((a) => a.name !== 'w:equalWidth' && a.name !== 'w:num');
+    if (!getAttr(c, 'w:space')) setAttr(c, 'w:space', '720');
+    if (n > 1) setAttr(c, 'w:num', String(n));
+    pkg.sect.selfClosing = false;
+    pkg.dirtyPage = true;
+  };
+
+  // ---- 35A 워터마크(기본 머리글)
+  pkg.getWatermark = async () => {
+    const part = hfRef('header');
+    if (!part) return null;
+    const x = pkg.hf.header != null ? pkg.hf.header : await text(part);
+    const w = findWatermark(x);
+    return w ? w.text : null;
+  };
+  pkg.setWatermark = async (wm) => {
+    let part = hfRef('header');
+    if (!part) {
+      if (!wm) return;
+      await pkg.setHeaderFooter('header', []);
+      part = pkg.hfPart.header;
+    }
+    const x = pkg.hf.header != null ? pkg.hf.header : await text(part);
+    pkg.hf.header = wm ? addWatermark(x, wm) : removeWatermark(x);
+    pkg.hfPart = pkg.hfPart || {};
+    pkg.hfPart.header = part;
+    pkg.dirtyPage = true;
   };
 
   // ---- 저장

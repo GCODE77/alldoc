@@ -21,7 +21,7 @@ export function editableRuns(items) {
 
 // 글 조각과 새 글 -> 저장 항목(save.js 의 'replace')
 export function replaceItem(page, run, text) {
-  return { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, size: Math.round(run.size * 100) / 100, text: String(text).replace(/[\r\n]+/g, ' '), orig: run.str };
+  return { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, width: run.width, size: Math.round(run.size * 100) / 100, text: String(text).replace(/[\r\n]+/g, ' '), orig: run.str };
 }
 
 // 그림 형식 판별(머리 바이트). 'png' | 'jpg' | 'webp' | 'gif' | 'bmp' | null
@@ -48,9 +48,46 @@ export function fitImage(wPx, hPx, pageW, pageH, maxRatio = 0.6) {
   return { width: Math.round(w * 100) / 100, height: Math.round(h * 100) / 100 };
 }
 
+// 35C 회전된 쪽 좌표. 화면(표시) 좌표는 1배율 포인트, 원점 왼쪽 위, y 아래로. view: 쪽 [x0,y0,x1,y1], rot: 0|90|180|270(시계 방향).
+// pdf.js PageViewport 와 같은 변환이다(시험에서 대조).
+export function normRot(rot) {
+  return ((Math.round((rot || 0) / 90) * 90) % 360 + 360) % 360;
+}
+export function displaySize(view, rot) {
+  const w = view[2] - view[0], h = view[3] - view[1];
+  return normRot(rot) % 180 ? { width: h, height: w } : { width: w, height: h };
+}
+export function toDisplay(view, rot, x, y) {
+  const [x0, y0, x1, y1] = view;
+  switch (normRot(rot)) {
+    case 90: return { X: y - y0, Y: x - x0 };
+    case 180: return { X: x1 - x, Y: y - y0 };
+    case 270: return { X: y1 - y, Y: x1 - x };
+    default: return { X: x - x0, Y: y1 - y };
+  }
+}
+export function fromDisplay(view, rot, X, Y) {
+  const [x0, y0, x1, y1] = view;
+  switch (normRot(rot)) {
+    case 90: return { x: x0 + Y, y: y0 + X };
+    case 180: return { x: x1 - X, y: y0 + Y };
+    case 270: return { x: x1 - Y, y: y1 - X };
+    default: return { x: x0 + X, y: y1 - Y };
+  }
+}
+// 화면에서 똑바로 보이는 그림 사각형(표시 좌표 X, Y 왼쪽 위, w, h) -> 그림 단위 사각형을 사용자 공간으로 보내는 cm 행렬
+export function imageMatrix(view, rot, { X, Y, w, h }) {
+  const p0 = fromDisplay(view, rot, X, Y + h); // 그림 왼쪽 아래
+  const p1 = fromDisplay(view, rot, X + w, Y + h); // 오른쪽 아래
+  const p2 = fromDisplay(view, rot, X, Y); // 왼쪽 위
+  return [p1.x - p0.x, p1.y - p0.y, p2.x - p0.x, p2.y - p0.y, p0.x, p0.y];
+}
+
 // tesseract.js 결과(blocks -> paragraphs -> lines -> words, bbox 는 그림 픽셀) -> 쪽 좌표 단어 목록과 줄 글.
 // scale: 그림 1px 이 몇 포인트의 몇 배인지(그림 px = 포인트 * scale). view: 쪽 [x0,y0,x1,y1].
-export function ocrWords(blocks, { scale, view, minConfidence = 30 }) {
+// rotate: 쪽 회전(35C). 회전된 쪽은 화면 방향(회전 적용)으로 그린 그림을 인식하고, 단어 기준점을 사용자 공간으로 바꾸며 rot(글 방향)을 붙인다.
+export function ocrWords(blocks, { scale, view, rotate = 0, minConfidence = 30 }) {
+  const rot = normRot(rotate);
   const words = [];
   const lines = [];
   for (const bl of blocks || []) {
@@ -62,12 +99,15 @@ export function ocrWords(blocks, { scale, view, minConfidence = 30 }) {
           const text = String(w.text || '').trim();
           if (!text || !w.bbox) continue;
           if (typeof w.confidence === 'number' && w.confidence < minConfidence) continue;
-          const x = w.bbox.x0 / scale + view[0];
-          const top = view[3] - w.bbox.y0 / scale;
-          const bottom = view[3] - w.bbox.y1 / scale;
-          const h = Math.max(top - bottom, lh * 0.7, 1);
+          const X = w.bbox.x0 / scale;
+          const top = w.bbox.y0 / scale;
+          const bottom = w.bbox.y1 / scale;
+          const h = Math.max(bottom - top, lh * 0.7, 1);
           const size = Math.round(h * 0.9 * 100) / 100;
-          words.push({ text, x: Math.round(x * 100) / 100, y: Math.round((bottom + h * 0.15) * 100) / 100, size, width: Math.round(((w.bbox.x1 - w.bbox.x0) / scale) * 100) / 100 });
+          const p = fromDisplay(view, rot, X, bottom - h * 0.15);
+          const word = { text, x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, size, width: Math.round(((w.bbox.x1 - w.bbox.x0) / scale) * 100) / 100 };
+          if (rot) word.rot = rot;
+          words.push(word);
           lineWords.push(text);
         }
         if (lineWords.length) lines.push(lineWords.join(' '));
@@ -79,5 +119,9 @@ export function ocrWords(blocks, { scale, view, minConfidence = 30 }) {
 
 // 글자 인식 단어 -> pdf.js 글 조각과 같은 모양(변환기가 함께 쓰도록)
 export function wordsAsTextItems(words) {
-  return (words || []).map((w) => ({ str: w.text, transform: [w.size, 0, 0, w.size, w.x, w.y], width: w.width, height: w.size, hasEOL: false }));
+  return (words || []).map((w) => {
+    const r = ((w.rot || 0) * Math.PI) / 180;
+    const c = Math.round(Math.cos(r)), s = Math.round(Math.sin(r));
+    return { str: w.text, transform: [w.size * c, w.size * s, -w.size * s, w.size * c, w.x, w.y], width: w.width, height: w.size, hasEOL: false };
+  });
 }

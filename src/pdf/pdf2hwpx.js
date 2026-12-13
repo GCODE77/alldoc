@@ -1,10 +1,11 @@
-// PDF -> 한글(HWPX) 변환 (15단계). 글자만 옮긴다(그림, 표 모양은 옮기지 않음, 스캔본 글자 인식(OCR)은 없음).
+// PDF -> 한글(HWPX) 변환 (15단계). 글자만 옮긴다(그림, 표 모양은 옮기지 않음).
+// 35C: 스캔본은 보기 > 글자 인식(OCR) 결과(extra: 쪽 번호(0부터) -> pdf.js 모양 글 조각)가 있으면 그 글도 옮긴다.
 // 이 파일은 DOM 에 의존하지 않는다. pdf.js 문서 객체(getPage/getTextContent)를 받아 문단 목록을 만들고, 문단 목록으로 HWPX(zip)를 만든다.
 // 한컴 한글 프로그램에서 열리는지는 확인하지 않았다(우리 앱의 rhwp 뷰어에서만 확인).
 import { t } from '../common/i18n.js';
 import JSZip from 'jszip';
 
-export const NO_TEXT_MESSAGE = t('이 PDF에는 옮길 글자가 없습니다. 스캔한 그림 PDF는 글자 인식(OCR)을 지원하지 않아 변환할 수 없습니다.');
+export const NO_TEXT_MESSAGE = t('이 PDF에는 옮길 글자가 없습니다. 스캔한 PDF라면 먼저 보기 > 글자 인식(OCR)으로 글자를 인식한 뒤 다시 변환하세요.');
 export const NOTICE_MESSAGE = t('그림과 표 모양은 옮겨지지 않습니다');
 
 // XML 1.0 에서 허용되지 않는 제어 문자와 짝 없는 서로게이트를 없앤다. 탭, 줄바꿈은 공백으로.
@@ -73,13 +74,14 @@ export function pageToParagraphs(items) {
 }
 
 // pdf.js 문서 -> [{ text, pageBreak }]. 글자가 한 쪽에도 없으면 userMessage 가 있는 오류.
-export async function extractParagraphs(pdf, onProgress) {
+export async function extractParagraphs(pdf, onProgress, extra = null) {
   const out = [];
   let chars = 0;
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const tc = await page.getTextContent();
-    const paras = pageToParagraphs(tc.items).map((text) => ({ text, pageBreak: false }));
+    const items = extra && extra.has(i - 1) ? [...tc.items, ...extra.get(i - 1)] : tc.items;
+    const paras = pageToParagraphs(items).map((text) => ({ text, pageBreak: false }));
     if (i > 1) {
       if (paras.length) paras[0].pageBreak = true;
       else out.push({ text: '', pageBreak: true });
@@ -187,8 +189,8 @@ export function sectionText(xml) {
 export function convertedName(name) {
   return String(name || 'document.pdf').replace(/\.pdf$/i, '') + '_converted.hwpx';
 }
-export async function convertPdfToHwpx(pdf, name, onProgress) {
-  const paras = await extractParagraphs(pdf, onProgress);
+export async function convertPdfToHwpx(pdf, name, onProgress, extra = null) {
+  const paras = await extractParagraphs(pdf, onProgress, extra);
   const bytes = await buildHwpx(paras, { title: String(name || '').replace(/\.pdf$/i, '') || '변환 문서' });
   return { bytes, name: convertedName(name), paragraphs: paras };
 }

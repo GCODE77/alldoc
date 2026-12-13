@@ -151,3 +151,7 @@
 ## v1.27.0 (34단계: 확장자 확대, PDF 편집, 리본 보강) [Opus 위임 3갈래 · default]
 * .xls .json .dio .drawio.svg .drawio.png .vsdx .twd .whiteboard XMind8 열기. PDF 글 고치기, 그림 넣기, OCR, Word/Excel/PPT 변환. 리본 명령 39개. 화이트보드 스티커 색 표시 수정. 시험 681 통과. 실제 파일과 MS Office 열림은 미확인. 보고서 reports/stage34a,b,c.
 
+
+## v1.28.0 (35단계: 34단계에서 넣지 않은 것) [Opus 위임 3갈래 · default]
+* 워드 다단·워터마크·도형·분할 보기, 마크다운 형광·첨자·각주, 원본 찾기 막대, PPT 테마 색·애니메이션, PDF 옛 글 실제 지우기·회전 쪽 지원. 시험 714 통과. Word/PowerPoint 에서 열기는 미확인. 보고서 reports/stage35a_docx, stage35b, stage35c_pdf.
+
