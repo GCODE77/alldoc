@@ -1,0 +1,370 @@
+// 36A 워드 화면 기능(브라우저 전용): 구역 나누기(다음 쪽, 이어서)와 구역별 다단 표시, 그림 워터마크,
+// 도형 회전(손잡이)·새 모양·그룹/그룹 풀기. 저장 형식은 sections.js, pkg36.js, shapes.js 가 맡는다.
+import { sectInfo, setSectType, setSectCols, cloneSect } from './sections.js';
+import { shapeAttrs, shapeCss, normRot, makeGroup, splitGroup } from './shapes.js';
+import { dialog } from './commands.js';
+import { t } from '../common/i18n.js';
+
+const TWIPS_PX = 15;
+
+export function installStage36(ed, C, ctx) {
+  const { pkg, body, page } = ed;
+  const toast = ctx.toast;
+  const listeners = [];
+  const on = (tg, ty, fn, o) => { tg.addEventListener(ty, fn, o); listeners.push([tg, ty, fn, o]); };
+  const raw = (id) => pkg.ctx.raw[Number(id)];
+  const keep = (xml) => pkg.ctx.keep(xml);
+
+  // ------------------------------------------------------------ 구역
+  const isWrap = (n) => n && n.nodeType === 1 && n.tagName === 'DIV' && n.classList.contains('dx-sect');
+  const topBlocks = () => {
+    const out = [];
+    for (const n of body.children) { if (isWrap(n)) out.push(...n.children); else out.push(n); }
+    return out;
+  };
+  const isTop = (p) => !!p && (p.parentElement === body || (isWrap(p.parentElement) && p.parentElement.parentElement === body));
+  const typeLabel = (ty) => (ty === 'continuous' ? t('구역 나누기(이어서)') : ty === 'evenPage' ? t('구역 나누기(짝수 쪽부터)') : ty === 'oddPage' ? t('구역 나누기(홀수 쪽부터)') : ty === 'nextColumn' ? t('구역 나누기(다음 단부터)') : t('구역 나누기(다음 쪽부터)'));
+
+  // 문서의 구역 목록: [{ els, end(구역 끝 문단 또는 null = 마지막 구역), xml }]
+  function sections() {
+    const out = [];
+    let cur = [];
+    for (const b of topBlocks()) {
+      cur.push(b);
+      if (b.tagName === 'P' && b.hasAttribute('data-sx') && raw(b.getAttribute('data-sx')) !== undefined) {
+        out.push({ els: cur, end: b, xml: raw(b.getAttribute('data-sx')) });
+        cur = [];
+      }
+    }
+    out.push({ els: cur, end: null, xml: pkg.sectXml() });
+    return out;
+  }
+  // 커서가 있는 구역
+  function curSection() {
+    const list = sections();
+    const r = ed.curRange();
+    let p = r ? ed.closestP(r.startContainer) : null;
+    while (p && !isTop(p)) p = ed.closestP(p.parentElement);
+    let blk = p;
+    if (!blk && r) { let n = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement; while (n && n.parentElement !== body && !isWrap(n.parentElement)) n = n.parentElement; blk = n; }
+    if (blk) for (const s of list) if (s.els.includes(blk)) return s;
+    return list[list.length - 1];
+  }
+  function setSectionXml(s, xml) {
+    if (s.end) s.end.setAttribute('data-sx', keep(xml));
+    else pkg.setSectXml(xml);
+  }
+
+  let lastKey = '';
+  const keyOf = () => topBlocks().filter((b) => b.hasAttribute && b.hasAttribute('data-sx')).map((b) => b.getAttribute('data-sx')).join(',') + '|' + pkg.sectXml().length + '|' + body.querySelectorAll(':scope > div.dx-sect').length;
+  // 구역 경계 표시와 구역별 단(여러 구역이면 구역마다 감싸는 div 로 CSS 단을 준다. 저장할 때 감싼 div 는 풀린다)
+  function layout() {
+    const s = document.getSelection();
+    const keepSel = s && s.rangeCount && body.contains(s.anchorNode) && body.contains(s.focusNode) ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] : null;
+    for (const w of [...body.querySelectorAll(':scope > div.dx-sect')]) { while (w.firstChild) body.insertBefore(w.firstChild, w); w.remove(); }
+    for (const p of body.querySelectorAll('p[dxsl]')) if (!p.hasAttribute('data-sx')) { p.removeAttribute('dxsl'); p.removeAttribute('dxsk'); }
+    const list = sections();
+    const info = list.map((x) => sectInfo(x.xml));
+    list.forEach((x, i) => {
+      if (!x.end) return;
+      const ty = info[i + 1].type;
+      x.end.setAttribute('dxsl', typeLabel(ty));
+      x.end.setAttribute('dxsk', ty);
+    });
+    if (list.length === 1) {
+      const c = info[0];
+      if (c.cols > 1) { body.style.columnCount = String(c.cols); body.style.columnGap = c.space / TWIPS_PX + 'px'; body.style.columnRule = '1px dashed rgba(0,0,0,.08)'; }
+      else { body.style.columnCount = ''; body.style.columnGap = ''; body.style.columnRule = ''; }
+    } else {
+      body.style.columnCount = ''; body.style.columnGap = ''; body.style.columnRule = '';
+      list.forEach((x, i) => {
+        if (info[i].cols < 2 || !x.els.length) return;
+        const w = document.createElement('div');
+        w.className = 'dx-sect';
+        w.setAttribute('style', 'column-count:' + info[i].cols + ';column-gap:' + info[i].space / TWIPS_PX + 'px;column-rule:1px dashed rgba(0,0,0,.08)');
+        body.insertBefore(w, x.els[0]);
+        for (const e of x.els) w.appendChild(e);
+      });
+    }
+    if (keepSel) { try { s.setBaseAndExtent(...keepSel); } catch { /* 무시 */ } }
+    lastKey = keyOf();
+    if (ed.mirrorSoon) ed.mirrorSoon();
+  }
+  ed.afterSect = layout;
+  let lTimer = 0;
+  const layoutSoon = () => { clearTimeout(lTimer); lTimer = setTimeout(() => { if (!ed.composing && keyOf() !== lastKey) layout(); }, 300); };
+  const origChanged = ed.changed;
+  ed.changed = () => { origChanged(); layoutSoon(); };
+  for (const k of ['undo', 'redo']) { const f = ed[k]; ed[k] = () => { f(); layout(); }; }
+  on(body, 'input', layoutSoon);
+
+  C.sectionBreak = (type) => {
+    const r = ed.curRange();
+    let p = r ? ed.closestP(r.startContainer) : null;
+    if (!p || !isTop(p)) { toast(t('구역 나누기는 본문 문단 안(표 밖)에 커서를 두고 넣습니다.'), true); return; }
+    ed.focus();
+    ed.checkpoint();
+    const origSx = p.getAttribute('data-sx');
+    const sel = document.getSelection();
+    if (r && !r.collapsed) { try { sel.collapseToEnd(); } catch { /* 무시 */ } }
+    document.execCommand('insertParagraph');
+    const r2 = ed.curRange();
+    let p2 = r2 ? ed.closestP(r2.startContainer) : null;
+    if (!p2 || p2 === p || !isTop(p2)) {
+      p2 = document.createElement('p');
+      p2.appendChild(document.createElement('br'));
+      p.after(p2);
+      try { sel.setBaseAndExtent(p2, 0, p2, 0); } catch { /* 무시 */ }
+    }
+    for (const a of ['dxsl', 'dxsk']) p2.removeAttribute(a);
+    // 뒤 구역(새 문단부터 시작하는 구역)의 sectPr
+    let next = null;
+    if (origSx) { p2.setAttribute('data-sx', origSx); next = { end: p2, xml: raw(origSx) }; }
+    else {
+      p2.removeAttribute('data-sx');
+      const blocks = topBlocks();
+      const nx = blocks.slice(blocks.indexOf(p2) + 1).find((b) => b.tagName === 'P' && b.hasAttribute('data-sx'));
+      next = nx ? { end: nx, xml: raw(nx.getAttribute('data-sx')) } : { end: null, xml: pkg.sectXml() };
+    }
+    // 앞 구역은 뒤 구역의 설정(용지, 여백, 머리글, 단, 시작 방식)을 그대로 이어받고, 뒤 구역은 고른 방식으로 시작한다
+    p.setAttribute('data-sx', keep(cloneSect(next.xml)));
+    setSectionXml(next, setSectType(next.xml, type));
+    ed.changed();
+    layout();
+    ctx.dirty();
+    ctx.sync();
+  };
+  C.sectionCount = () => sections().length;
+
+  // 다단: 커서가 있는 구역에만
+  C.colsNum = () => sectInfo(curSection().xml).cols;
+  C.setCols = (n) => {
+    const s = curSection();
+    ed.checkpoint();
+    if (s.end) setSectionXml(s, setSectCols(s.xml, n));
+    else pkg.setCols(n);
+    ed.changed();
+    layout();
+    ctx.dirty();
+    ctx.sync();
+  };
+  layout();
+
+  // ------------------------------------------------------------ 그림 워터마크
+  const wmImg = document.createElement('div');
+  wmImg.className = 'dx-wmimg';
+  wmImg.setAttribute('aria-hidden', 'true');
+  wmImg.hidden = true;
+  page.appendChild(wmImg);
+  let wmUrl = null;
+  ed.wmPicture = false;
+  function showPicture(bytes, ext, washout) {
+    if (wmUrl) { try { URL.revokeObjectURL(wmUrl); } catch { /* 무시 */ } wmUrl = null; }
+    wmImg.replaceChildren();
+    ed.wmPicture = !!bytes;
+    wmImg.hidden = !bytes;
+    if (!bytes) return;
+    wmUrl = URL.createObjectURL(new Blob([bytes], { type: ext === 'jpg' ? 'image/jpeg' : 'image/' + ext }));
+    const im = document.createElement('img');
+    im.src = wmUrl;
+    im.alt = '';
+    wmImg.classList.toggle('dx-washout', !!washout);
+    wmImg.appendChild(im);
+    if (ed.mirrorSoon) ed.mirrorSoon();
+  }
+  pkg.getWatermarkInfo().then((i) => { if (i && i.kind === 'image' && i.bytes) showPicture(i.bytes, i.ext, i.washout); }).catch(() => { /* 표시만 안 함 */ });
+  C.hasPictureWm = () => ed.wmPicture;
+  const origSetWm = C.setWatermark;
+  C.setWatermark = async (text) => { await origSetWm(text); showPicture(null); };
+  C.pictureWatermark = (washout) => new Promise((resolve) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/jpeg,image/gif';
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.addEventListener('cancel', () => { inp.remove(); resolve(); });
+    inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0];
+      inp.remove();
+      if (f) await ed.pictureWatermarkFile(f, washout);
+      resolve();
+    });
+    inp.click();
+  });
+  ed.pictureWatermarkFile = async (file, washout = true) => {
+    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' })[file.type];
+    if (!ext) { toast(t('PNG, JPEG, GIF 그림만 넣을 수 있습니다.'), true); return; }
+    if (file.size > 20 * 1024 * 1024) { toast(t('그림이 너무 큽니다(20MB 이하).'), true); return; }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const url = URL.createObjectURL(new Blob([bytes], { type: file.type }));
+    const dim = await new Promise((res) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = url; });
+    URL.revokeObjectURL(url);
+    if (!dim || !dim.w) { toast(t('그림을 읽지 못했습니다.'), true); return; }
+    try { await pkg.setPictureWatermark(bytes, ext, dim.w, dim.h, washout); } catch (e) { toast((e && e.userMessage) || t('워터마크를 바꾸지 못했습니다.'), true); return; }
+    ed.wmText = null;
+    if (ed.applySect) ed.applySect();
+    showPicture(bytes, ext, washout);
+    ctx.dirty();
+    ctx.sync();
+  };
+
+  // ------------------------------------------------------------ 도형: 회전, 그룹
+  const attrsOf = (sp) => { const a = {}; for (const x of sp.attributes) if (/^data-/.test(x.name)) a[x.name] = x.value; return a; };
+  const restyle = (sp) => sp.setAttribute('style', shapeCss(attrsOf(sp)));
+  const isGroup = (sp) => !!sp && sp.getAttribute('data-shp') === 'group';
+  const sel = () => (C.hasShape() ? ed.selShape : null);
+  // 그룹에는 채우기·윤곽선·글을 바로 쓸 수 없다
+  for (const k of ['shapeFill', 'shapeLine', 'shapeText', 'shapeSize']) {
+    const f = C[k];
+    C[k] = (...args) => { if (isGroup(sel())) { toast(t('그룹을 먼저 풀어 주세요.'), true); return undefined; } return f(...args); };
+  }
+  C.canRotate = () => !!sel() && !isGroup(sel());
+  C.shapeRotate = (deg, absolute) => {
+    const sp = sel();
+    if (!sp) { toast(t('도형을 먼저 눌러 고르세요.'), true); return; }
+    if (isGroup(sp)) { toast(t('그룹은 회전할 수 없습니다. 그룹을 풀고 도형마다 돌려 주세요.'), true); return; }
+    ed.checkpoint();
+    const r = normRot(absolute ? deg : Number(sp.getAttribute('data-rot') || 0) + deg);
+    if (r) sp.setAttribute('data-rot', String(r)); else sp.removeAttribute('data-rot');
+    restyle(sp);
+    ed.changed();
+    placeHandle();
+    ctx.sync();
+  };
+  C.shapeRotateDialog = async () => {
+    const sp = sel();
+    if (!sp || isGroup(sp)) { C.shapeRotate(0); return; }
+    const v = await dialog(t('도형 회전'), [{ id: 'deg', label: t('각도(도, 시계 방향)'), type: 'number', value: sp.getAttribute('data-rot') || '0', min: 0, max: 359, step: 1 }]);
+    if (!v) return;
+    const d = Math.round(Number(v.deg));
+    if (!Number.isFinite(d)) { toast(t('각도 값이 올바르지 않습니다.'), true); return; }
+    C.shapeRotate(d, true);
+  };
+
+  // 회전 손잡이(본문 밖 page 에 두어 저장되지 않는다)
+  const rotH = document.createElement('div');
+  rotH.className = 'dx-rot';
+  rotH.hidden = true;
+  rotH.title = t('끌어서 돌리기(Shift: 15도씩)');
+  page.appendChild(rotH);
+  function placeHandle() {
+    const sp = sel();
+    if (!sp || isGroup(sp) || !page.contains(sp)) { rotH.hidden = true; return; }
+    const z = ed.zoom || 1;
+    const pr = page.getBoundingClientRect();
+    const rc = sp.getBoundingClientRect();
+    rotH.hidden = false;
+    rotH.style.left = Math.round((rc.left + rc.width / 2 - pr.left) / z - 6) + 'px';
+    rotH.style.top = Math.round((rc.top - pr.top) / z - 26) + 'px';
+  }
+  ed.placeRotHandle = placeHandle;
+  let rot = null;
+  on(rotH, 'pointerdown', (e) => {
+    const sp = sel();
+    if (!sp) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rc = sp.getBoundingClientRect();
+    rot = { sp, id: e.pointerId, cx: rc.left + rc.width / 2, cy: rc.top + rc.height / 2, moved: false };
+    ed.checkpoint();
+    try { rotH.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
+  });
+  on(rotH, 'pointermove', (e) => {
+    if (!rot || e.pointerId !== rot.id) return;
+    let d = Math.atan2(e.clientX - rot.cx, -(e.clientY - rot.cy)) * 180 / Math.PI;
+    if (e.shiftKey) d = Math.round(d / 15) * 15;
+    const r = normRot(d);
+    if (r) rot.sp.setAttribute('data-rot', String(r)); else rot.sp.removeAttribute('data-rot');
+    restyle(rot.sp);
+    rot.moved = true;
+  });
+  const endRot = (e) => { if (!rot || e.pointerId !== rot.id) return; const m = rot.moved; rot = null; if (m) ed.changed(); placeHandle(); ctx.sync(); };
+  on(rotH, 'pointerup', endRot);
+  on(rotH, 'pointercancel', endRot);
+
+  // 여러 도형 고르기: Shift(또는 Ctrl)를 누른 채 도형을 누른다
+  ed.multiShapes = [];
+  const clearMulti = () => { for (const s of ed.multiShapes) s.removeAttribute('data-ui-multi'); ed.multiShapes = []; };
+  on(body, 'pointerdown', (e) => {
+    const sp = e.target.closest && e.target.closest('.dx-shape');
+    if (!sp || !body.contains(sp)) { clearMulti(); return; }
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey)) { if (!ed.multiShapes.includes(sp)) clearMulti(); return; }
+    e.preventDefault();
+    e.stopPropagation();
+    const cur = sel();
+    if (cur && cur !== sp && !ed.multiShapes.includes(cur)) { ed.multiShapes.push(cur); cur.setAttribute('data-ui-multi', '1'); }
+    const i = ed.multiShapes.indexOf(sp);
+    if (i >= 0) { ed.multiShapes.splice(i, 1); sp.removeAttribute('data-ui-multi'); }
+    else { ed.multiShapes.push(sp); sp.setAttribute('data-ui-multi', '1'); }
+    ed.selectShape(sp);
+    ctx.sync();
+  }, true);
+  const groupable = () => ed.multiShapes.filter((s) => body.contains(s) && !isGroup(s) && s.getAttribute('data-mode') === 'a');
+  C.canGroup = () => groupable().length >= 2;
+  C.canUngroup = () => isGroup(sel());
+  const newSpan = (a) => {
+    const sp = document.createElement('span');
+    for (const [k, v] of Object.entries(shapeAttrs(a))) sp.setAttribute(k, v);
+    return sp;
+  };
+  C.groupShapes = () => {
+    const list = groupable();
+    if (list.length < 2) { toast(t('Shift 를 누른 채 묶을 도형을 두 개 이상 눌러 고르세요.'), true); return; }
+    const p0 = ed.closestP(list[0]);
+    const z = ed.zoom || 1;
+    const base = p0 ? p0.getBoundingClientRect() : null;
+    // 다른 문단에 있는 도형은 첫 도형 문단 기준 좌표로 바꾼다(세로 기준이 문단일 때)
+    const attrs = list.map((sp) => {
+      const a = attrsOf(sp);
+      const p = ed.closestP(sp);
+      if (p && base && p !== p0) {
+        const r = p.getBoundingClientRect();
+        if ((a['data-rv'] || 'paragraph') === 'paragraph') a['data-y'] = String(Math.round(Number(a['data-y']) + (r.top - base.top) / z));
+        if ((a['data-rh'] || 'column') === 'character') a['data-x'] = String(Math.round(Number(a['data-x']) + (r.left - base.left) / z));
+      }
+      delete a['data-sh0']; delete a['data-shr']; delete a['data-dpid'];
+      return a;
+    });
+    const rh = new Set(attrs.map((a) => (a['data-rh'] || 'column') + '/' + (a['data-rv'] || 'paragraph')));
+    if (rh.size > 1) { toast(t('위치 기준이 서로 다른 도형은 묶을 수 없습니다.'), true); return; }
+    ed.checkpoint();
+    const g = makeGroup(attrs);
+    const gs = newSpan(g.a);
+    for (const k of g.kids) { const c = newSpan(k); if (k['data-txt']) c.textContent = k['data-txt']; gs.appendChild(c); }
+    list[0].before(gs);
+    for (const s of list) s.remove();
+    clearMulti();
+    ed.changed();
+    ed.selectShape(gs);
+    ctx.sync();
+  };
+  C.ungroupShapes = () => {
+    const gsp = sel();
+    if (!isGroup(gsp)) { toast(t('그룹을 먼저 눌러 고르세요.'), true); return; }
+    ed.checkpoint();
+    const kids = [...gsp.children].filter((c) => c.hasAttribute('data-shp')).map(attrsOf);
+    const parts = splitGroup(attrsOf(gsp), kids);
+    const made = parts.map((a) => { const s = newSpan(a); if (a['data-txt']) s.textContent = a['data-txt']; return s; });
+    for (const s of made) gsp.before(s);
+    gsp.remove();
+    ed.selShape = null;
+    clearMulti();
+    for (const s of made) { s.setAttribute('data-ui-multi', '1'); ed.multiShapes.push(s); }
+    ed.changed();
+    if (made[0]) ed.selectShape(made[0]);
+    ctx.sync();
+  };
+
+  // 손잡이 자리: 고르기·끌기·확대가 바뀔 때마다
+  const origSel = ed.selectShape;
+  ed.selectShape = (sp) => { origSel(sp); placeHandle(); };
+  on(body, 'pointerup', () => requestAnimationFrame(placeHandle));
+  on(body, 'keyup', () => placeHandle());
+  on(ed.scroller, 'scroll', () => { if (!rotH.hidden) placeHandle(); }, { passive: true });
+
+  return () => {
+    clearTimeout(lTimer);
+    if (wmUrl) { try { URL.revokeObjectURL(wmUrl); } catch { /* 무시 */ } }
+    for (const [tg, ty, fn, o] of listeners) tg.removeEventListener(ty, fn, o);
+  };
+}

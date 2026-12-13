@@ -8,7 +8,8 @@ import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, add
 import { fillOf, lineOf } from './dml.js';
 import { computeSnap, clampZoom, nextPreset, prevPreset } from './slidesize.js';
 import { t } from '../common/i18n.js';
-import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim } from './themeanim.js';
+import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim, setExit, exitOf, listEffects, moveEffect, setEffectProps, removeEffect, readThemeColors, setThemeColorSlots } from './themeanim.js';
+import { createAnimPane, askThemeColors } from './animpane.js';
 
 const PT = 96 / 72;
 const EMU_PX = 9525;
@@ -57,6 +58,8 @@ export function createEditor(host, deck, hooks) {
   main.append(wrap, notesBox);
   root.append(side, main);
   host.appendChild(root);
+  // 36B: 애니메이션 창(오른쪽). E 가 만들어진 뒤 붙인다
+  let animPane = null;
   const ctxMenu = h('div', 'ps-menu');
   ctxMenu.hidden = true;
   root.appendChild(ctxMenu);
@@ -141,6 +144,7 @@ export function createEditor(host, deck, hooks) {
     else updateThumb(cur);
     updateThumbSel();
     loadNotes();
+    if (animPane) animPane.render();
     sync();
   }
   const nodeOf = (el) => [...slideNode().querySelectorAll('.pp-shapes > .pp-sh')].find((n) => n._sh === el) || null;
@@ -182,6 +186,7 @@ export function createEditor(host, deck, hooks) {
   function setSel(list) {
     sel = list;
     drawOverlay();
+    if (animPane) animPane.render();
     sync();
   }
 
@@ -935,6 +940,30 @@ export function createEditor(host, deck, hooks) {
       if (!id || !canEditAnim(part())) { if (toast) toast(t('이 슬라이드의 애니메이션 구조는 여기서 고칠 수 없습니다.'), true); return false; }
       return exec(() => { setAnim(part(), id, kind); }, { sel });
     },
+    // 36B: 끝내기 효과, 애니메이션 창, 테마 색 하나씩
+    exitKind() { if (sel.length !== 1) return null; const id = shapeId(sel[0]); return id ? exitOf(part(), id) : null; },
+    setExit(kind) {
+      if (sel.length !== 1) { if (toast) toast(t('애니메이션을 줄 개체 하나를 먼저 고르세요.'), true); return false; }
+      const id = shapeId(sel[0]);
+      if (!id || !canEditAnim(part())) { if (toast) toast(t('이 슬라이드의 애니메이션 구조는 여기서 고칠 수 없습니다.'), true); return false; }
+      return exec(() => { setExit(part(), id, kind); }, { sel });
+    },
+    canAnimSlide: () => canEditAnim(part()),
+    listEffects: () => listEffects(part()),
+    selectedSpid: () => (sel.length === 1 ? shapeId(sel[0]) : null),
+    shapeLabel(spid) { const el = topShapes(part()).find((x) => shapeId(x) === String(spid)); return el ? (shapeName(el) || t('개체 {n}', { n: spid })) : t('개체 {n}', { n: spid }); },
+    selectShape(spid) { const el = topShapes(part()).find((x) => shapeId(x) === String(spid)); if (el) setSel([el]); },
+    moveEffect(i, d) { return exec(() => moveEffect(part(), i, d), { sel }); },
+    setEffectProps(i, props) { return exec(() => setEffectProps(part(), i, props), { sel }); },
+    removeEffect(i) { return exec(() => removeEffect(part(), i), { sel }); },
+    animPaneOpen: () => !!animPane && !animPane.el.hidden,
+    toggleAnimPane(on) { if (!animPane) return; animPane.el.hidden = on === undefined ? !animPane.el.hidden : !on; animPane.render(); layout(); sync(); },
+    async pickThemeColors() {
+      const cur = readThemeColors(deck);
+      const ch = await askThemeColors(cur);
+      if (!ch || !Object.keys(ch).length) return false;
+      return exec(() => { if (!setThemeColorSlots(deck, ch)) throw Object.assign(new Error('no theme'), { userMessage: t('이 파일에는 바꿀 테마 색이 없습니다.') }); }, { all: true, sel });
+    },
     // 글자
     fontName: (n) => runProps({ font: n }),
     fontSize: (pt) => runProps({ sz: Math.max(1, Math.min(400, pt)) }),
@@ -1035,5 +1064,7 @@ export function createEditor(host, deck, hooks) {
   void resolvePath;
   void getAttr;
   void paraLen;
+  animPane = createAnimPane(E);
+  root.appendChild(animPane.el);
   return E;
 }

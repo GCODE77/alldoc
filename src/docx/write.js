@@ -4,7 +4,8 @@ import { parseXml, serializeXml, newEl, setAttr, getAttr, localName, escapeText,
 import { sig, isEl } from './vnode.js';
 import { foldFmt, applyRpr, applyPpr, pFromAttrs, orderedInsert, removeNamed, findChild } from './fmt.js';
 import { layout, gridWidths, parseBd } from './tableops.js';
-import { shapeRunXml } from './shapes.js';
+import { shapeRunXml, groupRunXml } from './shapes.js';
+import { pprWithSect } from './sections.js';
 
 const TCPR_ORDER = ['cnfStyle', 'tcW', 'gridSpan', 'hMerge', 'vMerge', 'tcBorders', 'shd', 'noWrap', 'tcMar', 'textDirection', 'tcFitText', 'vAlign', 'hideMark'];
 const TBLPR_ORDER = ['tblStyle', 'tblpPr', 'tblOverlap', 'bidiVisual', 'tblStyleRowBandSize', 'tblStyleColBandSize', 'tblW', 'jc', 'tblCellSpacing', 'tblInd', 'tblBorders', 'shd', 'tblLayout', 'tblCellMar', 'tblLook'];
@@ -30,7 +31,7 @@ function collect(nodes, chain, out) {
     if (typeof n === 'string') { out.push({ k: 't', text: n, chain }); continue; }
     if (!isEl(n)) continue;
     const a = n.a;
-    if (a['data-shp'] !== undefined) { out.push({ k: 'shp', a }); continue; }
+    if (a['data-shp'] !== undefined) { out.push({ k: 'shp', a, c: n.c }); continue; }
     if (a['data-raw'] !== undefined) { out.push({ k: 'x', id: a['data-raw'] }); continue; }
     if (n.t === 'br') { out.push({ k: 'br' }); continue; }
     if (n.t === 'span' && (a['data-k'] === 'pb' || /(^| )dx-pb( |$)/.test(a.class || ''))) { out.push({ k: 'pb' }); continue; }
@@ -105,6 +106,11 @@ function itemsXml(items, w) {
     else if (it.k === 'br') xml += '<w:r><w:br/></w:r>';
     else if (it.k === 'pb') xml += '<w:r><w:br w:type="page"/></w:r>';
     else if (it.k === 'img') xml += drawingXml(w, it.a);
+    else if (it.k === 'shp' && it.a['data-shp'] === 'group') {
+      const raw = it.a['data-shr'] !== undefined ? w.ctx.raw[Number(it.a['data-shr'])] : null;
+      const kids = (it.c || []).filter((k) => isEl(k) && k.a['data-shp'] !== undefined && k.a['data-shp'] !== 'group').map((k) => k.a);
+      if (kids.length) xml += groupRunXml(it.a, kids, raw, () => w.docPr++);
+    }
     else if (it.k === 'shp') { const raw = it.a['data-shr'] !== undefined ? w.ctx.raw[Number(it.a['data-shr'])] : null; const keep = raw && it.a['data-sh0']; xml += shapeRunXml(it.a, raw, keep ? 0 : w.docPr++); }
     else if (it.k === 'a') {
       const inner = itemsXml(it.items, w);
@@ -133,7 +139,10 @@ export function writePara(v, w) {
   const P = pFromAttrs(v.a);
   if (P.sid) w.used.add(P.sid);
   const pp = v.a['data-pp'];
-  const pprXml = applyPpr(pp !== undefined ? w.ctx.raw[Number(pp)] : '', P, w.ctx.pOrig(pp));
+  let pprXml = applyPpr(pp !== undefined ? w.ctx.raw[Number(pp)] : '', P, w.ctx.pOrig(pp));
+  // 36A: 구역 끝 표시(data-sx)를 pPr 에 맞춘다. 표 칸 안 문단에는 두지 않는다.
+  const sx = v.a['data-sx'] !== undefined && !w.inCell ? w.ctx.raw[Number(v.a['data-sx'])] : null;
+  if (sx || /<w:sectPr\b/.test(pprXml)) pprXml = pprWithSect(pprXml, sx || null);
   const items = collect(v.c, [], []);
   if (items.length && items[items.length - 1].k === 'br') items.pop(); // 커서 자리 표시용 <br>
   const attrs = v.a['data-pa'] !== undefined ? ' ' + w.ctx.raw[Number(v.a['data-pa'])] : '';
@@ -245,7 +254,21 @@ export function writeBlock(v, w) {
 // inCell: 칸 안이면 마지막이 표일 때 빈 문단을 붙인다(칸은 문단으로 끝나야 함). 본문 끝이 표인 경우도 같다.
 export function writeBlocks(blocks, w, inCell) {
   let xml = '';
-  for (const b of blocks) if (isEl(b)) xml += writeBlock(b, w);
+  const prevCell = w.inCell;
+  if (inCell) w.inCell = true;
+  // 36A: 문단 나누기로 같은 구역 끝 표시가 둘 이상 복제되면 마지막 것만 남긴다
+  const lastSx = new Map();
+  if (!inCell) blocks.forEach((b, i) => { if (isEl(b) && b.t === 'p' && b.a['data-sx'] !== undefined) lastSx.set(b.a['data-sx'], i); });
+  blocks.forEach((b, i) => {
+    if (!isEl(b)) return;
+    if (!inCell && b.t === 'p' && b.a['data-sx'] !== undefined && lastSx.get(b.a['data-sx']) !== i) {
+      const a = { ...b.a };
+      delete a['data-sx'];
+      b = { ...b, a };
+    }
+    xml += writeBlock(b, w);
+  });
+  w.inCell = prevCell;
   const last = blocks[blocks.length - 1];
   if (!blocks.length || (isEl(last) && last.t === 'table') || (isEl(last) && last.a['data-raw'] !== undefined && inCell)) xml += '<w:p/>';
   return xml;

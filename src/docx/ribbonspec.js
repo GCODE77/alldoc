@@ -99,6 +99,10 @@ export function buildRibbon(ed, C, view) {
         { label: t('사각형'), run: () => C.insertShape('rect') },
         { label: t('타원'), run: () => C.insertShape('ellipse') },
         { label: t('화살표'), run: () => C.insertShape('arrow') },
+        { label: t('둥근 사각형'), run: () => C.insertShape('roundrect') },
+        { label: t('삼각형'), run: () => C.insertShape('triangle') },
+        { label: t('별'), run: () => C.insertShape('star') },
+        { label: t('선'), run: () => C.insertShape('line') },
       ], disabled: noSel, title: t('도형을 넣습니다. 끌어서 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다') },
       { label: t('글상자'), icon: '▭', run: () => C.insertShape('textbox'), disabled: noSel },
     ] },
@@ -130,15 +134,21 @@ export function buildRibbon(ed, C, view) {
       { label: t('쪽 설정'), icon: '⚙', run: () => C.pageSetup(), title: t('용지, 방향, 여백을 숫자로 정하기') },
     ] },
     { tab: lay, group: t('단'), items: [
-      { kind: 'menu', label: t('단'), icon: '▥', items: [1, 2, 3].map((n) => ({ label: t('{n}단', { n }), run: () => C.setCols(n), active: () => C.colsNum() === n })), title: t('본문을 여러 단으로 나눕니다') },
+      { kind: 'menu', label: t('단'), icon: '▥', items: [1, 2, 3].map((n) => ({ label: t('{n}단', { n }), run: () => C.setCols(n), active: () => C.colsNum() === n })), title: t('커서가 있는 구역을 여러 단으로 나눕니다') },
+      { kind: 'menu', label: t('나누기'), icon: '⤓', items: [
+        { label: t('구역 나누기: 다음 쪽부터'), run: () => C.sectionBreak('nextPage') },
+        { label: t('구역 나누기: 이어서'), run: () => C.sectionBreak('continuous') },
+      ], disabled: noSel, title: t('커서 자리에서 구역을 나눕니다. 구역마다 단을 따로 정할 수 있습니다') },
     ] },
     { tab: lay, group: t('쪽 배경'), items: [
       { kind: 'menu', label: t('워터마크'), icon: '⌗', items: () => [
         { label: t('초안'), run: () => C.setWatermark(t('초안')), active: () => C.watermarkText() === t('초안') },
         { label: t('대외비'), run: () => C.setWatermark(t('대외비')), active: () => C.watermarkText() === t('대외비') },
         { label: t('사용자 지정...'), run: () => C.customWatermark() },
+        { label: t('그림 워터마크(흐리게)...'), run: () => C.pictureWatermark(true) },
+        { label: t('그림 워터마크(원래 색)...'), run: () => C.pictureWatermark(false) },
         { sep: true, label: '-' },
-        { label: t('워터마크 지우기'), run: () => C.setWatermark(null), disabled: () => !C.watermarkText() },
+        { label: t('워터마크 지우기'), run: () => C.setWatermark(null), disabled: () => !C.watermarkText() && !C.hasPictureWm() },
       ], title: t('쪽 가운데에 비스듬한 회색 글을 넣습니다') },
     ] },
 
@@ -157,7 +167,7 @@ export function buildRibbon(ed, C, view) {
       { label: t('눈금자'), icon: '📏', run: () => C.toggleRuler(), active: () => !!ed.rulerOn, disabled: () => ed.mode !== 'page' },
     ] },
     { tab: vw, group: t('창'), items: [
-      { label: t('분할 보기'), icon: '⬓', run: () => C.toggleSplit(), active: () => C.splitOn(), title: t('같은 문서를 위아래 두 창으로 봅니다. 한쪽에서 고치면 다른 쪽에도 보입니다') },
+      { label: t('분할 보기'), icon: '⬓', run: () => C.toggleSplit(), active: () => C.splitOn(), title: t('같은 문서를 위아래 두 창으로 봅니다. 누른 창에서 고치고 다른 창에는 바로 보입니다') },
     ] },
     { tab: vw, group: t('확대/축소'), items: [
       { label: t('확대'), icon: '＋', run: () => C.zoomIn() },
@@ -173,6 +183,16 @@ export function buildRibbon(ed, C, view) {
       { label: t('도형 글'), icon: 'T', run: () => C.shapeText(), title: t('도형 안의 글을 고칩니다(두 번 눌러도 됩니다)') },
       { label: t('크기'), icon: '⤡', run: () => C.shapeSize() },
       { label: t('도형 지우기'), icon: '🗑', run: () => C.shapeDelete() },
+    ] },
+    { tab: t('도형 서식'), ctx: true, show: () => C.hasShape(), group: t('정렬'), items: [
+      { kind: 'menu', label: t('회전'), icon: '⟳', items: [
+        { label: t('오른쪽으로 90도 회전'), run: () => C.shapeRotate(90) },
+        { label: t('왼쪽으로 90도 회전'), run: () => C.shapeRotate(-90) },
+        { label: t('회전 각도...'), run: () => C.shapeRotateDialog() },
+        { label: t('회전 없애기'), run: () => C.shapeRotate(0, true) },
+      ], disabled: () => !C.canRotate(), title: t('도형 위 동그란 손잡이를 끌어도 돌릴 수 있습니다') },
+      { label: t('그룹'), icon: '⧉', run: () => C.groupShapes(), disabled: () => !C.canGroup(), title: t('Shift 를 누른 채 도형을 여러 개 고른 뒤 하나로 묶습니다') },
+      { label: t('그룹 해제'), icon: '⧈', run: () => C.ungroupShapes(), disabled: () => !C.canUngroup() },
     ] },
     // ------------------------------------------------------------ 표 도구(표 안에 있을 때만)
     { tab: tb, ctx: true, show: () => st().inTable, group: t('행/열'), items: [

@@ -1,27 +1,63 @@
 // 34B PDF 편집 보강의 계산 부분(DOM, pdf.js, tesseract 에 의존하지 않아 Node 시험 가능).
 // 글 고치기(글 조각 -> 덮고 새 글 항목), 그림 형식 판별과 크기 맞춤, 글자 인식 결과 -> 보이지 않는 글자 단어 목록.
 
-// pdf.js getTextContent().items -> 고칠 수 있는 글 조각. 회전, 기울임이 없는 가로 글만 고른다.
-// 좌표는 PDF 사용자 공간(포인트). y 는 기준선, cover 는 덮을 사각형 [x1,y1,x2,y2].
-export function editableRuns(items) {
+// pdf.js getTextContent().items -> 고칠 수 있는 글 조각. 기울임이 없고 화면에서 똑바로 보이는 글만 고른다.
+// 좌표는 PDF 사용자 공간(포인트). x, y 는 글 시작 기준점, cover 는 덮을 사각형 [x1,y1,x2,y2](작은 값, 큰 값 순서).
+// 36C: rot(쪽 회전)을 주면 글 방향이 쪽 회전과 같은 글(회전된 쪽에서 똑바로 보이는 글)을 고르고 run.rot 에 그 방향을 담는다.
+export function editableRuns(items, { rot = 0 } = {}) {
+  const want = normRot(rot);
   const out = [];
   (items || []).forEach((it, idx) => {
     if (!it || typeof it.str !== 'string' || !it.transform) return;
     if (!it.str.trim()) return;
     const [a, b, c, d, e, f] = it.transform;
-    if (Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3 || !(a > 0) || !(d > 0)) return;
-    const size = Math.abs(d) || Math.abs(it.height) || 10;
+    const ang = axisAngle(a, b, c, d);
+    if (ang == null || ang !== want) return;
+    const size = Math.hypot(c, d) || Math.abs(it.height) || 10;
     const width = Math.abs(it.width) || size * it.str.length * 0.5;
     const desc = size * 0.25;
     const pad = Math.max(0.5, size * 0.06);
-    out.push({ idx, str: it.str, x: e, y: f, size, width, cover: [e - pad, f - desc - pad, e + width + pad, f + size * 0.95 + pad] });
+    const run = { idx, str: it.str, x: e, y: f, size, width, cover: localRect(ang, e, f, -pad, -desc - pad, width + pad, size * 0.95 + pad) };
+    if (ang) run.rot = ang;
+    out.push(run);
   });
   return out;
 }
 
-// 글 조각과 새 글 -> 저장 항목(save.js 의 'replace')
+// 글 행렬 [a b c d] 가 0, 90, 180, 270 도 회전(뒤집기 없음, 기울임 없음)이면 그 각도, 아니면 null
+export function axisAngle(a, b, c, d) {
+  const s = Math.hypot(a, b);
+  if (!(s > 0) || Math.abs(Math.hypot(c, d) - s) > s * 0.02) return null;
+  const tol = s * 1e-3;
+  if (Math.abs(b) < tol && Math.abs(c) < tol) return a > 0 && d > 0 ? 0 : a < 0 && d < 0 ? 180 : null;
+  if (Math.abs(a) < tol && Math.abs(d) < tol) return b > 0 && c < 0 ? 90 : b < 0 && c > 0 ? 270 : null;
+  return null;
+}
+// 회전 각도의 방향 단위 벡터: r 은 글 진행(화면 오른쪽), dn 은 화면 아래쪽(사용자 공간)
+export function dirs(rot) {
+  const r = (normRot(rot) * Math.PI) / 180;
+  const c = Math.round(Math.cos(r)), s = Math.round(Math.sin(r));
+  return { r: [c, s], dn: [s, -c] };
+}
+// 글 방향 ang 의 지역 사각형(u 는 글 진행, v 는 위쪽)을 (ox, oy) 에서 사용자 공간 사각형으로
+export function localRect(ang, ox, oy, u1, v1, u2, v2) {
+  const { r, dn } = dirs(ang);
+  const up = [-dn[0], -dn[1]];
+  const xs = [], ys = [];
+  for (const u of [u1, u2]) for (const v of [v1, v2]) { xs.push(ox + u * r[0] + v * up[0]); ys.push(oy + u * r[1] + v * up[1]); }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+// 사용자 공간 사각형 -> 화면(표시) 사각형 {X, Y, w, h}(1배율)
+export function displayRect(view, rot, [ax, ay, bx, by]) {
+  const p = toDisplay(view, rot, ax, ay), q = toDisplay(view, rot, bx, by);
+  return { X: Math.min(p.X, q.X), Y: Math.min(p.Y, q.Y), w: Math.abs(q.X - p.X), h: Math.abs(q.Y - p.Y) };
+}
+
+// 글 조각과 새 글 -> 저장 항목(save.js 의 'replace'). 36C: 회전된 글이면 rot 를 함께 넘긴다.
 export function replaceItem(page, run, text) {
-  return { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, width: run.width, size: Math.round(run.size * 100) / 100, text: String(text).replace(/[\r\n]+/g, ' '), orig: run.str };
+  const it = { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, width: run.width, size: Math.round(run.size * 100) / 100, text: String(text).replace(/[\r\n]+/g, ' '), orig: run.str };
+  if (run.rot) it.rot = run.rot;
+  return it;
 }
 
 // 그림 형식 판별(머리 바이트). 'png' | 'jpg' | 'webp' | 'gif' | 'bmp' | null

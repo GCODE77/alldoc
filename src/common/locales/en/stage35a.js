@@ -1,7 +1,6 @@
 // 35A: 워드 다단, 워터마크, 기본 도형, 분할 보기
 export default {
   "{n}단": "{n} column(s)",
-  "같은 문서를 위아래 두 창으로 봅니다. 한쪽에서 고치면 다른 쪽에도 보입니다": "View the same document in two panes. Edits in one appear in the other",
   "구역이 여러 개인 문서입니다. 마지막 구역의 단만 바꿉니다.": "This document has several sections. Only the columns of the last section are changed.",
   "글을 입력하세요": "Type text here",
   "너비(px)": "Width (px)",
@@ -15,7 +14,6 @@ export default {
   "도형 크기": "Shape Size",
   "도형을 넣습니다. 끌어서 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다": "Insert a shape. Drag to move it and drag the bottom-right corner to resize",
   "도형을 먼저 눌러 고르세요.": "Click a shape to select it first.",
-  "본문을 여러 단으로 나눕니다": "Split the text into columns",
   "분할 보기": "Split View",
   "분할 보기 아래 창": "Split view lower pane",
   "사용자 지정...": "Custom...",

@@ -127,6 +127,15 @@ const mul = (m, n) => [
   m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5],
 ];
 const ID = [1, 0, 0, 1, 0, 0];
+// 글 행렬이 0, 90, 180, 270 도 회전(뒤집기, 기울임 없음)이면 그 각도, 아니면 null
+function axisOf(m) {
+  const s = Math.hypot(m[0], m[1]);
+  if (!(s > 0) || Math.abs(Math.hypot(m[2], m[3]) - s) > s * 0.02) return null;
+  const tol = s * 1e-3;
+  if (Math.abs(m[1]) < tol && Math.abs(m[2]) < tol) return m[0] > 0 && m[3] > 0 ? 0 : m[0] < 0 && m[3] < 0 ? 180 : null;
+  if (Math.abs(m[0]) < tol && Math.abs(m[3]) < tol) return m[1] > 0 && m[2] < 0 ? 90 : m[1] < 0 && m[2] > 0 ? 270 : null;
+  return null;
+}
 
 // ---------- 글꼴 ----------
 function lookup(doc, o) {
@@ -270,11 +279,15 @@ function walk(doc, ops, fonts, si, state, shows) {
     const startM = mul(gs.Tm, gs.ctm);
     const pt = { x: gs.rise * startM[2] + startM[4], y: gs.rise * startM[3] + startM[5] };
     const parts = op === 'TJ' ? ((args[0] && args[0].k === 'arr') ? args[0].v : []) : [args[args.length - 1]];
+    const sx = { si, oi, op, x: pt.x, y: pt.y, text: '', bad: !fi.ok, why: '', posKnown: gs.tmKnown, adv: null,
+      Tr: gs.Tr, size: Math.abs(gs.size * Math.hypot(startM[2], startM[3])), angle: axisOf(startM),
+      tfs: gs.size, th: gs.Th, args, parts, glyphs: [] };
     let text = '';
     let adv = 0; // 글 공간 단위 이동량(Tfs*Th 곱하기 전 x)
     let advKnown = true;
-    let bad = !fi.ok;
-    for (const p of parts) {
+    let posKnown = gs.tmKnown;
+    for (let pi = 0; pi < parts.length; pi++) {
+      const p = parts[pi];
       if (!p) continue;
       if (p.k === 'num') { adv += (-p.v / 1000) * gs.size * gs.Th; text += -p.v > 300 ? ' ' : ''; continue; }
       if (p.k !== 'str' || !fi.ok) continue;
@@ -282,17 +295,22 @@ function walk(doc, ops, fonts, si, state, shows) {
       for (let k = 0; k + fi.len <= by.length; k += fi.len) {
         const code = fi.len === 2 ? (by[k] << 8) | by[k + 1] : by[k];
         const ch = fi.decode(code);
-        if (ch == null) bad = true;
+        if (ch == null) sx.bad = true;
         else text += ch;
+        // 36C: 글자마다 시작 위치를 기억한다(여러 조각으로 나뉜 글을 글자 단위로 찾고 일부만 지우기 위해)
+        const gm = mul(mul([1, 0, 0, 1, adv, 0], gs.Tm), gs.ctm);
         const w = fi.width(code);
-        if (w == null) advKnown = false;
-        else adv += ((w / 1000) * gs.size + gs.Tc + (fi.len === 1 && code === 32 ? gs.Tw : 0)) * gs.Th;
+        const gadv = w == null ? null : ((w / 1000) * gs.size + gs.Tc + (fi.len === 1 && code === 32 ? gs.Tw : 0)) * gs.Th;
+        sx.glyphs.push({ pi, k, len: fi.len, ch, adv: gadv, x: gs.rise * gm[2] + gm[4], y: gs.rise * gm[3] + gm[5], posKnown: posKnown && advKnown });
+        if (gadv == null) advKnown = false;
+        else adv += gadv;
       }
     }
-    shows.push({ si, oi, op, x: pt.x, y: pt.y, text, bad, why: fi.ok ? (bad ? 'decode' : '') : fi.why, posKnown: gs.tmKnown, adv: advKnown && !bad ? adv : null,
-      Tr: gs.Tr, size: Math.abs(gs.size * Math.hypot(startM[2], startM[3])), upright: Math.abs(startM[1]) < 1e-3 && Math.abs(startM[2]) < 1e-3 && startM[0] > 0 && startM[3] > 0,
-      tfs: gs.size, th: gs.Th, args });
-    if (advKnown && !bad) gs.Tm = mul([1, 0, 0, 1, adv, 0], gs.Tm);
+    sx.text = text;
+    sx.why = fi.ok ? (sx.bad ? 'decode' : '') : fi.why;
+    sx.adv = advKnown && !sx.bad ? adv : null;
+    shows.push(sx);
+    if (advKnown && !sx.bad) gs.Tm = mul([1, 0, 0, 1, adv, 0], gs.Tm);
     else gs.tmKnown = false;
   }
   state.gs = gs;
@@ -353,37 +371,68 @@ export function locateRun(doc, pageIndex, run) {
     walk(doc, ops, fonts, si, state, shows);
   }
   const tol = Math.max(1, (run.size || 10) * 0.2);
+  const want = ((Math.round((run.rot || 0) / 90) * 90) % 360 + 360) % 360;
+  const rad = (want * Math.PI) / 180;
+  const dir = [Math.round(Math.cos(rad)), Math.round(Math.sin(rad))];
+  // 36C: 글자 단위로 펼친다. 한 조각이 여러 연산자(TJ 배열, 짧게 옮긴 뒤 이어지는 Tj, 흐름 경계)에 걸치거나
+  // 한 연산자의 일부만 조각인 경우(pdf.js 가 큰 간격에서 나눔)도 찾는다.
+  const glyphs = [];
+  shows.forEach((sh, n) => sh.glyphs.forEach((g, gi) => glyphs.push({ ...g, n, gi })));
+  const used = new Set();
   const hits = [];
   let nearWhy = '';
-  for (let k = 0; k < shows.length; k++) {
-    const sh = shows[k];
-    if (!sh.posKnown || Math.abs(sh.x - run.x) > tol || Math.abs(sh.y - run.y) > tol) continue;
-    // 같은 흐름 안에서 이어지는 글 그리기를 붙여 맞춘다
+  for (let k = 0; k < glyphs.length; k++) {
+    const g0 = glyphs[k];
+    if (!g0.posKnown || Math.abs(g0.x - run.x) > tol || Math.abs(g0.y - run.y) > tol) continue;
     let acc = '';
-    const ois = [];
+    const sel = [];
     let why = '';
-    for (let j = k; j < shows.length && shows[j].si === sh.si; j++) {
-      const sj = shows[j];
-      if (sj.bad) { why = sj.why || 'decode'; break; }
-      acc += norm(sj.text);
-      ois.push(j);
+    for (let j = k; j < glyphs.length; j++) {
+      const gj = glyphs[j];
+      if (gj.ch == null) { why = shows[gj.n].why || 'decode'; break; }
+      // 같은 줄인지(글 방향에 수직인 거리), 앞으로 너무 멀리 가지 않았는지
+      if (gj.posKnown) {
+        const dx = gj.x - run.x, dy = gj.y - run.y;
+        const along = dx * dir[0] + dy * dir[1];
+        const across = -dx * dir[1] + dy * dir[0];
+        if (Math.abs(across) > tol || along < -tol) { why = 'text'; break; }
+      }
+      acc += norm(gj.ch);
+      sel.push(gj);
       if (acc === target || !target.startsWith(acc)) break;
     }
     if (acc !== target) { nearWhy = nearWhy || why || 'text'; continue; }
-    const seq = ois.map((j) => shows[j]);
-    if (seq.some((s) => s.Tr >= 4)) { nearWhy = 'clip'; continue; }
-    if (!seq[0].upright) { nearWhy = 'rotated'; continue; }
-    hits.push({ si: sh.si, seq });
+    const seqShows = [...new Set(sel.map((g) => g.n))].map((n) => shows[n]);
+    if (seqShows.some((x) => x.Tr >= 4)) { nearWhy = 'clip'; continue; }
+    if (seqShows.some((x) => x.angle !== want)) { nearWhy = 'rotated'; continue; }
+    const keys = sel.map((g) => g.n + ':' + g.gi);
+    if (keys.some((key) => used.has(key))) continue; // 같은 글자를 앞 결과가 이미 가졌다
+    keys.forEach((key) => used.add(key));
+    hits.push({ si: shows[sel[0].n].si, glyphs: sel, seq: seqShows });
   }
   if (!hits.length) return { ok: false, why: nearWhy || 'notfound' };
-  // 지운 뒤 다음 글이 밀리지 않는지 확인: 이동량을 알거나 다음 연산이 위치를 새로 잡아야 한다
-  for (const h of hits) {
-    const ops = decoded[h.si].ops;
-    for (const s of h.seq) {
-      if (s.adv == null && nextAfter(ops, s.oi) === 'show') return { ok: false, why: 'advance' };
+  // 연산자별로 지울 글자를 모은다. 전부면 연산자를 통째로, 일부면 TJ 배열을 다시 쓴다.
+  const plan = new Map(); // shows 번호 -> Set(글자 번호)
+  for (const h of hits) for (const g of h.glyphs) {
+    if (!plan.has(g.n)) plan.set(g.n, new Set());
+    plan.get(g.n).add(g.gi);
+  }
+  const edits = [];
+  for (const [n, set] of plan) {
+    const sh = shows[n];
+    const whole = set.size === sh.glyphs.length;
+    const ops = decoded[sh.si].ops;
+    if (whole) {
+      // 지운 뒤 다음 글이 밀리지 않는지 확인: 이동량을 알거나 다음 연산이 위치를 새로 잡아야 한다
+      if (sh.adv == null && nextAfter(ops, sh.oi) === 'show') return { ok: false, why: 'advance' };
+      edits.push({ sh, whole: true });
+    } else {
+      // 일부만 지울 때는 지울 글자마다 폭을 알아야 같은 만큼 옮길 수 있다
+      if ([...set].some((gi) => sh.glyphs[gi].adv == null)) return { ok: false, why: 'advance' };
+      edits.push({ sh, whole: false, set });
     }
   }
-  return { ok: true, hits, decoded, streams };
+  return { ok: true, hits, edits, decoded, streams, ops: edits.length, partial: edits.filter((e) => !e.whole).length };
 }
 
 const fmt = (v) => { const r = Math.round(v * 1000) / 1000; return Object.is(r, -0) ? '0' : String(r); };
@@ -393,25 +442,29 @@ export function removeRun(doc, pageIndex, run) {
   const loc = locateRun(doc, pageIndex, run);
   if (!loc.ok) return { removed: false, why: loc.why };
   const bySi = new Map();
-  for (const h of loc.hits) for (const s of h.seq) {
-    if (!bySi.has(s.si)) bySi.set(s.si, []);
-    bySi.get(s.si).push(s);
+  for (const ed of loc.edits) {
+    if (!bySi.has(ed.sh.si)) bySi.set(ed.sh.si, []);
+    bySi.get(ed.sh.si).push(ed);
   }
   const enc = new TextEncoder();
   for (const [si, list] of bySi) {
     const { bytes, ops } = loc.decoded[si];
-    list.sort((a, b) => a.oi - b.oi);
+    list.sort((a, b) => a.sh.oi - b.sh.oi);
     const parts = [];
     let pos = 0;
-    for (const s of list) {
+    for (const { sh: s, whole, set } of list) {
       const o = ops[s.oi];
       let rep = '';
       if (s.op === "'") rep = 'T*';
       else if (s.op === '"') rep = `${fmt(s.args[0] && s.args[0].k === 'num' ? s.args[0].v : 0)} Tw ${fmt(s.args[1] && s.args[1].k === 'num' ? s.args[1].v : 0)} Tc T*`;
-      // 같은 만큼 글 위치를 옮겨 뒤 글이 제자리에 남게 한다(이동량을 알 때)
-      if (s.adv != null && s.tfs && s.th && Math.abs(s.adv) > 1e-6) {
-        const n = (-s.adv * 1000) / (s.tfs * s.th);
-        rep = (rep ? rep + ' ' : '') + `[${fmt(n)}] TJ`;
+      if (whole) {
+        // 같은 만큼 글 위치를 옮겨 뒤 글이 제자리에 남게 한다(이동량을 알 때)
+        if (s.adv != null && s.tfs && s.th && Math.abs(s.adv) > 1e-6) {
+          const n = (-s.adv * 1000) / (s.tfs * s.th);
+          rep = (rep ? rep + ' ' : '') + `[${fmt(n)}] TJ`;
+        }
+      } else {
+        rep = (rep ? rep + ' ' : '') + partialTJ(s, set);
       }
       if (!rep) rep = ' ';
       parts.push(bytes.subarray(pos, o.s), enc.encode(rep));
@@ -425,7 +478,36 @@ export function removeRun(doc, pageIndex, run) {
     const ref = doc.context.register(doc.context.flateStream(out));
     loc.streams.set(si, ref);
   }
-  return { removed: true, count: loc.hits.length };
+  return { removed: true, count: loc.hits.length, ops: loc.ops, partial: loc.partial };
+}
+
+// 36C: 한 글 그리기 연산자의 일부 글자만 지운다. 남길 글자는 16진 문자열 그대로, 지울 글자는 같은 폭만큼 옮기는 숫자로 바꾼 TJ 배열.
+function partialTJ(s, set) {
+  const hex = (arr) => '<' + arr.map((v) => v.toString(16).padStart(2, '0')).join('') + '>';
+  const out = [];
+  const byPart = new Map();
+  s.glyphs.forEach((g, gi) => {
+    if (!byPart.has(g.pi)) byPart.set(g.pi, []);
+    byPart.get(g.pi).push({ g, gi });
+  });
+  s.parts.forEach((p, pi) => {
+    if (!p) return;
+    if (p.k === 'num') { out.push(fmt(p.v)); return; }
+    if (p.k !== 'str') return;
+    let keep = [];
+    let used = 0;
+    for (const { g, gi } of byPart.get(pi) || []) {
+      const b = Array.from(p.v.subarray(g.k, g.k + g.len));
+      used = g.k + g.len;
+      if (set.has(gi)) {
+        if (keep.length) { out.push(hex(keep)); keep = []; }
+        out.push(fmt((-g.adv * 1000) / (s.tfs * s.th)));
+      } else keep.push(...b);
+    }
+    if (used < p.v.length) keep.push(...p.v.subarray(used)); // 글자를 이루지 못한 끝 바이트는 그대로
+    if (keep.length) out.push(hex(keep));
+  });
+  return `[${out.join(' ')}] TJ`;
 }
 
 // 내용 흐름 바이트를 풀어 돌려준다(시험과 진단용)

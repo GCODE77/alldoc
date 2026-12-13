@@ -62,6 +62,32 @@ function scriptRule(ch, tag) {
   };
 }
 
+// 36B: 원시 태그 <sup>…</sup>, <sub>…</sub> 만 첨자로 인정한다(속성이 붙은 태그와 다른 태그는 지금처럼 글자). 안은 보통 인라인 문법.
+function rawScriptRule(state, silent) {
+  const s = state.src;
+  const p = state.pos;
+  if (s[p] !== '<') return false;
+  const m = /^<(sup|sub)>/i.exec(s.slice(p, p + 5));
+  if (!m) return false;
+  const tag = m[1].toLowerCase();
+  const close = '</' + tag + '>';
+  const end = s.slice(p + 5, state.posMax).toLowerCase().indexOf(close);
+  if (end <= 0) return false;
+  const inner = s.slice(p + 5, p + 5 + end);
+  if (/<\/?(sup|sub)>/i.test(inner)) return false; // 겹친 태그는 첨자로 보지 않는다
+  if (!silent) {
+    const max = state.posMax;
+    state.push(tag + '_open', tag, 1).markup = '<' + tag + '>';
+    state.pos = p + 5;
+    state.posMax = p + 5 + end;
+    state.md.inline.tokenize(state);
+    state.posMax = max;
+    state.push(tag + '_close', tag, -1).markup = close;
+  }
+  state.pos = p + 5 + end + close.length;
+  return true;
+}
+
 const LABEL = /^\[\^([^\]\s]{1,40})\]/;
 
 function fnRefRule(state, silent) {
@@ -140,6 +166,7 @@ export function useMdExt(md) {
   md.block.ruler.before('reference', 'footnote_def', fnDefRule, { alt: ['paragraph', 'reference'] });
   md.inline.ruler.before('link', 'footnote_ref', fnRefRule);
   md.inline.ruler.before('emphasis', 'mark', markRule);
+  md.inline.ruler.before('emphasis', 'raw_script', rawScriptRule);
   md.inline.ruler.before('emphasis', 'sup', scriptRule('^', 'sup'));
   md.inline.ruler.before('strikethrough', 'sub', scriptRule('~', 'sub'));
   md.core.ruler.after('inline', 'footnote_tail', fnTail);

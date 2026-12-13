@@ -10,6 +10,7 @@ import { orderedInsert, findChild } from './fmt.js';
 import { listParagraphs } from './docxmodel.js';
 import { t } from '../common/i18n.js';
 import { findWatermark, removeWatermark, addWatermark } from './watermark.js';
+import { installPkg36 } from './pkg36.js';
 
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const T_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
@@ -370,6 +371,7 @@ export async function openPackage(bytes, opts = {}) {
       zip.file('word/numbering.xml', numbering.serialize());
       if (numbering.isNew) { ensureOverride('/word/numbering.xml', CT_NUM); if (![...rels.values()].some((r) => r.type === T_NUM)) addRel(T_NUM, 'numbering.xml'); }
     }
+    if (pkg.flush36) pkg.flush36();
     for (const kind of ['header', 'footer']) if (pkg.hf[kind] != null && pkg.hfPart && pkg.hfPart[kind]) zip.file(pkg.hfPart[kind], pkg.hf[kind]);
     if (pkg.relsDirty) zip.file('word/_rels/document.xml.rels', serializeXml(relsDoc));
     if (pkg.ctDirty && ctypes) zip.file('[Content_Types].xml', serializeXml(ctypes));
@@ -377,6 +379,7 @@ export async function openPackage(bytes, opts = {}) {
     return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: DOCX_MIME });
   };
 
+  installPkg36(pkg, { zip, text, rels, addRel, ensureDefault, ensureOverride, settingsXml });
   return pkg;
 }
 

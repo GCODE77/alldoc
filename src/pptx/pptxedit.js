@@ -21,7 +21,13 @@ export function lossList(deck) {
   let anim = 0;
   for (const s of deck.slides()) {
     const o = s.part.origXml;
-    if (o && /<p:timing\b/.test(o) && !/<p:timing\b/.test(s.part.xml())) anim++;
+    if (!o || !/<p:timing\b/.test(o)) continue;
+    const x = s.part.xml();
+    if (/<p:timing\b/.test(x)) continue;
+    // 36B: 효과를 사용자가 모두 뺀 것(대상 개체가 아직 모두 있음)은 잃는 것이 아니다. 대상 개체가 지워진 경우만 알린다.
+    const tm = o.slice(o.search(/<p:timing\b/));
+    const ids = new Set([...x.matchAll(/<p:cNvPr\b[^>]*\bid="(\d+)"/g)].map((m) => m[1]));
+    if ([...tm.matchAll(/\bspid="(\d+)"/g)].some((m) => !ids.has(m[1]))) anim++;
   }
   if (anim) out.push({ code: 'anim', n: anim });
   return out;

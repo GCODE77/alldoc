@@ -237,7 +237,8 @@ test('삭제한 개체를 가리키는 애니메이션은 슬라이드의 timing
   sp.origXml = xml;
   sp.dirty = false;
   assert.equal(lossList(d).length, 0);
-  removeShape(sp, el);
+  // 36B: 새로 읽은 XML 트리의 개체를 지운다(옛 트리 요소를 지우면 실제로는 아무것도 지워지지 않음)
+  removeShape(sp, topShapes(sp)[0]);
   assert.ok(!/p:timing/.test(sp.xml()));
   assert.equal(lossList(d)[0].code, 'anim');
 });

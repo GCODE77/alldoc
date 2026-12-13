@@ -9,6 +9,46 @@ import { askText, showToast } from '../common/ui.js';
 import { attachBlockEdit } from './mdwysiwyg.js';
 import { t } from '../common/i18n.js';
 
+// 36B: 각주 참조 [n] 을 누르면 각주로, 각주 끝 ↩ 를 누르면 처음 참조한 자리로 옮긴다(앱 주소의 # 은 바꾸지 않고 화면만 움직임)
+function linkFootnotes(box) {
+  const refs = [...box.querySelectorAll('sup.fn-ref')];
+  const items = [...box.querySelectorAll('ol.footnotes > li')];
+  if (!refs.length || !items.length) return;
+  const go = (target) => {
+    if (!target) return;
+    target.scrollIntoView({ block: 'center' });
+    target.classList.add('fn-flash');
+    setTimeout(() => target.classList.remove('fn-flash'), 1200);
+  };
+  const firstRef = new Map();
+  for (const r of refs) {
+    const n = Number((/^\[(\d+)\]$/.exec(r.textContent) || [])[1]);
+    if (!n || !items[n - 1]) continue;
+    if (!firstRef.has(n)) firstRef.set(n, r);
+    r.dataset.fn = String(n);
+    r.tabIndex = 0;
+    r.setAttribute('role', 'link');
+    r.title = t('각주 {n}(으)로 이동', { n });
+    const open = (e) => { e.preventDefault(); e.stopPropagation(); go(items[n - 1]); };
+    r.addEventListener('click', open);
+    r.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
+  }
+  items.forEach((li, i) => {
+    const ref = firstRef.get(i + 1);
+    if (!ref) return;
+    const back = document.createElement('span');
+    back.className = 'fn-back';
+    back.textContent = ' ↩';
+    back.tabIndex = 0;
+    back.setAttribute('role', 'link');
+    back.title = t('본문의 각주 {n} 자리로 돌아가기', { n: i + 1 });
+    const open = (e) => { e.preventDefault(); e.stopPropagation(); go(ref); };
+    back.addEventListener('click', open);
+    back.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
+    li.appendChild(back);
+  });
+}
+
 export function mountMd(container, ctx) {
   let api = null;
   const sel = () => api.sel();
@@ -48,6 +88,7 @@ export function mountMd(container, ctx) {
       const tpl = document.createElement('template');
       tpl.innerHTML = r.html;
       box.appendChild(tpl.content);
+      linkFootnotes(box);
       return null;
     },
     ribbonGroups(a, h) {
@@ -68,8 +109,8 @@ export function mountMd(container, ctx) {
           { label: t('취소선'), icon: 'S̶', small: true, title: t('취소선(~~글~~)'), run: inline('~~', '~~', t('취소선 글')), active: inlineOn('~~') },
           { label: t('코드'), icon: '<>', small: true, title: t('글 속 코드(`글`)'), run: inline('`', '`', t('코드')), active: inlineOn('`') },
           { label: t('형광'), icon: '🖍', small: true, title: t('형광 표시(==글==)'), run: inline('==', '==', t('형광 글')), active: inlineOn('==') },
-          { label: t('위 첨자'), icon: 'x²', small: true, title: t('위 첨자(^글^, 띄어쓰기 없는 낱말만)'), run: inline('^', '^', '2'), active: inlineOn('^') },
-          { label: t('아래 첨자'), icon: 'x₂', small: true, title: t('아래 첨자(~글~, 띄어쓰기 없는 낱말만)'), run: inline('~', '~', '2'), active: inlineOn('~') },
+          { label: t('위 첨자'), icon: 'x²', small: true, title: t('위 첨자(^글^, 띄어쓰기는 역슬래시 뒤 공백 또는 <sup>글</sup>)'), run: inline('^', '^', '2'), active: inlineOn('^') },
+          { label: t('아래 첨자'), icon: 'x₂', small: true, title: t('아래 첨자(~글~, 띄어쓰기는 역슬래시 뒤 공백 또는 <sub>글</sub>)'), run: inline('~', '~', '2'), active: inlineOn('~') },
           { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', small: true, items: caseMenuItems((m) => { const [s, e] = sel(); const ed = changeCaseEdit(a.area.value, s, e, m); if (!ed) { showToast(t('바꿀 글자를 먼저 고르세요.'), { kind: 'error' }); return; } a.applyEdit(ed); }), title: t('고른 영문 글자의 대/소문자를 바꿉니다') },
         ], row: true },
         { tab: home, group: t('문단'), items: [

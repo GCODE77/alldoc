@@ -5,7 +5,7 @@ import { h, normalizeChildren, sig } from './vnode.js';
 import { fmtFromRpr, fmtToCss, pFromPpr, pToAttrs, pToCss, findChild } from './fmt.js';
 import { tableCss, tdCss, bdToAttr } from './tableops.js';
 import { t } from '../common/i18n.js';
-import { parseShapeRun, shapeAttrs } from './shapes.js';
+import { parseShapeRun, parseGroupRun, shapeAttrs } from './shapes.js';
 
 export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const MAX_BLOCKS = 40000;
@@ -134,6 +134,12 @@ function readRun(run, ctx, env, out) {
       out.push(h('span', sa, shp['data-txt'] ? [shp['data-txt']] : []));
       return;
     }
+    const grp = parseGroupRun(run);
+    if (grp) {
+      grp.a['data-shr'] = ctx.keep(serEl(run));
+      out.push(h('span', shapeAttrs(grp.a), grp.kids.map((k) => h('span', shapeAttrs(k), k['data-txt'] ? [k['data-txt']] : []))));
+      return;
+    }
     if (hasDraw) { out.push(drawingChip(run, ctx, env)); return; }
     const fn = parts.find((c) => localName(c.name) === 'footnoteReference' || localName(c.name) === 'endnoteReference');
     if (fn) { out.push(chip(ctx, serEl(run), '[' + (getAttr(fn, 'w:id') || '') + ']', { title: t('각주') })); return; }
@@ -233,6 +239,9 @@ export function readPara(el, ctx, env) {
   const o = ctx.keep(serEl(el));
   const a = { 'data-o': o };
   if (pPr) a['data-pp'] = ctx.keep(serEl(pPr));
+  // 36A: 구역 끝 문단(pPr 안 w:sectPr)
+  const sx = pPr && findChild(pPr, 'sectPr');
+  if (sx) a['data-sx'] = ctx.keep(serEl(sx));
   // 원래 <w:p ...> 속성(rsid 등). paraId 는 복제될 수 있어 뺀다
   const attrs = el.attrs.filter((x) => x.name !== 'w14:paraId' && x.name !== 'w14:textId').map((x) => x.raw).join(' ');
   if (attrs) a['data-pa'] = ctx.keep(attrs);

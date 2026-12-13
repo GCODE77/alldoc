@@ -1,7 +1,7 @@
-// 35B: 테마 색 바꾸기와 나타나기 애니메이션(자체 구현). DOM 없이 Node 시험에서 그대로 쓴다.
-// 테마 색: 프레젠테이션이 쓰는 테마 부품(ppt/theme/themeN.xml)의 a:clrScheme 안 12색만 srgbClr 로 바꾼다. 다른 테마 내용(글꼴, 효과)은 그대로.
-// 애니메이션: 슬라이드의 p:timing 주 순서(mainSeq)에 "클릭할 때" 나타나기 효과 하나를 넣고 뺀다. 효과 3종(나타나기, 페이드, 날아오기(아래에서)).
-//   다른 효과(강조, 끝내기, 이동 경로)와 다른 트리거가 든 timing 은 그대로 두고, 우리가 고를 수 있는 것은 위 3종 entr 효과뿐이다.
+// 35B/36B: 테마 색 바꾸기와 애니메이션(자체 구현). DOM 없이 Node 시험에서 그대로 쓴다.
+// 테마 색: 프레젠테이션이 쓰는 테마 부품(ppt/theme/themeN.xml)의 a:clrScheme 색만 srgbClr 로 바꾼다(묶음 12색 또는 고른 자리만). 다른 테마 내용(글꼴, 효과)은 그대로.
+// 애니메이션: 슬라이드 p:timing 의 주 순서(mainSeq)를 효과 목록으로 읽고 고친다. 나타내기 3종(나타나기, 페이드, 날아오기 4방향), 끝내기 2종(사라지기, 페이드 아웃),
+//   시작 방식 3가지, 길이, 순서. 모르는 효과(강조, 이동 경로 등)는 XML 을 그대로 옮겨 담는다.
 // 손대지 않은 슬라이드와 부품은 바이트 그대로 남는다(Part.touch 를 한 부품만 다시 직렬화).
 import { getAttr, setAttr, localName, elChildren, removeChildEl } from '../mindmap/xmlmini.js';
 import { frag, child, findDesc, T, resolvePath, relsPathOf } from './deck.js';
@@ -77,17 +77,59 @@ function renameDeep(el, prefix) {
   el.name = prefix + localName(el.name);
   for (const c of el.children) if (c.type === 'el') renameDeep(c, prefix);
 }
+// 36B: 한 자리 색만 바꾸기(나머지 11색은 원래 XML 그대로). colorsByKey: { accent1: 'RRGGBB', ... }. 바꾼 테마 부품 수
+export function setThemeColorSlots(deck, colorsByKey) {
+  const keys = Object.keys(colorsByKey || {});
+  if (!keys.length) return 0;
+  for (const k of keys) if (!CLR_KEYS.includes(k) || !/^[0-9A-Fa-f]{6}$/.test(String(colorsByKey[k]))) throw new Error('bad color');
+  let n = 0;
+  for (const th of themeParts(deck)) {
+    const cs = findDesc(th.root, 'clrScheme');
+    if (!cs) continue;
+    const prefix = cs.name.includes(':') ? cs.name.split(':')[0] + ':' : '';
+    const byKey = new Map(elChildren(cs).map((c) => [localName(c.name), c]));
+    for (const k of CLR_KEYS) {
+      if (!keys.includes(k)) continue;
+      const el = frag('<a:' + k + ' xmlns:a="' + NS_A + '"><a:srgbClr val="' + String(colorsByKey[k]).toUpperCase() + '"/></a:' + k + '>');
+      if (prefix !== 'a:') renameDeep(el, prefix);
+      const old = byKey.get(k);
+      if (old) cs.children[cs.children.indexOf(old)] = el;
+      else { cs.selfClosing = false; cs.children.push(el); }
+    }
+    th.touch();
+    n++;
+  }
+  return n;
+}
 
 // ---------------------------------------------------------------- 애니메이션
+// 36B: 주 순서(mainSeq)를 효과 목록 모델로 읽고, 고친 뒤 클릭 단위/묶음 구조를 다시 짠다.
+//   효과 하나 = 효과 par(presetClass 가 든 cTn). 시작 방식(클릭할 때, 이전과 함께, 이전 다음)은 클릭 par 와 묶음 par 로 나타낸다.
+//   모르는 효과(강조, 이동 경로, 다른 프리셋, 문단별 효과)는 효과 par 를 그대로 옮겨 담고 nodeType 만 맞춘다.
 export const ANIM_KINDS = [
-  { key: 'appear', presetID: 1, subtype: 0, label: N_('나타나기') },
-  { key: 'fade', presetID: 10, subtype: 0, label: N_('페이드') },
-  { key: 'fly', presetID: 2, subtype: 4, label: N_('날아오기(아래에서)') },
+  { key: 'appear', presetID: 1, subtype: 0, cls: 'entr', label: N_('나타나기') },
+  { key: 'fade', presetID: 10, subtype: 0, cls: 'entr', label: N_('페이드') },
+  { key: 'fly', presetID: 2, subtype: 4, cls: 'entr', label: N_('날아오기(아래에서)') },
 ];
-const kindByPreset = (id, sub) => {
-  const k = ANIM_KINDS.find((x) => x.presetID === id && (id !== 2 || x.subtype === sub));
-  return k ? k.key : null;
-};
+export const EXIT_KINDS = [
+  { key: 'disappear', presetID: 1, subtype: 0, cls: 'exit', label: N_('사라지기') },
+  { key: 'fadeOut', presetID: 10, subtype: 0, cls: 'exit', label: N_('페이드 아웃') },
+];
+const ALL_KINDS = [...ANIM_KINDS, ...EXIT_KINDS];
+export const FLY_DIRS = [
+  { key: 'bottom', subtype: 4, label: N_('아래에서') },
+  { key: 'top', subtype: 1, label: N_('위에서') },
+  { key: 'left', subtype: 8, label: N_('왼쪽에서') },
+  { key: 'right', subtype: 2, label: N_('오른쪽에서') },
+];
+export const START_MODES = [
+  { key: 'click', node: 'clickEffect', label: N_('클릭할 때') },
+  { key: 'with', node: 'withEffect', label: N_('이전과 함께') },
+  { key: 'after', node: 'afterEffect', label: N_('이전 다음') },
+];
+export const DURATIONS = [250, 500, 1000, 2000, 3000];
+export const kindLabel = (k) => { const x = ALL_KINDS.find((y) => y.key === k); return x ? x.label : N_('다른 효과'); };
+const hasDur = (kind) => kind === 'fade' || kind === 'fly' || kind === 'fadeOut';
 
 function* walk(el) {
   for (const c of el.children) {
@@ -101,135 +143,318 @@ function mainSeqCTn(timing) {
   for (const e of walk(timing)) if (localName(e.name) === 'cTn' && getAttr(e, 'nodeType') === 'mainSeq') return e;
   return null;
 }
-// mainSeq 의 클릭 단위(par) 목록
-function clickPars(timing) {
-  const ms = timing && mainSeqCTn(timing);
-  const lst = ms && child(ms, 'childTnLst');
-  return lst ? elChildren(lst, 'par') : [];
-}
-// 효과 cTn(presetClass 있는 것) 목록: { ctn, par(효과를 감싼 par), spid, cls, kind }
-function effects(timing) {
-  const out = [];
-  for (const e of walk(timing)) {
-    if (localName(e.name) !== 'cTn' || !getAttr(e, 'presetClass')) continue;
-    const tg = findDesc(e, 'spTgt');
-    out.push({ ctn: e, spid: tg ? getAttr(tg, 'spid') : null, cls: getAttr(e, 'presetClass'), kind: getAttr(e, 'presetClass') === 'entr' ? kindByPreset(Number(getAttr(e, 'presetID')), Number(getAttr(e, 'presetSubtype') || 0)) : null });
+const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const condDelay = (ctn) => { const c = child(child(ctn, 'stCondLst'), 'cond'); return c ? num(getAttr(c, 'delay'), 0) : 0; };
+
+// 효과 cTn 하나를 읽는다
+function readEffect(par) {
+  const ctn = child(par, 'cTn');
+  const cls = getAttr(ctn, 'presetClass') || '';
+  const pid = num(getAttr(ctn, 'presetID'), -1);
+  const sub = num(getAttr(ctn, 'presetSubtype'), 0);
+  const tg = findDesc(ctn, 'spTgt');
+  const spid = tg ? getAttr(tg, 'spid') : null;
+  let kind = null;
+  let dir = null;
+  const plainTarget = tg && !elChildren(tg).length; // 문단별(txEl) 효과는 모르는 효과로 둔다
+  if (plainTarget) {
+    if (cls === 'entr' && pid === 1) kind = 'appear';
+    else if (cls === 'entr' && pid === 10) kind = 'fade';
+    else if (cls === 'entr' && pid === 2) { const d = FLY_DIRS.find((x) => x.subtype === sub); if (d) { kind = 'fly'; dir = d.key; } }
+    else if (cls === 'exit' && pid === 1) kind = 'disappear';
+    else if (cls === 'exit' && pid === 10) kind = 'fadeOut';
   }
-  return out;
+  // 길이: 알려진 효과는 움직임 cTn 의 dur, 모르는 효과는 안쪽 시간의 끝(쇼 미리보기 계산용)
+  let dur = 0;
+  if (kind === 'fade' || kind === 'fadeOut') { const a = findDesc(ctn, 'animEffect'); dur = a ? num(getAttr(child(child(a, 'cBhvr'), 'cTn'), 'dur'), 500) : 500; } else if (kind === 'fly') { const a = findDesc(ctn, 'anim'); dur = a ? num(getAttr(child(child(a, 'cBhvr'), 'cTn'), 'dur'), 500) : 500; } else if (!kind) {
+    for (const e of walk(ctn)) if (localName(e.name) === 'cTn') dur = Math.max(dur, condDelay(e) + num(getAttr(e, 'dur'), 0));
+  }
+  return { par, ctn, spid, cls, kind, dir, dur, delay: condDelay(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
 }
 
-// 슬라이드의 나타나기 효과 목록(쇼 미리보기와 리본 표시용). [{ spid, kind }] 순서대로. 모르는 효과는 kind null.
-export function listAnims(slidePart) {
-  const tm = timingOf(slidePart.root);
-  if (!tm) return [];
-  return effects(tm).filter((x) => x.cls === 'entr').map((x) => ({ spid: x.spid, kind: x.kind }));
-}
-export function animOf(slidePart, spid) {
-  const a = listAnims(slidePart).find((x) => x.spid === String(spid));
-  return a ? a.kind || 'other' : null;
-}
-// 고칠 수 있는 timing 인지: 없거나, mc:AlternateContent 밖에 있고 mainSeq 가 있는 것
-export function canEditAnim(slidePart) {
-  const x = slidePart.xml();
-  if (/<mc:AlternateContent[\s\S]*<p:timing\b/.test(x)) return false;
-  const tm = timingOf(slidePart.root);
-  return !tm || !!mainSeqCTn(tm);
+// 주 순서를 효과 목록으로. 구조가 예상과 다르면 null
+function parseSeq(tm) {
+  const ms = mainSeqCTn(tm);
+  if (!ms) return null;
+  const lst = child(ms, 'childTnLst');
+  const items = [];
+  if (!lst) return { ms, items };
+  for (const cp of elChildren(lst)) {
+    if (localName(cp.name) !== 'par') return null;
+    const cc = child(cp, 'cTn');
+    const gl = cc && child(cc, 'childTnLst');
+    if (!gl) return null;
+    const auto = !!(child(cc, 'stCondLst') && elChildren(child(cc, 'stCondLst')).some((c) => getAttr(c, 'evt') === 'onBegin'));
+    let gi = 0;
+    for (const g of elChildren(gl)) {
+      if (localName(g.name) !== 'par') return null;
+      const gc = child(g, 'cTn');
+      const el = gc && child(gc, 'childTnLst');
+      if (!el) return null;
+      let ei = 0;
+      for (const ep of elChildren(el)) {
+        if (localName(ep.name) !== 'par' || !child(ep, 'cTn')) return null;
+        const it = readEffect(ep);
+        if (!it.spid) return null;
+        const byNode = START_MODES.find((s) => s.node === it.nodeType);
+        if (gi === 0 && ei === 0 && !(auto && items.length === 0)) it.start = 'click';
+        else if (ei === 0 && gi > 0) it.start = 'after';
+        else if (gi === 0 && ei === 0) it.start = byNode && byNode.key !== 'click' ? byNode.key : 'with';
+        else it.start = 'with';
+        items.push(it);
+        ei++;
+      }
+      gi++;
+    }
+  }
+  return { ms, items };
 }
 
 function maxCTnId(timing) {
   let m = 0;
-  if (timing) for (const e of walk(timing)) if (localName(e.name) === 'cTn') m = Math.max(m, Number(getAttr(e, 'id')) || 0);
+  if (timing) for (const e of walk(timing)) if (localName(e.name) === 'cTn') m = Math.max(m, num(getAttr(e, 'id'), 0));
   return m;
 }
 const tgt = (spid) => '<p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl>';
-function effectXml(kind, spid, id) {
-  const k = ANIM_KINDS.find((x) => x.key === kind);
-  let n = id;
-  const set = '<p:set><p:cBhvr><p:cTn id="' + n++ + '" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>' + tgt(spid) + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>';
-  let extra = '';
-  if (kind === 'fade') extra = '<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="' + n++ + '" dur="500"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>';
-  if (kind === 'fly') {
-    const anim = (attr, from, to) => '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + n++ + '" dur="500" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>';
-    extra = anim('ppt_x', '#ppt_x', '#ppt_x') + anim('ppt_y', '1+#ppt_h/2', '#ppt_y');
-  }
-  return { body: set + extra, used: n - id, k };
-}
-function clickParXml(kind, spid, startId) {
-  let id = startId;
-  const a = id++;
-  const b = id++;
-  const c = id++;
-  const eff = effectXml(kind, spid, id);
-  id += eff.used;
-  const xml = '<p:par xmlns:p="' + NS_P + '"><p:cTn id="' + a + '" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="' + b + '" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="' + c + '" presetID="' + eff.k.presetID + '" presetClass="entr" presetSubtype="' + eff.k.subtype + '" fill="hold" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' + eff.body + '</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>';
-  return frag(xml);
+const visSet = (id, spid, val, delay) => '<p:set><p:cBhvr><p:cTn id="' + id + '" dur="1" fill="hold"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst></p:cTn>' + tgt(spid) + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>';
+const FLY_FROM = { bottom: ['#ppt_x', '1+#ppt_h/2'], top: ['#ppt_x', '0-#ppt_h/2'], left: ['0-#ppt_w/2', '#ppt_y'], right: ['1+#ppt_w/2', '#ppt_y'] };
+// 효과 par XML(새로 짜는 것). nextId() 로 cTn id 를 받는다
+function effectParXml(it, nextId) {
+  const k = ALL_KINDS.find((x) => x.key === it.kind);
+  const dur = Math.max(1, Math.round(it.dur || 500));
+  const spid = it.spid;
+  const top = nextId();
+  let body = '';
+  if (it.kind === 'appear') body = visSet(nextId(), spid, 'visible', 0);
+  else if (it.kind === 'fade') body = visSet(nextId(), spid, 'visible', 0) + '<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>';
+  else if (it.kind === 'fly') {
+    const [fx, fy] = FLY_FROM[it.dir] || FLY_FROM.bottom;
+    const anim = (attr, from, to) => '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>';
+    body = visSet(nextId(), spid, 'visible', 0) + anim('ppt_x', fx, '#ppt_x') + anim('ppt_y', fy, '#ppt_y');
+  } else if (it.kind === 'disappear') body = visSet(nextId(), spid, 'hidden', 0);
+  else if (it.kind === 'fadeOut') body = '<p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>' + visSet(nextId(), spid, 'hidden', dur - 1);
+  const sub = it.kind === 'fly' ? (FLY_DIRS.find((d) => d.key === it.dir) || FLY_DIRS[0]).subtype : k.subtype;
+  return '<p:par xmlns:p="' + NS_P + '"><p:cTn id="' + top + '" presetID="' + k.presetID + '" presetClass="' + k.cls + '" presetSubtype="' + sub + '" fill="hold" grpId="' + (it.grpId || 0) + '" nodeType="' + START_MODES.find((s) => s.key === it.start).node + '"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' + body + '</p:childTnLst></p:cTn></p:par>';
 }
 const EMPTY_TIMING = '<p:timing xmlns:p="' + NS_P + '"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst></p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
 
-// 개체 하나의 나타나기 효과 빼기(우리가 아는 3종과 모르는 entr 모두). 뺀 수
-function removeEntr(sld, spid) {
-  const tm = timingOf(sld);
-  if (!tm) return 0;
-  let n = 0;
-  for (const cp of clickPars(tm)) {
-    for (const ef of effects(cp)) {
-      if (ef.cls !== 'entr' || ef.spid !== String(spid)) continue;
-      // 효과를 감싼 par 를 지운다. 클릭 단위에 다른 효과가 없으면 클릭 단위째 지운다.
-      const holder = parentOf(cp, ef.ctn);
-      const grand = holder && parentOf(cp, holder);
-      if (grand) removeChildEl(grand, holder);
-      n++;
-    }
-    if (!effects(cp).length) removeChildEl(parentOf(tm, cp), cp);
+// 개체 종류(p:sp 이면 bldP 를 둔다)
+function shapeTag(sld, spid) {
+  for (const e of walk(sld)) if (localName(e.name) === 'cNvPr' && getAttr(e, 'id') === String(spid)) {
+    const ancestor = parentOf(sld, parentOf(sld, e));
+    return ancestor ? localName(ancestor.name) : '';
   }
-  if (n) {
-    const bl = child(tm, 'bldLst');
-    if (bl) {
-      for (const b of elChildren(bl)) if (getAttr(b, 'spid') === String(spid)) removeChildEl(bl, b);
-      if (!elChildren(bl).length) removeChildEl(tm, bl);
-    }
-    // 효과가 하나도 남지 않으면 timing 을 통째로 지운다
-    if (!effects(tm).length) removeChildEl(sld, tm);
-  }
-  return n;
+  return '';
 }
 function parentOf(root, target) {
   if (root.children.includes(target)) return root;
   for (const e of walk(root)) if (e.children.includes(target)) return e;
   return null;
 }
+const effOfAll = (tm) => { const out = []; for (const e of walk(tm)) if (localName(e.name) === 'cTn' && getAttr(e, 'presetClass')) out.push(e); return out; };
 
-// kind: 'appear' | 'fade' | 'fly' | null(빼기). 바뀌었으면 true
-export function setAnim(slidePart, spid, kind) {
-  if (spid == null || !/^\d+$/.test(String(spid))) throw new Error('bad spid');
-  if (!canEditAnim(slidePart)) throw new Error('timing not editable');
-  if (kind && !ANIM_KINDS.some((k) => k.key === kind)) throw new Error('bad kind');
+// 효과 목록으로 주 순서를 다시 짠다
+function rebuild(slidePart, tm, model) {
   const sld = slidePart.root;
-  const removed = removeEntr(sld, spid);
-  if (!kind) { if (removed) slidePart.touch(); return removed > 0; }
+  const items = model.items;
+  let id = maxCTnId(tm);
+  const nextId = () => ++id;
+  // grpId: 같은 개체 안에서 겹치지 않게(모르는 효과는 원래 값 유지)
+  const used = new Map();
+  const use = (spid, g) => { if (!used.has(spid)) used.set(spid, new Set()); used.get(spid).add(String(g)); };
+  for (const it of items) if (!it.kind && it.grpId != null) use(it.spid, it.grpId);
+  for (const it of items) {
+    if (!it.kind) continue;
+    const u = used.get(it.spid) || new Set();
+    if (it.grpId == null || u.has(String(it.grpId))) { let g = 0; while (u.has(String(g))) g++; it.grpId = String(g); if (!it.dirty) setAttr(child(it.par, 'cTn'), 'grpId', it.grpId); }
+    use(it.spid, it.grpId);
+  }
+  const lst = child(model.ms, 'childTnLst') || (() => { const l = frag('<p:childTnLst xmlns:p="' + NS_P + '"/>'); model.ms.selfClosing = false; model.ms.children.push(l); return l; })();
+  lst.children = [];
+  lst.selfClosing = false;
+  if (items.length && items[0].start === 'click') { /* 첫 효과가 클릭이면 그대로 */ }
+  // 클릭 단위로 나누고, 그 안을 "이전 다음" 마다 묶음으로 나눈다
+  const clicks = [];
+  items.forEach((it, i) => {
+    if (i === 0 || it.start === 'click') clicks.push({ auto: i === 0 && it.start !== 'click', groups: [[it]] });
+    else if (it.start === 'after') clicks[clicks.length - 1].groups.push([it]);
+    else clicks[clicks.length - 1].groups[clicks[clicks.length - 1].groups.length - 1].push(it);
+  });
+  const msId = getAttr(model.ms, 'id');
+  for (const c of clicks) {
+    const cId = nextId();
+    const cp = frag('<p:par xmlns:p="' + NS_P + '"><p:cTn id="' + cId + '" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>' + (c.auto ? '<p:cond evt="onBegin" delay="0"><p:tn val="' + msId + '"/></p:cond>' : '') + '</p:stCondLst><p:childTnLst/></p:cTn></p:par>');
+    const gl = child(child(cp, 'cTn'), 'childTnLst');
+    gl.selfClosing = false;
+    let at = 0;
+    c.groups.forEach((g) => {
+      const gp = frag('<p:par xmlns:p="' + NS_P + '"><p:cTn id="' + nextId() + '" fill="hold"><p:stCondLst><p:cond delay="' + at + '"/></p:stCondLst><p:childTnLst/></p:cTn></p:par>');
+      const el = child(child(gp, 'cTn'), 'childTnLst');
+      el.selfClosing = false;
+      let len = 0;
+      g.forEach((it, j) => {
+        const start = j === 0 ? (c.groups.indexOf(g) === 0 ? (c.auto ? it.start : 'click') : 'after') : 'with';
+        it.start = start;
+        let ep;
+        if (it.dirty || !it.par) ep = frag(effectParXml(it, nextId));
+        else { ep = it.par; setAttr(child(ep, 'cTn'), 'nodeType', START_MODES.find((s) => s.key === start).node); }
+        el.children.push(ep);
+        len = Math.max(len, (it.delay || 0) + (it.kind === 'appear' || it.kind === 'disappear' ? 0 : it.dur || 0));
+      });
+      gl.children.push(gp);
+      at += len;
+    });
+    lst.children.push(cp);
+  }
+  // bldLst: 우리가 다루는 개체의 bldP 는 다시 만들고, 모르는 효과용 항목은 남긴다
+  const keepSp = new Set(items.filter((x) => !x.kind).map((x) => x.spid));
+  const ourSp = new Set(items.filter((x) => x.kind).map((x) => x.spid));
+  let bl = child(tm, 'bldLst');
+  if (bl) for (const b of elChildren(bl)) { const s = getAttr(b, 'spid'); if (s && (model.managed.has(s) || ourSp.has(s)) && !keepSp.has(s)) removeChildEl(bl, b); }
+  const need = [];
+  for (const it of items) if (it.kind && !keepSp.has(it.spid) && shapeTag(sld, it.spid) === 'sp') need.push('<p:bldP xmlns:p="' + NS_P + '" spid="' + it.spid + '" grpId="' + it.grpId + '" animBg="1"/>');
+  if (need.length) {
+    if (!bl) { bl = frag('<p:bldLst xmlns:p="' + NS_P + '"/>'); bl.selfClosing = false; const tl = child(tm, 'tnLst'); tm.children.splice(tl ? tm.children.indexOf(tl) + 1 : tm.children.length, 0, bl); }
+    bl.selfClosing = false;
+    for (const x of need) bl.children.push(frag(x));
+  }
+  if (bl && !elChildren(bl).length) removeChildEl(tm, bl);
+  // 효과가 하나도 남지 않으면 timing 을 통째로 지운다
+  if (!effOfAll(tm).length) removeChildEl(sld, tm);
+  slidePart.touch();
+}
+
+// 고칠 수 있는 timing 인지: 없거나, mc:AlternateContent 밖에 있고 주 순서 구조를 읽을 수 있는 것
+export function canEditAnim(slidePart) {
+  const x = slidePart.xml();
+  if (/<mc:AlternateContent[\s\S]*<p:timing\b/.test(x)) return false;
+  const tm = timingOf(slidePart.root);
+  return !tm || !!parseSeq(tm);
+}
+// 고칠 모델을 얻는다(timing 이 없으면 빈 것을 만든다, 아직 슬라이드에 붙이지 않음)
+function modelOf(slidePart, create) {
+  if (!canEditAnim(slidePart)) throw new Error('timing not editable');
+  const sld = slidePart.root;
   let tm = timingOf(sld);
   if (!tm) {
+    if (!create) return null;
     tm = frag(EMPTY_TIMING);
     const ext = child(sld, 'extLst');
     sld.selfClosing = false;
     if (ext) sld.children.splice(sld.children.indexOf(ext), 0, tm);
     else sld.children.push(tm);
   }
-  const lst = child(mainSeqCTn(tm), 'childTnLst');
-  lst.selfClosing = false;
-  lst.children.push(clickParXml(kind, String(spid), maxCTnId(tm) + 1));
-  slidePart.touch();
-  return true;
+  const m = parseSeq(tm);
+  m.tm = tm;
+  m.managed = new Set(m.items.map((x) => x.spid));
+  return m;
 }
 
-// 쇼 미리보기용: 슬라이드 개체 id 순서대로 클릭 단계 목록 [[{spid, kind}], ...]
-export function animSteps(slidePart) {
+// 효과 목록(애니메이션 창). [{ i, spid, cls, kind, start, dur, dir }]. 모르는 효과는 kind null
+export function listEffects(slidePart) {
+  const tm = timingOf(slidePart.root);
+  const m = tm && parseSeq(tm);
+  if (!m) return [];
+  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir }));
+}
+// 35B 호환: 나타내기 효과만 [{ spid, kind }]
+export function listAnims(slidePart) {
   const tm = timingOf(slidePart.root);
   if (!tm) return [];
-  const out = [];
-  for (const cp of clickPars(tm)) {
-    const st = effects(cp).filter((x) => x.cls === 'entr' && x.spid).map((x) => ({ spid: x.spid, kind: x.kind || 'appear' }));
-    if (st.length) out.push(st);
-  }
+  const m = parseSeq(tm);
+  const list = m ? m.items : effOfAll(tm).map((c) => readEffect(parentOf(tm, c)));
+  return list.filter((x) => x.cls === 'entr').map((x) => ({ spid: x.spid, kind: x.kind }));
+}
+export function animOf(slidePart, spid) {
+  const a = listAnims(slidePart).find((x) => x.spid === String(spid));
+  return a ? (a.kind || 'other') : null;
+}
+export function exitOf(slidePart, spid) {
+  const a = listEffects(slidePart).find((x) => x.cls === 'exit' && x.spid === String(spid));
+  return a ? (a.kind || 'other') : null;
+}
+
+function checkSpid(spid) { if (spid == null || !/^\d+$/.test(String(spid))) throw new Error('bad spid'); }
+// 개체 하나의 cls 효과를 kind 로 바꾸거나(null 이면 빼기) 넣는다. 바뀌었으면 true
+function setClassEffect(slidePart, spid, kind, cls, kinds) {
+  checkSpid(spid);
+  if (kind && !kinds.some((k) => k.key === kind)) throw new Error('bad kind');
+  const had = !!timingOf(slidePart.root);
+  const m = modelOf(slidePart, !!kind);
+  if (!m) return false;
+  const before = m.items.length;
+  m.items = m.items.filter((x) => !(x.cls === cls && x.spid === String(spid)));
+  const removed = before - m.items.length;
+  if (!kind && !removed) { if (!had) removeChildEl(slidePart.root, m.tm); return false; }
+  if (kind) m.items.push({ spid: String(spid), cls, kind, dir: kind === 'fly' ? 'bottom' : null, dur: 500, delay: 0, start: 'click', dirty: true, par: null, grpId: null });
+  rebuild(slidePart, m.tm, m);
+  return true;
+}
+// 나타내기 효과: 'appear' | 'fade' | 'fly' | null(빼기)
+export function setAnim(slidePart, spid, kind) { return setClassEffect(slidePart, spid, kind, 'entr', ANIM_KINDS); }
+// 끝내기 효과: 'disappear' | 'fadeOut' | null
+export function setExit(slidePart, spid, kind) { return setClassEffect(slidePart, spid, kind, 'exit', EXIT_KINDS); }
+
+function editAt(slidePart, i, fn) {
+  const m = modelOf(slidePart, false);
+  if (!m || !Number.isInteger(i) || i < 0 || i >= m.items.length) return false;
+  if (fn(m, m.items[i]) === false) return false;
+  rebuild(slidePart, m.tm, m);
+  return true;
+}
+// 순서 바꾸기: delta -1(위로) 또는 1(아래로)
+export function moveEffect(slidePart, i, delta) {
+  return editAt(slidePart, i, (m) => {
+    const j = i + delta;
+    if (j < 0 || j >= m.items.length || Math.abs(delta) !== 1) return false;
+    const a = m.items[i];
+    m.items[i] = m.items[j];
+    m.items[j] = a;
+    return true;
+  });
+}
+// 시작 방식, 길이(ms), 방향(날아오기). 모르는 효과는 시작 방식만 바꿀 수 있다
+export function setEffectProps(slidePart, i, { start, dur, dir } = {}) {
+  if (start != null && !START_MODES.some((s) => s.key === start)) throw new Error('bad start');
+  if (dur != null && !(Number.isFinite(dur) && dur >= 50 && dur <= 60000)) throw new Error('bad dur');
+  if (dir != null && !FLY_DIRS.some((d) => d.key === dir)) throw new Error('bad dir');
+  return editAt(slidePart, i, (m, it) => {
+    let ch = false;
+    if (start != null && start !== it.start) { it.start = start; ch = true; }
+    if (dur != null) { if (!hasDur(it.kind)) return false; if (dur !== it.dur) { it.dur = Math.round(dur); it.dirty = true; ch = true; } }
+    if (dir != null) { if (it.kind !== 'fly') return false; if (dir !== it.dir) { it.dir = dir; it.dirty = true; ch = true; } }
+    return ch;
+  });
+}
+export function removeEffect(slidePart, i) {
+  return editAt(slidePart, i, (m) => { m.items.splice(i, 1); return true; });
+}
+
+// 쇼 미리보기용 시간표. { auto: 단계|null, clicks: [단계...] }, 단계 = [{ spid, cls, kind, dir, at, dur }]
+export function animTimeline(slidePart) {
+  const tm = timingOf(slidePart.root);
+  const m = tm && parseSeq(tm);
+  const out = { auto: null, clicks: [], firstEntr: new Set() };
+  if (!m) return out;
+  const seen = new Set();
+  for (const it of m.items) { if (!seen.has(it.spid)) { seen.add(it.spid); if (it.cls === 'entr') out.firstEntr.add(it.spid); } }
+  let step = null;
+  let gStart = 0;
+  let gLen = 0;
+  m.items.forEach((it, i) => {
+    if (i === 0 || it.start === 'click') {
+      step = [];
+      if (i === 0 && it.start !== 'click') out.auto = step; else out.clicks.push(step);
+      gStart = 0; gLen = 0;
+    } else if (it.start === 'after') { gStart += gLen; gLen = 0; }
+    const d = it.kind === 'appear' || it.kind === 'disappear' ? 0 : (it.dur || 0);
+    gLen = Math.max(gLen, (it.delay || 0) + d);
+    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, at: gStart + (it.delay || 0), dur: d || 0 });
+  });
   return out;
+}
+// 35B 호환: 클릭 단계별 나타내기 효과 [[{spid, kind}], ...]
+export function animSteps(slidePart) {
+  const tl = animTimeline(slidePart);
+  return [tl.auto, ...tl.clicks].filter(Boolean).map((s) => s.filter((x) => x.cls === 'entr').map((x) => ({ spid: x.spid, kind: x.kind }))).filter((s) => s.length);
 }

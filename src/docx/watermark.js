@@ -3,6 +3,8 @@
 const V_NS = 'urn:schemas-microsoft-com:vml';
 const O_NS = 'urn:schemas-microsoft-com:office:office';
 const MARK = 'PowerPlusWaterMarkObject';
+const PIC_MARK = 'WordPictureWatermark';
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&');
 const escA = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -10,7 +12,9 @@ const escA = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').repla
 // { text, start, end, run } 또는 null
 export function findWatermark(xml) {
   if (typeof xml !== 'string') return null;
-  const i = xml.indexOf(MARK);
+  const ia = xml.indexOf(MARK);
+  const ib = xml.indexOf(PIC_MARK);
+  const i = ia < 0 ? ib : ib < 0 ? ia : Math.min(ia, ib);
   if (i < 0) return null;
   let start = -1;
   const re = /<w:r[\s>]/g;
@@ -21,6 +25,8 @@ export function findWatermark(xml) {
   const end = close + 6;
   const run = xml.slice(start, end);
   const sm = /<v:textpath\b[^>]*?\bstring="([^"]*)"/.exec(run);
+  const im = /<v:imagedata\b[^>]*?\br:id="([^"]*)"/.exec(run);
+  if (im && !sm) return { text: '', image: unesc(im[1]), washout: /\bgain="/.test(run), start, end, run };
   return { text: sm ? unesc(sm[1]) : '', start, end, run };
 }
 
@@ -50,6 +56,7 @@ export function addWatermark(xml, text, runXml) {
     let tag = rm[0];
     if (!/\sxmlns:v=/.test(tag)) tag = tag.replace(/>$/, ' xmlns:v="' + V_NS + '">').replace(/\/>$/, '/>');
     if (!/\sxmlns:o=/.test(tag)) tag = tag.replace(/>$/, ' xmlns:o="' + O_NS + '">');
+    if (/\br:id=/.test(run) && !/\sxmlns:r=/.test(tag)) tag = tag.replace(/>$/, ' xmlns:r="' + R_NS + '">');
     x = x.slice(0, rm.index) + tag + x.slice(rm.index + rm[0].length);
   }
   const pm = /<w:p(\s[^>]*)?(\/?)>/.exec(x);
@@ -61,4 +68,24 @@ export function addWatermark(xml, text, runXml) {
     else at = x.indexOf('</w:pPr>', at) + 8;
   }
   return x.slice(0, at) + run + x.slice(at);
+}
+
+// 36A 그림 워터마크(워드의 WordPictureWatermark 형식, VML 그림). rid: 머리글 파트 관계 번호. wPt/hPt: 크기(pt).
+// washout: 흐리게(워드 "희미하게"와 같은 gain/blacklevel 값)
+const SHAPETYPE75 = '<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/><v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/><v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/><v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/><v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>';
+
+export function pictureWatermarkRun(rid, wPt, hPt, washout = true) {
+  const w = Math.max(10, Math.min(1000, Math.round(Number(wPt) || 300)));
+  const hh = Math.max(10, Math.min(1000, Math.round(Number(hPt) || 200)));
+  return '<w:r><w:rPr><w:noProof/></w:rPr><w:pict>' + SHAPETYPE75 +
+    '<v:shape id="' + PIC_MARK + '1" o:spid="_x0000_s2050" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:' + w + 'pt;height:' + hh + 'pt;z-index:-251656192;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f">' +
+    '<v:imagedata r:id="' + escA(rid) + '" o:title=""' + (washout ? ' gain="19661f" blacklevel="22938f"' : '') + '/></v:shape></w:pict></w:r>';
+}
+
+// 그림 원래 크기(px) -> 쪽 안에 들어갈 워터마크 크기(pt). 가장 긴 변이 maxPt 를 넘지 않게
+export function fitPicture(wPx, hPx, maxPt = 400) {
+  const w = Math.max(1, Number(wPx) || 1) * 0.75;
+  const hh = Math.max(1, Number(hPx) || 1) * 0.75;
+  const k = Math.min(1, maxPt / Math.max(w, hh));
+  return { w: Math.max(10, Math.round(w * k)), h: Math.max(10, Math.round(hh * k)) };
 }

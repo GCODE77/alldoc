@@ -10,7 +10,7 @@ import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
 import { askText as askLine } from '../common/ui.js';
-import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix } from './edit34.js';
+import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect } from './edit34.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -168,7 +168,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   const info = el('div', { class: 'fileinfo', id: 'pdf-info' }, name + ' | ' + t('{n}쪽 | {size}', { n: pdf.numPages, size: formatSize(bytes.length) }));
   wrap.appendChild(info);
   const rotated = pageInfos.filter((p) => p.rotate !== 0).length;
-  if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, t('회전된 쪽이 {n}개 있습니다. 회전된 쪽에서는 그림 넣기와 글자 인식만 되고 다른 편집은 할 수 없습니다.', { n: rotated })));
+  if (rotated > 0) wrap.appendChild(el('div', { class: 'notice', id: 'pdf-rotate-note' }, t('회전된 쪽이 {n}개 있습니다. 회전된 쪽에서도 화면에 보이는 방향 그대로 편집하고 저장합니다.', { n: rotated })));
   // PDF -> 한글(HWPX) 변환: 글자만 옮긴다. 결과는 새 탭으로 열고, 저장 단추를 보여 준다.
   const convBox = el('div', { id: 'pdf-conv-box', class: 'notice', role: 'status', 'aria-live': 'polite' });
   convBox.hidden = true;
@@ -205,7 +205,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
 
   // ----- 배치 -----
   const availWidth = () => Math.max(200, pagesEl.clientWidth || container.clientWidth || 340);
-  const fitScale = () => (availWidth() - 4) / (pageInfos[0].view[2] - pageInfos[0].view[0]);
+  // 36C: 회전된 쪽은 화면 크기(가로세로 바뀜)로 배치한다. 예전에는 회전 전 크기 상자에 그림을 늘려 넣어 비율이 어긋났다.
+  const fitScale = () => (availWidth() - 4) / displaySize(pageInfos[0].view, pageInfos[0].rotate).width;
   const scaleOf = () => fitScale() * zoom;
   const pageEls = [];
   const rendered = new Map(); // index -> {renderTask, scale}
@@ -213,8 +214,9 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   function layoutPages() {
     const s = scaleOf();
     pageInfos.forEach((pi, i) => {
-      const w = (pi.view[2] - pi.view[0]) * s;
-      const h = (pi.view[3] - pi.view[1]) * s;
+      const ds = displaySize(pi.view, pi.rotate);
+      const w = ds.width * s;
+      const h = ds.height * s;
       const pe = pageEls[i];
       pe.style.width = w + 'px';
       pe.style.height = h + 'px';
@@ -368,16 +370,24 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     ribbonRefresh();
   }
 
+  // 36C: 화면 좌표와 PDF 사용자 공간 사이 변환에 쪽 회전을 적용한다(회전 없는 쪽은 예전과 같은 값)
   const toPdf = (i, px, py) => {
     const s = scaleOf();
-    const v = pageInfos[i].view;
-    return { x: px / s + v[0], yTop: v[3] - py / s };
+    const p = fromDisplay(pageInfos[i].view, pageInfos[i].rotate, px / s, py / s);
+    return { x: p.x, yTop: p.y };
   };
   const toPx = (i, x, yTop) => {
     const s = scaleOf();
-    const v = pageInfos[i].view;
-    return { left: (x - v[0]) * s, top: (v[3] - yTop) * s };
+    const d = toDisplay(pageInfos[i].view, pageInfos[i].rotate, x, yTop);
+    return { left: d.X * s, top: d.Y * s };
   };
+  // 사용자 공간 사각형 -> 화면 상자 css
+  const boxCss = (i, rect) => {
+    const s = scaleOf();
+    const d = displayRect(pageInfos[i].view, pageInfos[i].rotate, rect);
+    return `left:${d.X * s}px;top:${d.Y * s}px;width:${d.w * s}px;height:${d.h * s}px`;
+  };
+  const rotOf = (i) => (pageInfos[i].rotate ? { rot: pageInfos[i].rotate } : {});
 
   function changed() {
     setSaveEnabled(items.length > 0 || !!(mgr && mgr.changed()));
@@ -439,14 +449,12 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         node.style.cssText = `left:${p.left}px;top:${p.top}px;font-size:${it.size * s}px;line-height:${TEXT_LINE_HEIGHT}`;
       } else if (it.type === 'highlight') {
         node = el('div', { class: 'pdf-item item-highlight' });
-        const a = toPx(i, Math.min(it.rect[0], it.rect[2]), Math.max(it.rect[1], it.rect[3]));
-        node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px`;
+        node.style.cssText = boxCss(i, it.rect);
         node.style.background = cssColor(HL_COLORS[it.color] || HL_COLORS.yellow);
         node.style.opacity = '0.4';
       } else if (it.type === 'underline') {
         node = el('div', { class: 'pdf-item item-underline' });
-        const a = toPx(i, Math.min(it.rect[0], it.rect[2]), Math.max(it.rect[1], it.rect[3]));
-        node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px;border-bottom:2px solid ${cssColor(UL_COLORS[it.color] || UNDERLINE_COLOR)}`;
+        node.style.cssText = `${boxCss(i, it.rect)};border-bottom:2px solid ${cssColor(UL_COLORS[it.color] || UNDERLINE_COLOR)}`;
       } else if (it.type === 'memo') {
         node = el('div', { class: 'pdf-item item-memo' }, t('메'));
         const p = toPx(i, it.x, it.yTop);
@@ -459,9 +467,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       } else if (it.type === 'replace') {
         node = el('div', { class: 'pdf-item item-replace', title: it.planned === 'covered' ? t('고친 글(흰 상자로 덮음)') : t('고친 글(옛 글을 지움)') });
         node.textContent = it.text;
-        const [x1, y1, x2, y2] = it.cover;
-        const p = toPx(i, Math.min(x1, x2), Math.max(y1, y2));
-        node.style.cssText = `left:${p.left}px;top:${p.top}px;min-width:${Math.abs(x2 - x1) * s}px;height:${Math.abs(y2 - y1) * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${Math.abs(y2 - y1) * s}px;outline:1px dashed #2563eb;font-family:sans-serif`;
+        const d = displayRect(pageInfos[i].view, pageInfos[i].rotate, it.cover);
+        node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;min-width:${d.w * s}px;height:${d.h * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${d.h * s}px;outline:1px dashed #2563eb;font-family:sans-serif`;
       } else if (it.type === 'image') {
         node = el('img', { class: 'pdf-item item-image', alt: t('그림') });
         node.src = it.url;
@@ -495,7 +502,6 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     const dragTool = () => tool === 'highlight' || tool === 'underline';
     ov.addEventListener('pointerdown', (e) => {
       if (!tool || tool === 'delete') return;
-      if (pageInfos[i].rotate !== 0) return;
       const p = local(e);
       down = { ...p, t: performance.now(), moved: false };
       if (dragTool()) {
@@ -542,8 +548,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         }
         const a = toPdf(i, Math.min(d.px, p.px), y0);
         const b = toPdf(i, Math.max(d.px, p.px), y1);
-        const rect = [a.x, b.yTop, b.x, a.yTop];
-        addItem(tool === 'underline' ? { type: 'underline', page: i, rect, color: ulColor } : { type: 'highlight', page: i, rect, color: hlColor });
+        const rect = [Math.min(a.x, b.x), Math.min(a.yTop, b.yTop), Math.max(a.x, b.x), Math.max(a.yTop, b.yTop)];
+        addItem(tool === 'underline' ? { type: 'underline', page: i, rect, color: ulColor, ...rotOf(i) } : { type: 'highlight', page: i, rect, color: hlColor, ...rotOf(i) });
         return;
       }
       if (d.moved) return; // 스크롤이나 끌기는 배치로 보지 않는다
@@ -571,14 +577,14 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         } else addItem({ ...replaceItem(i, run, r), runIdx: run.idx, planned });
       } else if (tool === 'text') {
         const r = await askText({ title: t('텍스트 추가'), withSize: true });
-        if (r) addItem({ type: 'text', page: i, x: at.x, yTop: at.yTop, size: r.size, text: r.text });
+        if (r) addItem({ type: 'text', page: i, x: at.x, yTop: at.yTop, size: r.size, text: r.text, ...rotOf(i) });
       } else if (tool === 'memo') {
         const r = await askText({ title: t('메모 추가') });
-        if (r) addItem({ type: 'memo', page: i, x: at.x, yTop: at.yTop, text: r });
+        if (r) addItem({ type: 'memo', page: i, x: at.x, yTop: at.yTop, text: r, ...rotOf(i) });
       } else if (tool === 'signature') {
         const sig = await openSignaturePad();
         if (sig) {
-          addItem({ type: 'signature', page: i, x: at.x, yTop: at.yTop, width: sig.width * SIG_PT_PER_PX, height: sig.height * SIG_PT_PER_PX, png: sig.png, dataUrl: sig.dataUrl });
+          addItem({ type: 'signature', page: i, x: at.x, yTop: at.yTop, width: sig.width * SIG_PT_PER_PX, height: sig.height * SIG_PT_PER_PX, png: sig.png, dataUrl: sig.dataUrl, ...rotOf(i) });
         }
       }
     });
@@ -606,7 +612,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     try {
       if (!probeDoc) probeDoc = import('pdf-lib').then(({ PDFDocument }) => PDFDocument.load(bytes));
       const { locateRun } = await import('./textremove.js');
-      return locateRun(await probeDoc, i, { str: run.str, x: run.x, y: run.y, size: run.size }).ok ? 'removed' : 'covered';
+      return locateRun(await probeDoc, i, { str: run.str, x: run.x, y: run.y, size: run.size, rot: run.rot || 0 }).ok ? 'removed' : 'covered';
     } catch {
       return 'covered';
     }
@@ -616,7 +622,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     if (!runCache.has(i)) {
       let list = [];
       try {
-        if (pageInfos[i].rotate === 0) list = editableRuns((await pageInfos[i].page.getTextContent()).items);
+        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate });
       } catch {
         list = [];
       }
@@ -634,8 +640,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     ov.querySelectorAll('.pdf-run-box').forEach((n) => n.remove());
     for (const r of runs) {
       const b = el('div', { class: 'pdf-run-box', 'aria-hidden': 'true' });
-      const p = toPx(i, r.cover[0], r.cover[3]);
-      b.style.cssText = `position:absolute;left:${p.left}px;top:${p.top}px;width:${(r.cover[2] - r.cover[0]) * s}px;height:${(r.cover[3] - r.cover[1]) * s}px;border:1px solid rgba(37,99,235,.7);background:rgba(37,99,235,.08);pointer-events:none`;
+      b.style.cssText = `position:absolute;${boxCss(i, r.cover)};border:1px solid rgba(37,99,235,.7);background:rgba(37,99,235,.08);pointer-events:none`;
       ov.insertBefore(b, ov.firstChild);
     }
   }

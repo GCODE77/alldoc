@@ -5,6 +5,7 @@ import { createEditor } from './editor.js';
 import { createCommands } from './commands.js';
 import { buildRibbon } from './ribbonspec.js';
 import { installStage35 } from './stage35ui.js';
+import { installStage36 } from './stage36ui.js';
 import { textStats } from './wordcount.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm } from '../common/ui.js';
@@ -91,6 +92,7 @@ export async function mountDocx(container, hooks) {
     statsOf: (txt) => textStats([txt]),
   });
   const undo35 = installStage35(ed, C, { toast: (m, isErr) => (toast ? toast(m, isErr) : undefined), sync, dirty });
+  const undo36 = installStage36(ed, C, { toast: (m, isErr) => (toast ? toast(m, isErr) : undefined), sync, dirty });
   // 좁은 화면은 웹 보기로 시작한다(쪽 폭이 화면보다 넓어 가로로 밀리는 것을 막는다)
   if (window.innerWidth < 700) ed.setMode('web');
   ed.fit();
@@ -171,6 +173,7 @@ export async function mountDocx(container, hooks) {
     dispose() {
       disposed = true;
       if (ro) ro.disconnect();
+      undo36();
       undo35();
       ed.dispose();
       pkg.dispose();

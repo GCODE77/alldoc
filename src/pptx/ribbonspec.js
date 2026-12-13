@@ -3,7 +3,7 @@ import { FONT_SIZES, stepFontSize } from '../docx/fontsizes.js';
 import { INSERT_SHAPES } from './dml.js';
 import { SLIDE_SIZE_PRESETS, matchSlideSizePreset, presetSize } from './slidesize.js';
 import { N_, t } from '../common/i18n.js';
-import { THEME_PALETTES, ANIM_KINDS } from './themeanim.js';
+import { THEME_PALETTES, ANIM_KINDS, EXIT_KINDS } from './themeanim.js';
 import { caseMenuItems, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 
 const FONTS = ['맑은 고딕', '나눔고딕', '굴림', '돋움', '바탕', '궁서', 'Arial', 'Calibri', 'Times New Roman', 'Courier New', 'Verdana', 'Georgia'];
@@ -153,12 +153,20 @@ export function buildRibbon(E, view) {
 
     { tab: des, group: t('테마 색'), items: [
       { kind: 'menu', label: t('테마 색'), icon: '🎨', items: () => THEME_PALETTES.map((p) => ({ label: t(p.label), run: () => E.setThemePalette(p.key) })), title: t('모든 슬라이드의 테마 색 12가지를 미리 정한 색 묶음으로 바꿉니다') },
+      { label: t('색 하나씩'), icon: '🖌', run: () => E.pickThemeColors(), title: t('테마 색 12자리를 하나씩 골라 모든 슬라이드에 적용합니다') },
     ] },
 
     // ------------------------------------------------------------ 애니메이션(35B)
     { tab: t('애니메이션'), group: t('나타내기 효과'), items: [
       ...ANIM_KINDS.map((k) => ({ label: t(k.label), icon: k.key === 'appear' ? '✦' : k.key === 'fade' ? '◐' : '⇡', run: () => E.setAnim(k.key), active: () => E.animKind() === k.key, disabled: () => !E.canAnim(), title: t('고른 개체가 클릭할 때 나타나게 합니다') })),
       { label: t('애니메이션 없음'), icon: '⊘', run: () => E.setAnim(null), disabled: () => !E.canAnim() || !E.animKind(), title: t('고른 개체의 나타내기 효과를 뺍니다') },
+    ] },
+    { tab: t('애니메이션'), group: t('끝내기 효과'), items: [
+      ...EXIT_KINDS.map((k) => ({ label: t(k.label), icon: k.key === 'disappear' ? '✧' : '◑', run: () => E.setExit(k.key), active: () => E.exitKind() === k.key, disabled: () => !E.canAnim(), title: t('고른 개체가 클릭할 때 사라지게 합니다') })),
+      { label: t('끝내기 없음'), icon: '⊘', run: () => E.setExit(null), disabled: () => !E.canAnim() || !E.exitKind(), title: t('고른 개체의 끝내기 효과를 뺍니다') },
+    ] },
+    { tab: t('애니메이션'), group: t('고급 애니메이션'), items: [
+      { label: t('애니메이션 창'), icon: '☰', run: () => E.toggleAnimPane(), active: () => E.animPaneOpen(), title: t('이 슬라이드의 효과 순서, 시작 방식, 길이, 방향을 고치는 창을 엽니다') },
     ] },
     { tab: t('애니메이션'), group: t('미리 보기'), items: [
       { label: t('현재 슬라이드 쇼'), icon: '▷', run: () => view.startShow(E.cur), title: t('지금 슬라이드부터 쇼를 열어 효과를 확인합니다(클릭할 때마다 하나씩 나타남)') },

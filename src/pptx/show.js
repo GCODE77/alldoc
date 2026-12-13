@@ -2,7 +2,7 @@
 // 숨긴 슬라이드는 건너뛴다(숨긴 슬라이드에서 시작하면 그 슬라이드부터 보인다). 쇼가 열려 있는 동안에만 키를 가로챈다.
 import { renderSlide, prepareMedia } from './render.js';
 import { t } from '../common/i18n.js';
-import { animSteps } from './themeanim.js';
+import { animTimeline } from './themeanim.js';
 import { shapeId } from './shapes.js';
 
 const EMU_PX = 9525;
@@ -36,6 +36,8 @@ export function startShow(deck, start, { onExit } = {}) {
   let infoTimer = 0;
   // 35B: 이 슬라이드의 남은 나타내기 단계(클릭마다 하나씩)
   let steps = [];
+  let timers = [];
+  const clearTimers = () => { for (const x of timers) clearTimeout(x); timers = []; };
 
   async function draw() {
     const my = ++seq;
@@ -58,19 +60,20 @@ export function startShow(deck, start, { onExit } = {}) {
     box.appendChild(node);
     stage.replaceChildren(box);
     // 35B: 나타내기 효과가 있는 개체는 숨겼다가 클릭할 때 차례로 보인다(간단한 미리보기)
+    // 36B: 시작 방식(클릭, 함께, 다음)과 길이, 방향, 끝내기 효과를 시간표대로 재생한다
     steps = [];
+    clearTimers();
+    let auto = null;
     try {
-      const st = animSteps(s.part);
-      if (st.length) {
-        const byId = new Map();
-        for (const n of node.querySelectorAll('.pp-shapes > *')) { const id = n._sh && shapeId(n._sh); if (id) byId.set(String(id), n); }
-        for (const step of st) {
-          const list = step.map((x) => ({ n: byId.get(x.spid), kind: x.kind })).filter((x) => x.n);
-          for (const x of list) x.n.classList.add('ps-anim-hide');
-          if (list.length) steps.push(list);
-        }
-      }
-    } catch { steps = []; }
+      const tl = animTimeline(s.part);
+      const byId = new Map();
+      for (const n of node.querySelectorAll('.pp-shapes > *')) { const id = n._sh && shapeId(n._sh); if (id) byId.set(String(id), n); }
+      for (const id of tl.firstEntr) { const n = byId.get(id); if (n) n.classList.add('ps-anim-hide'); }
+      const conv = (step) => step.map((x) => ({ ...x, n: byId.get(x.spid) })).filter((x) => x.n);
+      for (const step of tl.clicks) { const list = conv(step); if (list.length) steps.push(list); }
+      if (tl.auto) auto = conv(tl.auto);
+    } catch { steps = []; auto = null; }
+    if (auto && auto.length) runStep(auto);
     info.textContent = pos + 1 + ' / ' + order.length;
     info.classList.add('on');
     clearTimeout(infoTimer);
@@ -79,18 +82,39 @@ export function startShow(deck, start, { onExit } = {}) {
     const nx = order[pos + 1];
     if (nx != null) prepareMedia(deck, deck.slide(nx).part).catch(() => {});
   }
-  function revealStep() {
-    const list = steps.shift();
-    for (const x of list) {
-      x.n.classList.remove('ps-anim-hide');
-      x.n.classList.add('ps-anim-' + (x.kind === 'fade' || x.kind === 'fly' ? x.kind : 'appear'));
+  const ANIM_CLS = ['ps-anim-appear', 'ps-anim-fade', 'ps-anim-fly', 'ps-anim-fly-top', 'ps-anim-fly-left', 'ps-anim-fly-right', 'ps-anim-fadeOut'];
+  function play(x) {
+    const n = x.n;
+    n.classList.remove(...ANIM_CLS);
+    n.style.animationDuration = '';
+    void n.offsetWidth; // 같은 움직임을 다시 시작하게
+    const dur = x.dur ? x.dur + 'ms' : '';
+    if (x.cls === 'entr') {
+      n.classList.remove('ps-anim-hide');
+      const c = x.kind === 'fade' ? 'ps-anim-fade' : x.kind === 'fly' ? (x.dir && x.dir !== 'bottom' ? 'ps-anim-fly-' + x.dir : 'ps-anim-fly') : 'ps-anim-appear';
+      n.classList.add(c);
+      if (dur) n.style.animationDuration = dur;
+    } else if (x.cls === 'exit') {
+      if (x.kind === 'fadeOut') {
+        n.classList.add('ps-anim-fadeOut');
+        if (dur) n.style.animationDuration = dur;
+        timers.push(setTimeout(() => { n.classList.remove('ps-anim-fadeOut'); n.classList.add('ps-anim-hide'); }, x.dur || 500));
+      } else n.classList.add('ps-anim-hide');
     }
   }
+  function runStep(list) {
+    for (const x of list) {
+      if (x.at > 0) timers.push(setTimeout(() => { if (!closed) play(x); }, x.at));
+      else play(x);
+    }
+  }
+  function revealStep() { runStep(steps.shift()); }
   const next = () => { if (pos >= order.length) { close(); return; } if (steps.length) { revealStep(); return; } pos++; draw(); };
   const prev = () => { if (pos > 0) { pos = Math.min(pos, order.length) - 1; draw(); } };
   function close() {
     if (closed) return;
     closed = true;
+    clearTimers();
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', draw);
     document.removeEventListener('fullscreenchange', onFs);

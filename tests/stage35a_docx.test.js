@@ -166,8 +166,8 @@ test('워드식 도형 XML(mc:AlternateContent, 스타일 색)을 읽고, 안 �
   assert.match(nx, /relativeFrom="margin"><wp:posOffset>190500</);
   assert.match(nx, /<wp:docPr id="7"/);
   assert.ok(shapeSig(a));
-  // 그룹·회전·사용자 모양은 편집하지 않는다(원문 칩으로 남음)
-  assert.equal(parseShapeRun(parseXml(run.replace('prst="ellipse"', 'prst="star5"')).root), null);
+  // 지원하지 않는 모양(하트 등)은 편집하지 않는다(원문 칩으로 남음). 별·회전·그룹은 36A 부터 편집 대상
+  assert.equal(parseShapeRun(parseXml(run.replace('prst="ellipse"', 'prst="heart"')).root), null);
 });
 
 test('도형 화면 CSS 는 문서 안전 검사(cleanStyle)를 통과한다', () => {

@@ -25,6 +25,7 @@ export function installStage35(ed, C, ctx) {
     else { body.style.columnCount = ''; body.style.columnGap = ''; body.style.columnRule = ''; }
     wm.textContent = ed.wmText || '';
     wm.hidden = !ed.wmText;
+    if (ed.afterSect) ed.afterSect();
     mirrorSoon();
   }
   ed.applySect = applySect;
@@ -164,6 +165,8 @@ export function installStage35(ed, C, ctx) {
   }, true);
 
   // ------------------------------------------------------------ 분할 보기
+  // 36A: 두 창 가운데 한쪽에만 실제 편집 본문(page)이 있고, 다른 쪽은 읽기 전용 복사본이다. 복사본 창을 누르면
+  // 실제 본문과 복사본 자리를 맞바꾼다. 그래서 어느 창에서든 서식 명령, 붙여넣기, 도형 끌기가 실제 본문에 그대로 적용된다.
   const pane2 = document.createElement('div');
   pane2.className = 'dx-scroll dx-split2';
   pane2.hidden = true;
@@ -172,38 +175,77 @@ export function installStage35(ed, C, ctx) {
   pane2.appendChild(zoom2);
   host.appendChild(pane2);
   ed.split = false;
-  let mBody = null;
-  let fromMirror = false;
+  ed.splitPane = () => (ed.split && zoom2.contains(page) ? 'bottom' : 'top');
+  let mirror = null;
   let mTimer = 0;
+  const zoomTop = page.parentElement;
   function buildMirror() {
     if (!ed.split) return;
-    if (mBody && mBody.contains(document.activeElement)) return; // 아래 창에서 쓰는 중이면 덮지 않는다
-    const st = pane2.scrollTop;
+    const other = zoom2.contains(page) ? scroller : pane2;
+    const st = other.scrollTop;
     const cp = page.cloneNode(true);
     for (const x of cp.querySelectorAll('[id]')) x.removeAttribute('id');
     for (const x of cp.querySelectorAll('[data-ui-sel]')) x.removeAttribute('data-ui-sel');
-    mBody = cp.querySelector('.dx-body');
-    mBody.setAttribute('aria-label', t('분할 보기 아래 창'));
-    mBody.addEventListener('input', () => { if (!mBody.__comp) pushMirror(); });
-    mBody.addEventListener('compositionstart', () => { mBody.__comp = true; });
-    mBody.addEventListener('compositionend', () => { mBody.__comp = false; pushMirror(); });
-    mBody.addEventListener('paste', (e) => e.preventDefault()); // 붙여넣기는 위 창에서(정화 경로가 그쪽에만 있음)
-    mBody.addEventListener('drop', (e) => e.preventDefault());
-    mBody.addEventListener('blur', () => mirrorSoon());
-    zoom2.replaceChildren(cp);
+    for (const x of cp.querySelectorAll('.dx-rot')) x.remove();
+    cp.classList.add('dx-mirror');
+    const mb = cp.querySelector('.dx-body');
+    mb.removeAttribute('contenteditable');
+    mb.setAttribute('aria-label', t('분할 보기 아래 창'));
+    mb.setAttribute('title', t('누르면 이 창에서 고칠 수 있습니다'));
+    if (mirror && mirror.isConnected) mirror.replaceWith(cp);
+    else (other === scroller ? zoomTop : zoom2).appendChild(cp);
+    mirror = cp;
     zoom2.style.zoom = String(ed.zoom || 1);
-    pane2.scrollTop = st;
-  }
-  function pushMirror() {
-    if (!mBody) return;
-    fromMirror = true;
-    body.innerHTML = mBody.innerHTML; // 같은 편집기가 만든 DOM(저장 전 blocksOf 가 다시 거른다)
-    fromMirror = false;
-    ed.selShape = null;
-    ed.changed();
+    other.scrollTop = st;
   }
   function mirrorSoon() { if (!ed.split) return; clearTimeout(mTimer); mTimer = setTimeout(buildMirror, 200); }
-  const mo = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (!fromMirror) mirrorSoon(); }) : null;
+  ed.mirrorSoon = mirrorSoon;
+  // 복사본 쪽 경로(자식 번호 목록)
+  const pathIn = (root, node) => { const out = []; let n = node; while (n && n !== root) { const par = n.parentNode; if (!par) return null; out.unshift(Array.prototype.indexOf.call(par.childNodes, n)); n = par; } return n === root ? out : null; };
+  const nodeIn = (root, path) => { let n = root; for (const i of path) { n = n && n.childNodes[i]; } return n || null; };
+  function swapPanes() {
+    const s1 = scroller.scrollTop;
+    const s2 = pane2.scrollTop;
+    const ph = document.createComment('');
+    page.replaceWith(ph);
+    mirror.replaceWith(page);
+    ph.replaceWith(mirror);
+    scroller.scrollTop = s1;
+    pane2.scrollTop = s2;
+  }
+  ed.activatePane = (which) => {
+    if (!ed.split || !mirror || ed.splitPane() === which) return;
+    swapPanes();
+    ctx.sync();
+  };
+  on(host, 'pointerdown', (e) => {
+    if (!ed.split || !mirror || !mirror.contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const mb = mirror.querySelector('.dx-body');
+    let caret = null;
+    if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(e.clientX, e.clientY); if (c) caret = { n: c.offsetNode, o: c.offset }; }
+    else if (document.caretRangeFromPoint) { const c = document.caretRangeFromPoint(e.clientX, e.clientY); if (c) caret = { n: c.startContainer, o: c.startOffset }; }
+    const shp = e.target.closest && e.target.closest('.dx-shape');
+    const shPath = shp && mb.contains(shp) ? pathIn(mb, shp) : null;
+    const cPath = caret && mb.contains(caret.n) ? pathIn(mb, caret.n) : null;
+    swapPanes();
+    body.focus({ preventScroll: true });
+    if (shPath) { const sp = nodeIn(body, shPath); if (sp && sp.classList && sp.classList.contains('dx-shape')) ed.selectShape(sp); }
+    else if (cPath) {
+      const n = nodeIn(body, cPath);
+      if (n) {
+        try {
+          const max = n.nodeType === 3 ? n.nodeValue.length : n.childNodes.length;
+          const sel = document.getSelection();
+          const o = Math.min(caret.o, max);
+          sel.setBaseAndExtent(n, o, n, o);
+        } catch { /* 커서를 못 옮기면 그대로 */ }
+      }
+    }
+    ctx.sync();
+  }, true);
+  const mo = typeof MutationObserver === 'function' ? new MutationObserver(() => mirrorSoon()) : null;
   const origFit = ed.fit;
   ed.fit = () => {
     origFit();
@@ -220,13 +262,16 @@ export function installStage35(ed, C, ctx) {
     pane2.hidden = !ed.split;
     host.classList.toggle('dx-split', ed.split);
     if (ed.split) {
-      if (mo) mo.observe(body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'data-x', 'data-y', 'data-w', 'data-h', 'data-fill', 'data-line', 'data-txt', 'data-jc', 'data-sid'] });
+      if (mo) mo.observe(page, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'dxsl', 'data-x', 'data-y', 'data-w', 'data-h', 'data-fill', 'data-line', 'data-txt', 'data-jc', 'data-sid', 'data-rot', 'data-sx'] });
       buildMirror();
       pane2.scrollTop = scroller.scrollTop;
     } else {
       if (mo) mo.disconnect();
+      clearTimeout(mTimer);
+      if (zoom2.contains(page)) swapPanes();
+      if (mirror) mirror.remove();
+      mirror = null;
       zoom2.replaceChildren();
-      mBody = null;
     }
     ed.fit();
     ctx.sync();

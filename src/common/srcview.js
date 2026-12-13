@@ -45,6 +45,40 @@ export function replaceAllRange(text, q, rep, caseSensitive = false) {
   return { from, to, insert: ins, count: st.length };
 }
 
+// 36B: 정규식과 낱말 단위까지 되는 찾기. { list: [{ at, len, groups }], error } (error 가 있으면 정규식이 틀린 것)
+// 낱말 단위: 앞뒤가 글자·숫자·밑줄이 아닌 곳만(한글 포함). 빈 일치는 건너뛴다.
+export function findAll(text, q, { caseSensitive = false, regex = false, word = false } = {}, limit = 10000) {
+  const src = String(text);
+  if (!q) return { list: [], error: null };
+  if (!regex && !word) return { list: findMatches(src, q, caseSensitive, limit).map((at) => ({ at, len: q.length, groups: null })), error: null };
+  let body = regex ? String(q) : String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (word) body = '(?<![\\p{L}\\p{N}_])(?:' + body + ')(?![\\p{L}\\p{N}_])';
+  let re;
+  try { re = new RegExp(body, 'gu' + (caseSensitive ? '' : 'i')); } catch (e) { return { list: [], error: String((e && e.message) || e) }; }
+  const list = [];
+  let m;
+  while (list.length < limit && (m = re.exec(src))) {
+    if (!m[0].length) { re.lastIndex += 1; continue; }
+    list.push({ at: m.index, len: m[0].length, groups: regex ? [...m] : null });
+  }
+  return { list, error: null };
+}
+// 정규식 바꿀 글의 $&, $1~$99, $$ 를 채운다
+export function expandReplace(rep, groups) {
+  if (!groups) return rep;
+  return String(rep).replace(/\$(\$|&|\d{1,2})/g, (all, k) => (k === '$' ? '$' : k === '&' ? groups[0] : (groups[Number(k)] ?? (Number(k) < groups.length ? '' : all))));
+}
+// 모두 바꾸기(정규식, 낱말 단위 포함). 없으면 null
+export function replaceAllFound(text, found, rep) {
+  if (!found.length) return null;
+  const from = found[0].at;
+  const last = found[found.length - 1];
+  let ins = '';
+  let at = from;
+  for (const f of found) { ins += text.slice(at, f.at) + expandReplace(rep, f.groups); at = f.at + f.len; }
+  return { from, to: last.at + last.len, insert: ins, count: found.length };
+}
+
 const MODE_LABEL = { preview: N_('미리보기'), edit: N_('원본'), split: N_('분할'), visual: N_('시각 편집') };
 const MODE_ICON = { preview: '👁', edit: '✏️', split: '◫', visual: '🖋' };
 
@@ -88,9 +122,12 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
   const caseBox = el('input', { type: 'checkbox', id: prefix + '-find-case' });
   const caseLbl = el('label', { class: 'src-find-case', for: prefix + '-find-case' });
   caseLbl.append(caseBox, document.createTextNode(' ' + t('대/소문자 구분')));
+  const optBox = (id, label) => { const b = el('input', { type: 'checkbox', id: prefix + '-find-' + id }); const l = el('label', { class: 'src-find-case', for: prefix + '-find-' + id }); l.append(b, document.createTextNode(' ' + label)); return [b, l]; };
+  const [wordBox, wordLbl] = optBox('word', t('낱말 단위'));
+  const [reBox, reLbl] = optBox('re', t('정규식'));
   const fCount = el('span', { class: 'src-find-count', id: prefix + '-find-count', 'aria-live': 'polite' });
   const fbtn = (txt, title, fn) => { const b = el('button', { type: 'button', class: 'src-find-btn', title }, txt); b.addEventListener('click', fn); return b; };
-  fbar.append(fIn, fbtn('▲', t('이전 찾기(Shift+Enter)'), () => findStep(-1)), fbtn('▼', t('다음 찾기(Enter)'), () => findStep(1)), fCount, caseLbl, rIn,
+  fbar.append(fIn, fbtn('▲', t('이전 찾기(Shift+Enter)'), () => findStep(-1)), fbtn('▼', t('다음 찾기(Enter)'), () => findStep(1)), fCount, caseLbl, wordLbl, reLbl, rIn,
     fbtn(t('바꾸기'), t('지금 고른 일치를 바꾸고 다음으로 갑니다'), () => replaceOne()), fbtn(t('모두 바꾸기'), t('일치하는 글을 모두 바꿉니다'), () => replaceAll()), fbtn('✕', t('찾기 막대 닫기(Esc)'), () => closeFind()));
   container.insertBefore(fbar, body);
   const statusEl = el('div', { class: 'src-status', id: prefix + '-status', role: 'status' });
@@ -219,28 +256,32 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
   }
 
   // ---- 35B 찾기 막대
-  const matches = () => findMatches(area.value, fIn.value, caseBox.checked);
+  let lastErr = null;
+  const found = () => { const r = findAll(area.value, fIn.value, { caseSensitive: caseBox.checked, regex: reBox.checked, word: wordBox.checked }); lastErr = r.error; return r.list; };
+  const matches = () => found().map((x) => x.at);
   function showCount(idx, n) {
-    fCount.textContent = !fIn.value ? '' : n ? t('{i}/{n}개', { i: idx + 1, n }) : t('찾는 글이 없습니다.');
+    fCount.textContent = !fIn.value ? '' : lastErr ? t('정규식이 올바르지 않습니다.') : n ? t('{i}/{n}개', { i: idx + 1, n }) : t('찾는 글이 없습니다.');
+    fIn.setAttribute('aria-invalid', lastErr ? 'true' : 'false');
   }
   function ensureSource() {
     if (mode === 'preview' || mode === 'visual') show(modes.includes('split') ? 'split' : 'edit');
   }
-  function selectMatch(at) {
-    const q = fIn.value;
-    area.setSelectionRange(at, at + q.length);
+  function selectMatch(at, len) {
+    area.setSelectionRange(at, at + len);
     const lh = parseFloat(getComputedStyle(area).lineHeight) || 24;
     const lineNo = area.value.slice(0, at).split('\n').length - 1;
     area.scrollTop = Math.max(0, lineNo * lh - area.clientHeight / 3);
   }
   function findStep(dir) {
     ensureSource();
-    const st = matches();
+    const fl = found();
+    const st = fl.map((x) => x.at);
     if (!st.length) { showCount(-1, 0); return false; }
     const [a0, b0] = [area.selectionStart, area.selectionEnd];
-    const onMatch = st.indexOf(a0) >= 0 && b0 - a0 === fIn.value.length;
+    const cur = fl.find((x) => x.at === a0);
+    const onMatch = !!cur && b0 - a0 === cur.len;
     const k = pickMatch(st, dir > 0 ? (onMatch ? a0 + 1 : a0) : a0, dir);
-    selectMatch(st[k]);
+    selectMatch(fl[k].at, fl[k].len);
     showCount(k, st.length);
     return true;
   }
@@ -248,17 +289,18 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
     ensureSource();
     const q = fIn.value;
     if (!q) return;
-    const st = matches();
     const a0 = area.selectionStart;
-    if (st.indexOf(a0) >= 0 && area.selectionEnd - a0 === q.length) {
-      replaceRange(a0, a0 + q.length, rIn.value, a0 + rIn.value.length, a0 + rIn.value.length);
+    const cur = found().find((x) => x.at === a0);
+    if (cur && area.selectionEnd - a0 === cur.len) {
+      const ins = expandReplace(rIn.value, cur.groups);
+      replaceRange(a0, a0 + cur.len, ins, a0 + ins.length, a0 + ins.length);
     }
     findStep(1);
     fIn.focus();
   }
   function replaceAll() {
     ensureSource();
-    const r = replaceAllRange(area.value, fIn.value, rIn.value, caseBox.checked);
+    const r = replaceAllFound(area.value, found(), rIn.value);
     if (!r) { showCount(-1, 0); return; }
     replaceRange(r.from, r.to, r.insert, r.from, r.from + r.insert.length);
     fCount.textContent = t('{n}곳을 바꿨습니다.', { n: r.count });
@@ -277,7 +319,7 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
   }
   function closeFind() { fbar.hidden = true; if (!area.hidden) area.focus(); notify(true); }
   fIn.addEventListener('input', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
-  caseBox.addEventListener('change', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
+  for (const b of [caseBox, wordBox, reBox]) b.addEventListener('change', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
   fIn.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); fIn.focus(); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
   });
