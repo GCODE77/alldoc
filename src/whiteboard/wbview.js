@@ -958,7 +958,7 @@ export async function mountWhiteboard(container, { name, bytes, setSaveEnabled, 
         { label: t('연결선'), icon: '⤳', title: t('도형에서 도형으로 이어지는 화살표'), run: () => setTool('connector'), active: toolActive('connector') },
         { label: t('글상자'), icon: 'T', run: () => setTool('text'), active: toolActive('text') },
       ], row: true },
-      { tab: home, group: t('스티커 메모'), items: STICKY_COLORS.map((c) => ({ label: t(c.label), icon: '■', small: true, title: t('스티커 메모') + ': ' + t(c.label), run: () => setTool('sticky', c.id), active: toolActive('sticky', c.id), iconColor: c.fill })) },
+      { tab: home, group: t('스티커 메모'), items: STICKY_COLORS.map((c) => ({ label: t(c.label), icon: '■', small: true, title: t('스티커 메모') + ': ' + t(c.label), run: () => setTool('sticky', c.id), active: toolActive('sticky', c.id), color: c.mark })) },
       { tab: home, group: t('서식'), items: [
         { kind: 'color', label: t('선 색'), icon: '✏', defaultColor: '#1971c2', color: colorNow('stroke'), run: (c) => style({ strokeColor: c || '#1e1e1e' }), noneLabel: t('검정') },
         { kind: 'color', label: t('채움색'), icon: '▩', defaultColor: '#d0ebff', color: colorNow('fill'), run: (c) => style({ backgroundColor: c || 'transparent' }), noneLabel: t('채우지 않음') },

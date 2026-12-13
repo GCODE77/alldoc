@@ -13,6 +13,18 @@ export const MODELS = [
   { id: 'claude-opus-5-5', label: t('Claude Opus 5.5 (가장 강력)') },
 ];
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+
+// 33단계: 공급자 추가(오너 승인 2026-12-13). 각 공급자 주소는 vite.config.js CSP connect-src 에도 있어야 한다.
+// 다른 공급자의 모델 이름은 자주 바뀌므로 목록을 고정하지 않고 사용자가 적는다(제안값은 바꿀 수 있는 예시일 뿐).
+export const PROVIDERS = [
+  { id: 'anthropic', name: 'Anthropic (Claude)', host: 'api.anthropic.com', needsKey: true, keyHint: 'sk-ant-...', defaultModel: DEFAULT_MODEL, suggest: [] },
+  { id: 'openai', name: 'OpenAI', host: 'api.openai.com', needsKey: true, keyHint: 'sk-...', defaultModel: 'gpt-4.1-mini', suggest: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'] },
+  { id: 'gemini', name: 'Google Gemini', host: 'generativelanguage.googleapis.com', needsKey: true, keyHint: 'AIza...', defaultModel: 'gemini-2.5-flash', suggest: ['gemini-2.5-flash', 'gemini-2.5-pro'] },
+  { id: 'openrouter', name: 'OpenRouter', host: 'openrouter.ai', needsKey: true, keyHint: 'sk-or-...', defaultModel: 'openai/gpt-4.1-mini', suggest: ['openai/gpt-4.1-mini', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'] },
+  { id: 'ollama', name: 'Ollama (이 컴퓨터)', host: 'localhost:11434', needsKey: false, keyHint: '', defaultModel: 'llama3.2', suggest: ['llama3.2', 'qwen2.5', 'gemma2'] },
+];
+export const providerOf = (id) => PROVIDERS.find((p) => p.id === id) || PROVIDERS[0];
+const MODEL_RE = /^[A-Za-z0-9._:/@-]{1,100}$/;
 export const MAX_DOC_CHARS = 100000; // 한 번에 보낼 수 있는 문서 글자 수(넘으면 보내지 않고 안내)
 export const MAX_SKILLS = 30;
 
@@ -21,6 +33,10 @@ const K_ON = 'alldoc.ai.enabled';
 const K_MODEL = 'alldoc.ai.model';
 const K_SKILLS = 'alldoc.ai.skills';
 const K_PSEUDO = 'alldoc.ai.pseudo';
+const K_PROVIDER = 'alldoc.ai.provider';
+// Anthropic 은 예전 저장 이름을 그대로 쓴다(올리기 전 사용자의 키가 그대로 남도록)
+const keyName = (p) => (p === 'anthropic' ? K_KEY : K_KEY + '.' + p);
+const modelName = (p) => (p === 'anthropic' ? K_MODEL : K_MODEL + '.' + p);
 export const MAX_REFS = 3; // @ 로 붙일 수 있는 다른 문서 수
 
 export const BUILTIN_SKILLS = [
@@ -64,23 +80,37 @@ export function createAiStore(storage) {
   return {
     isEnabled: () => get(K_ON) === '1',
     setEnabled: (v) => (v ? set(K_ON, '1') : del(K_ON)),
-    hasKey: () => !!get(K_KEY),
-    getKey: () => get(K_KEY) || '',
+    getProvider() { const p = get(K_PROVIDER); return PROVIDERS.some((x) => x.id === p) ? p : 'anthropic'; },
+    setProvider(p) { if (PROVIDERS.some((x) => x.id === p)) (p === 'anthropic' ? del(K_PROVIDER) : set(K_PROVIDER, p)); },
+    // 키와 모델은 지금 고른 공급자 것. Ollama 는 키가 필요 없다.
+    hasKey() { const p = this.getProvider(); return !providerOf(p).needsKey || !!get(keyName(p)); },
+    hasStoredKey() { return !!get(keyName(this.getProvider())); },
+    getKey() { return get(keyName(this.getProvider())) || ''; },
     setKey(k) {
       const v = String(k || '').trim();
-      if (!v) { del(K_KEY); return; }
+      const name = keyName(this.getProvider());
+      if (!v) { del(name); return; }
       if (/[^\x21-\x7e]/.test(v)) throw new AiError('badkey', t('API 키에 쓸 수 없는 글자가 있습니다. 키만 붙여넣어 주세요.'));
-      set(K_KEY, v);
+      set(name, v);
     },
-    clearKey: () => del(K_KEY),
+    clearKey() { del(keyName(this.getProvider())); },
     // 개인정보 가리기: 기본 켜짐(끄면 '0' 저장)
     isPseudo: () => get(K_PSEUDO) !== '0',
     setPseudo: (v) => (v ? del(K_PSEUDO) : set(K_PSEUDO, '0')),
     getModel() {
-      const m = get(K_MODEL);
-      return MODELS.some((x) => x.id === m) ? m : DEFAULT_MODEL;
+      const p = this.getProvider();
+      const m = get(modelName(p));
+      if (p === 'anthropic') return MODELS.some((x) => x.id === m) ? m : DEFAULT_MODEL;
+      return m && MODEL_RE.test(m) ? m : providerOf(p).defaultModel;
     },
-    setModel(m) { if (MODELS.some((x) => x.id === m)) set(K_MODEL, m); },
+    setModel(m) {
+      const p = this.getProvider();
+      const v = String(m || '').trim();
+      if (p === 'anthropic') { if (MODELS.some((x) => x.id === v)) set(K_MODEL, v); return; }
+      if (!v) { del(modelName(p)); return; }
+      if (!MODEL_RE.test(v)) throw new AiError('badmodel', t('모델 이름에 쓸 수 없는 글자가 있습니다.'));
+      set(modelName(p), v);
+    },
     listSkills: () => [...BUILTIN_SKILLS, ...readSkills()],
     addSkill(name, instruction) {
       const list = readSkills();
@@ -146,7 +176,29 @@ export function restorePseudo(text, map) {
   return String(text).replace(TOKEN_RE, (m) => (Object.prototype.hasOwnProperty.call(map, m) ? map[m] : m));
 }
 
-export function buildRequest({ key, model, text, instruction, refs = [] }) {
+export function buildRequest({ key, model, text, instruction, refs = [], provider = 'anthropic' }) {
+  const user = refs.map((r) => '<reference name="' + String(r.name).replace(/["<>\n]/g, '_') + '">\n' + r.text + '\n</reference>\n').join('') + '<instruction>\n' + instruction + '\n</instruction>\n<document>\n' + text + '\n</document>';
+  if (provider === 'openai' || provider === 'openrouter' || provider === 'ollama') {
+    const url = provider === 'openai' ? 'https://api.openai.com/v1/chat/completions' : provider === 'openrouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'http://localhost:11434/api/chat';
+    const headers = { 'content-type': 'application/json' };
+    if (provider !== 'ollama') headers.authorization = 'Bearer ' + key;
+    if (provider === 'openrouter') headers['x-title'] = 'AllDoc';
+    const body = { model, messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: user }] };
+    if (provider === 'ollama') body.stream = false;
+    if (provider === 'openrouter') body.max_tokens = MAX_TOKENS;
+    return { url, init: { method: 'POST', headers, body: JSON.stringify(body) } };
+  }
+  if (provider === 'gemini') {
+    if (!MODEL_RE.test(model) || model.includes('/')) throw new AiError('badmodel', t('모델 이름에 쓸 수 없는 글자가 있습니다.'));
+    return {
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+      init: {
+        method: 'POST',
+        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: MAX_TOKENS } }),
+      },
+    };
+  }
   return {
     url: AI_ENDPOINT,
     init: {
@@ -161,7 +213,7 @@ export function buildRequest({ key, model, text, instruction, refs = [] }) {
         model,
         max_tokens: MAX_TOKENS,
         system: SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: refs.map((r) => '<reference name="' + String(r.name).replace(/["<>\n]/g, '_') + '">\n' + r.text + '\n</reference>\n').join('') + '<instruction>\n' + instruction + '\n</instruction>\n<document>\n' + text + '\n</document>' }],
+        messages: [{ role: 'user', content: user }],
       }),
     },
   };
@@ -172,7 +224,7 @@ export function httpErrorMessage(status) {
   if (status === 429) return t('요청이 너무 많거나 사용 한도를 넘었습니다. 잠시 뒤에 다시 시도해 주세요.');
   if (status === 413) return t('문서가 너무 커서 보낼 수 없습니다. 내용을 줄여 다시 시도해 주세요.');
   if (status === 400 || status === 404 || status === 422) return t('요청이 받아들여지지 않았습니다(코드 {status}). 선택한 모델을 쓸 수 없거나 요청이 올바르지 않을 수 있습니다.', { status });
-  if (status >= 500) return t('Anthropic 서버에 문제가 있습니다(코드 {status}). 잠시 뒤에 다시 시도해 주세요.', { status });
+  if (status >= 500) return t('AI 서버에 문제가 있습니다(코드 {status}). 잠시 뒤에 다시 시도해 주세요.', { status });
   return t('요청이 실패했습니다(코드 {status}).', { status });
 }
 
@@ -193,21 +245,41 @@ export async function runAi({ store, fetchImpl, confirm, text, instruction, mode
   if (!ok) return { status: 'cancelled' };
   if (!isOnline()) throw new AiError('offline', t('인터넷에 연결되어 있지 않습니다. 연결을 확인한 뒤 다시 시도해 주세요.'));
   const key = store.getKey();
-  const req = buildRequest({ key, model: model || store.getModel(), text: ps.texts[0], instruction: ins, refs: rs.map((r, i) => ({ name: r.name, text: ps.texts[i + 1] })) });
+  const provider = typeof store.getProvider === 'function' ? store.getProvider() : 'anthropic';
+  const req = buildRequest({ provider, key, model: model || store.getModel(), text: ps.texts[0], instruction: ins, refs: rs.map((r, i) => ({ name: r.name, text: ps.texts[i + 1] })) });
   let res;
   try {
     res = await fetchImpl(req.url, { ...req.init, signal });
   } catch (e) {
     if (e && e.name === 'AbortError') return { status: 'cancelled' };
+    if (provider === 'ollama') throw new AiError('network', t('이 컴퓨터의 Ollama 에 닿지 못했습니다. Ollama 가 켜져 있는지, OLLAMA_ORIGINS 에 이 앱 주소를 허용했는지 확인해 주세요.'));
     throw new AiError('network', t('인터넷 연결 또는 서버에 닿지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.'));
   }
   if (!res.ok) throw new AiError('http' + res.status, httpErrorMessage(res.status));
   let data;
   try { data = await res.json(); } catch { throw new AiError('parse', t('응답을 읽지 못했습니다. 다시 시도해 주세요.')); }
-  const parts = Array.isArray(data && data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string') : [];
-  const out = parts.map((b) => b.text).join('');
+  const { out, truncated } = parseResponse(provider, data);
   if (!out) throw new AiError('empty-result', t('AI가 결과를 돌려주지 않았습니다. 지시를 바꿔 다시 시도해 주세요.'));
-  return { status: 'ok', text: ps.count ? restorePseudo(out, ps.map) : out, truncated: data.stop_reason === 'max_tokens', hidden: ps.count };
+  return { status: 'ok', text: ps.count ? restorePseudo(out, ps.map) : out, truncated, hidden: ps.count };
+}
+
+// 공급자별 응답에서 글과 "길이 제한으로 잘림" 여부를 꺼낸다
+export function parseResponse(provider, data) {
+  const str = (v) => (typeof v === 'string' ? v : '');
+  if (provider === 'openai' || provider === 'openrouter') {
+    const c = data && Array.isArray(data.choices) ? data.choices[0] : null;
+    const msg = c && c.message ? c.message.content : '';
+    const out = Array.isArray(msg) ? msg.map((p) => str(p && p.text)).join('') : str(msg);
+    return { out, truncated: !!c && c.finish_reason === 'length' };
+  }
+  if (provider === 'ollama') return { out: str(data && data.message && data.message.content), truncated: !!data && data.done_reason === 'length' };
+  if (provider === 'gemini') {
+    const c = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    const parts = c && c.content && Array.isArray(c.content.parts) ? c.content.parts : [];
+    return { out: parts.filter((p) => p && !p.thought).map((p) => str(p.text)).join(''), truncated: !!c && c.finishReason === 'MAX_TOKENS' };
+  }
+  const parts = Array.isArray(data && data.content) ? data.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string') : [];
+  return { out: parts.map((b) => b.text).join(''), truncated: !!data && data.stop_reason === 'max_tokens' };
 }
 
 // 줄 단위 비교(앞뒤 같은 부분을 먼저 잘라 낸 뒤 LCS). 너무 크면 통째로 바뀐 것으로 본다.

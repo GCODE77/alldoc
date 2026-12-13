@@ -14,14 +14,14 @@ export const SHAPE_KINDS = [
   { id: 'parallelogram', label: N_('평행사변형') },
 ];
 export const STICKY_COLORS = [
-  { id: 'yellow', label: N_('노랑'), fill: '#fff2a8' },
-  { id: 'orange', label: N_('주황'), fill: '#ffd8a8' },
-  { id: 'red', label: N_('빨강'), fill: '#ffc9c9' },
-  { id: 'pink', label: N_('분홍'), fill: '#fcc2d7' },
-  { id: 'purple', label: N_('보라'), fill: '#e5dbff' },
-  { id: 'blue', label: N_('파랑'), fill: '#d0ebff' },
-  { id: 'teal', label: N_('청록'), fill: '#c3fae8' },
-  { id: 'green', label: N_('연두'), fill: '#d8f5a2' },
+  { id: 'yellow', label: N_('노랑'), fill: '#fff2a8', mark: '#f2c500' },
+  { id: 'orange', label: N_('주황'), fill: '#ffd8a8', mark: '#fd7e14' },
+  { id: 'red', label: N_('빨강'), fill: '#ffc9c9', mark: '#fa5252' },
+  { id: 'pink', label: N_('분홍'), fill: '#fcc2d7', mark: '#e64980' },
+  { id: 'purple', label: N_('보라'), fill: '#e5dbff', mark: '#7950f2' },
+  { id: 'blue', label: N_('파랑'), fill: '#d0ebff', mark: '#228be6' },
+  { id: 'teal', label: N_('청록'), fill: '#c3fae8', mark: '#12b886' },
+  { id: 'green', label: N_('연두'), fill: '#d8f5a2', mark: '#74b816' },
 ];
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 

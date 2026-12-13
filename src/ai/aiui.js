@@ -1,6 +1,6 @@
 // 16단계 AI 도우미 화면: 설정 시트(켜기, 키, 모델), AI 도우미 창(아래 시트 / 넓은 화면은 옆 창), 보내기 전 확인, 미리보기(diff), 적용, 되돌리기, 스킬.
 // 문서 글은 사용자가 확인을 눌러야만 Anthropic 으로 간다. 키는 화면에 다시 보여 주지 않고 로그에도 남기지 않는다.
-import { AiError, MODELS, MAX_TOKENS, MAX_REFS, createAiStore, createEditSession, diffLines, isTextEditable, runAi, scrub } from './aicore.js';
+import { AiError, MODELS, MAX_TOKENS, MAX_REFS, PROVIDERS, providerOf, createAiStore, createEditSession, diffLines, isTextEditable, runAi, scrub } from './aicore.js';
 import { askConfirm, showToast } from '../common/ui.js';
 import { t, getLang, getLangSetting, setLangSetting } from '../common/i18n.js';
 
@@ -44,7 +44,8 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       document.getElementById('ai-confirm')?.remove();
       const ov = el('div', { id: 'ai-confirm', class: 'overlay', role: 'alertdialog', 'aria-label': t('AI 전송 확인') });
       const sheet = el('section', { class: 'sheet update-sheet' });
-      const msg = el('p', { id: 'ai-confirm-msg' }, t('이 문서 내용(약 {n}자)이 Anthropic으로 전송됩니다. 보낼까요?', { n: chars.toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US') }));
+      const pv = providerOf(store.getProvider());
+      const msg = el('p', { id: 'ai-confirm-msg' }, t('이 문서 내용(약 {n}자)이 {name}({host})으로 전송됩니다. 보낼까요?', { n: chars.toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US'), name: pv.name, host: pv.host }));
       const extra = [];
       if (info.refs && info.refs.length) extra.push(el('p', { id: 'ai-confirm-refs' }, t('참고 문서도 함께 보냅니다: {names}', { names: info.refs.join(', ') })));
       if (info.hidden) extra.push(el('p', { id: 'ai-confirm-hidden' }, t('전화번호, 이메일 같은 개인정보 {n}개는 가려서 보내고, 결과에서 원래대로 되돌립니다.', { n: info.hidden })));
@@ -96,20 +97,56 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     on.checked = store.isEnabled();
     const onLab = el('label', { class: 'ai-check' });
     onLab.append(on, el('span', {}, t('AI 도우미 사용')));
-    const note = el('p', { class: 'tm' }, t('기본은 꺼져 있습니다. 켜고 본인의 Anthropic API 키를 넣으면, 확인을 누를 때마다 현재 문서의 글이 Anthropic(api.anthropic.com)으로 전송되어 편집 결과를 받아 옵니다. 비용은 본인 키로 청구됩니다.'));
-    const keyLab = el('label', { for: 'ai-key' }, t('Anthropic API 키'));
-    const key = el('input', { type: 'password', id: 'ai-key', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-...' });
+    const note = el('p', { class: 'tm' }, t('기본은 꺼져 있습니다. 켜고 공급자와 본인의 API 키를 고르면, 확인을 누를 때마다 현재 문서의 글이 그 공급자로 전송되어 편집 결과를 받아 옵니다. 비용은 본인 키로 청구됩니다. Ollama 는 이 컴퓨터 안에서만 동작합니다.'));
+    const provLab = el('label', { for: 'ai-provider' }, t('AI 공급자'));
+    const prov = el('select', { id: 'ai-provider' });
+    for (const p of PROVIDERS) prov.appendChild(el('option', { value: p.id }, p.id === 'ollama' ? t('Ollama (이 컴퓨터)') : p.name));
+    prov.value = store.getProvider();
+    const provNote = el('p', { id: 'ai-provider-note', class: 'tm' });
+    const keyLab = el('label', { for: 'ai-key' });
+    const key = el('input', { type: 'password', id: 'ai-key', autocomplete: 'off', spellcheck: 'false' });
     const keyState = el('p', { id: 'ai-key-state', class: 'tm', role: 'status' });
-    const showState = () => { keyState.textContent = store.hasKey() ? t('키가 이 기기에 저장되어 있습니다(다시 보여 주지 않습니다).') : t('저장된 키가 없습니다.'); };
-    showState();
+    const showState = () => {
+      const p = providerOf(store.getProvider());
+      if (!p.needsKey) { keyState.textContent = t('Ollama 는 키가 필요 없습니다.'); return; }
+      keyState.textContent = store.hasStoredKey() ? t('키가 이 기기에 저장되어 있습니다(다시 보여 주지 않습니다).') : t('저장된 키가 없습니다.');
+    };
     const saveKey = el('button', { type: 'button', id: 'ai-key-save', class: 'primary' }, t('키 저장'));
     const clearKey = el('button', { type: 'button', id: 'ai-key-clear' }, t('키 지우기'));
     const krow = el('div', { class: 'update-actions' });
     krow.append(saveKey, clearKey);
     const modelLab = el('label', { for: 'ai-model' }, t('모델'));
-    const model = el('select', { id: 'ai-model' });
-    for (const m of MODELS) model.appendChild(el('option', { value: m.id }, m.label));
-    model.value = store.getModel();
+    const modelBox = el('div', { id: 'ai-model-box' });
+    // 공급자에 맞춰 키 칸, 모델 칸(Anthropic 은 목록, 나머지는 직접 적기와 제안)을 다시 그린다
+    const renderProvider = () => {
+      const p = providerOf(store.getProvider());
+      keyLab.textContent = t('{name} API 키', { name: p.name });
+      key.placeholder = p.keyHint;
+      // CSS 의 display 가 hidden 속성을 이기므로 style 로 숨긴다
+      for (const x of [keyLab, key, krow]) { x.hidden = !p.needsKey; x.style.display = p.needsKey ? '' : 'none'; }
+      provNote.textContent = p.id === 'ollama'
+        ? t('Ollama 를 이 컴퓨터에서 켜고, 이 앱 주소를 OLLAMA_ORIGINS 에 허용해야 합니다. 안드로이드 앱에서는 쓸 수 없습니다.')
+        : t('보내는 곳: {host}', { host: p.host });
+      showState();
+      modelBox.replaceChildren();
+      if (p.id === 'anthropic') {
+        const sel = el('select', { id: 'ai-model' });
+        for (const m of MODELS) sel.appendChild(el('option', { value: m.id }, m.label));
+        sel.value = store.getModel();
+        sel.addEventListener('change', () => store.setModel(sel.value));
+        modelBox.append(sel);
+      } else {
+        const list = el('datalist', { id: 'ai-model-list' });
+        for (const s of p.suggest) list.appendChild(el('option', { value: s }));
+        const inp = el('input', { type: 'text', id: 'ai-model', list: 'ai-model-list', spellcheck: 'false', autocomplete: 'off', value: store.getModel(), style: 'width:100%;box-sizing:border-box' });
+        const mState = el('p', { id: 'ai-model-state', class: 'tm', role: 'status' }, t('모델 이름은 공급자 누리집에서 확인해 적어 주세요. 제안값은 예시입니다.'));
+        inp.addEventListener('change', () => {
+          try { store.setModel(inp.value); inp.value = store.getModel(); mState.textContent = t('모델을 저장했습니다: {m}', { m: store.getModel() }); }
+          catch (e) { mState.textContent = e instanceof AiError ? e.userMessage : t('모델을 저장하지 못했습니다.'); }
+        });
+        modelBox.append(inp, list, mState);
+      }
+    };
     const risk = el('p', { class: 'tm' }, t('주의: 키는 이 기기의 앱 저장소(localStorage)에 암호화 없이 저장됩니다. 이 기기를 쓰는 다른 사람이나 악성 앱이 접근할 수 있으니 공용 기기에서는 쓰지 말고, 사용 한도를 낮게 둔 키를 쓰세요. 안드로이드 앱도 같은 방식입니다.'));
 
     on.addEventListener('change', () => { store.setEnabled(on.checked); refresh(); });
@@ -125,10 +162,11 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       }
     });
     clearKey.addEventListener('click', () => { store.clearKey(); key.value = ''; showState(); refresh(); });
-    model.addEventListener('change', () => store.setModel(model.value));
+    prov.addEventListener('change', () => { store.setProvider(prov.value); key.value = ''; renderProvider(); refresh(); });
     close.addEventListener('click', () => ov.remove());
     ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
-    sheet.append(head, langBox, onLab, note, keyLab, key, keyState, krow, modelLab, model, risk);
+    sheet.append(head, langBox, onLab, note, provLab, prov, provNote, keyLab, key, keyState, krow, modelLab, modelBox, risk);
+    renderProvider();
     if (extendSettings) extendSettings(sheet);
     ov.appendChild(sheet);
     document.body.appendChild(ov);
