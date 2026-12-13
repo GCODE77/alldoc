@@ -4,7 +4,7 @@ import { t } from '../common/i18n.js';
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
-import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT, HL_COLORS, UNDERLINE_COLOR, cssColor } from './save.js';
+import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT, HL_COLORS, UL_COLORS, UNDERLINE_COLOR, cssColor } from './save.js';
 import { openSignaturePad } from './signpad.js';
 import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
@@ -109,6 +109,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   let tool = null;
   let zoom = 1;
   let hlColor = 'yellow'; // 형광펜 색: yellow | green | sky
+  let ulColor = 'red'; // 밑줄 색: red | blue | black
   const ribbonRefresh = () => { if (ribbonChanged) ribbonChanged(); };
 
   // ----- DOM -----
@@ -442,7 +443,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       } else if (it.type === 'underline') {
         node = el('div', { class: 'pdf-item item-underline' });
         const a = toPx(i, Math.min(it.rect[0], it.rect[2]), Math.max(it.rect[1], it.rect[3]));
-        node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px;border-bottom:2px solid ${cssColor(UNDERLINE_COLOR)}`;
+        node.style.cssText = `left:${a.left}px;top:${a.top}px;width:${Math.abs(it.rect[2] - it.rect[0]) * s}px;height:${Math.abs(it.rect[3] - it.rect[1]) * s}px;border-bottom:2px solid ${cssColor(UL_COLORS[it.color] || UNDERLINE_COLOR)}`;
       } else if (it.type === 'memo') {
         node = el('div', { class: 'pdf-item item-memo' }, t('메'));
         const p = toPx(i, it.x, it.yTop);
@@ -523,7 +524,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         const a = toPdf(i, Math.min(d.px, p.px), y0);
         const b = toPdf(i, Math.max(d.px, p.px), y1);
         const rect = [a.x, b.yTop, b.x, a.yTop];
-        addItem(tool === 'underline' ? { type: 'underline', page: i, rect } : { type: 'highlight', page: i, rect, color: hlColor });
+        addItem(tool === 'underline' ? { type: 'underline', page: i, rect, color: ulColor } : { type: 'highlight', page: i, rect, color: hlColor });
         return;
       }
       if (d.moved) return; // 스크롤이나 끌기는 배치로 보지 않는다
@@ -777,12 +778,26 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           setTool(off ? null : 'highlight');
         },
       });
+      const ul = (key, label) => ({
+        label,
+        icon: 'U̲',
+        color: cssColor(UL_COLORS[key]),
+        title: t('밑줄: {color}', { color: label }),
+        active: () => tool === 'underline' && ulColor === key,
+        disabled: noEdit,
+        run: () => {
+          const off = tool === 'underline' && ulColor === key;
+          ulColor = key;
+          setTool(off ? null : 'underline');
+        },
+      });
       const tl = (key, label, icon) => ({ label, icon, active: () => tool === key, disabled: noEdit, run: () => setTool(tool === key ? null : key) });
       const sel = () => (mgr ? mgr.selCount() : 0);
       const pg = (label, icon, fn, title) => ({ label, icon, title, disabled: () => !mgr || sel() === 0, run: () => fn() });
       return [
         { tab: t('주석'), group: t('형광펜'), items: [hl('yellow', t('노랑')), hl('green', t('초록')), hl('sky', t('하늘'))] },
-        { tab: t('주석'), group: t('표시'), items: [tl('underline', t('밑줄'), 'U̲'), tl('memo', t('메모'), '📝'), tl('text', t('텍스트'), 'T'), tl('signature', t('서명'), '✍'), tl('delete', t('지우기'), '✕')] },
+        { tab: t('주석'), group: t('밑줄'), items: [ul('red', t('빨강')), ul('blue', t('파랑')), ul('black', t('검정'))] },
+        { tab: t('주석'), group: t('표시'), items: [ tl('memo', t('메모'), '📝'), tl('text', t('텍스트'), 'T'), tl('signature', t('서명'), '✍'), tl('delete', t('지우기'), '✕')] },
         { tab: t('쪽'), group: t('썸네일'), items: [{ label: mgr ? t('쪽 닫기') : t('썸네일'), icon: '▦', title: t('쪽 썸네일을 열고 쪽을 골라 회전, 삭제, 추출'), run: () => (mgr ? mgr.closeUi() : bPages.click()) }] },
         { tab: t('쪽'), group: t('선택한 쪽'), items: [
           pg(t('오른쪽 회전'), '↻', () => mgr.rotate(90)),

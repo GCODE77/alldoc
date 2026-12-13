@@ -796,6 +796,30 @@ class Whiteboard {
           e.height = r2(num(e.height) * sy);
         }
       }
+      // 크기를 바꾼 도형에 붙은 화살표 끝을 같은 비율로 옮긴다(도형 위 같은 자리에 붙어 있도록)
+      const ids = new Set(fr.els.map((e) => e.id));
+      const mapX = (X) => newBox.x + (X - oldBox.x) * sx;
+      const mapY = (Y) => newBox.y + (Y - oldBox.y) * sy;
+      for (const a of this.elements) {
+        if (!isLive(a) || a.type !== 'arrow' || ids.has(a.id) || !Array.isArray(a.points) || a.points.length < 2) continue;
+        const sb = a.startBinding && ids.has(a.startBinding.elementId);
+        const eb = a.endBinding && ids.has(a.endBinding.elementId);
+        if (!sb && !eb) continue;
+        this._touch(a);
+        const ax = num(a.x);
+        const ay = num(a.y);
+        const abs = a.points.map((p) => [ax + num(p[0]), ay + num(p[1])]);
+        const l = abs.length - 1;
+        if (sb) abs[0] = [mapX(abs[0][0]), mapY(abs[0][1])];
+        if (eb) abs[l] = [mapX(abs[l][0]), mapY(abs[l][1])];
+        a.x = r2(abs[0][0]);
+        a.y = r2(abs[0][1]);
+        a.points = abs.map((p) => [r2(p[0] - abs[0][0]), r2(p[1] - abs[0][1])]);
+        const xs = a.points.map((p) => p[0]);
+        const ys = a.points.map((p) => p[1]);
+        a.width = r2(Math.max(...xs) - Math.min(...xs));
+        a.height = r2(Math.max(...ys) - Math.min(...ys));
+      }
       return true;
     });
   }

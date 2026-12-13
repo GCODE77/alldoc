@@ -194,7 +194,10 @@ export async function imagesToPdf(images, { size = 'image', margin = 0 } = {}) {
     }
     const ori = kind === 'jpg' ? jpegOrientation(bytes) : 1;
     const swap = ori === 5 || ori === 6 || ori === 7 || ori === 8;
-    const rot = ori === 3 || ori === 4 ? 180 : ori === 6 || ori === 5 ? 90 : ori === 8 || ori === 7 ? 270 : 0;
+    // 2, 4, 5, 7 은 좌우 반전이 섞인 방향이다. 회전 전 쪽에서 먼저 좌우로 뒤집어 그린 뒤 쪽을 돌린다.
+    // (먼저 뒤집고 시계 방향으로 돌리는 순서: 2=0도, 4=180도, 5=270도, 7=90도)
+    const mirror = ori === 2 || ori === 4 || ori === 5 || ori === 7;
+    const rot = { 3: 180, 4: 180, 6: 90, 7: 90, 8: 270, 5: 270 }[ori] || 0;
     // 화면에 보이는 그림 크기(방향 적용 뒤)
     const dw = swap ? img.height : img.width;
     const dh = swap ? img.width : img.height;
@@ -212,7 +215,9 @@ export async function imagesToPdf(images, { size = 'image', margin = 0 } = {}) {
     const iw = img.width * s;
     const ih = img.height * s;
     const page = doc.addPage([W, H]);
-    page.drawImage(img, { x: (W - iw) / 2, y: (H - ih) / 2, width: iw, height: ih });
+    // 좌우 반전은 너비를 음수로 주어(오른쪽 끝에서 왼쪽으로) 그린다
+    if (mirror) page.drawImage(img, { x: (W + iw) / 2, y: (H - ih) / 2, width: -iw, height: ih });
+    else page.drawImage(img, { x: (W - iw) / 2, y: (H - ih) / 2, width: iw, height: ih });
     if (rot) page.setRotation(degrees(rot));
   }
   return doc.save();

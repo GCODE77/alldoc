@@ -20,3 +20,30 @@ export function replaceMiddle(oldText, newText) {
   }
   return { at: pre, del: a.length - pre - suf, ins: b.slice(pre, b.length - suf) };
 }
+
+// rhwp 는 글자 위치를 코드 포인트(이모지 하나 = 1)로 센다. 입력칸 위치(UTF-16)를 바꾼다.
+export function cpIndex(text, utf16) {
+  const s = String(text);
+  const n = Math.max(0, Math.min(Number(utf16) || 0, s.length));
+  let i = 0;
+  let cp = 0;
+  while (i < n) {
+    const c = s.charCodeAt(i);
+    i += c >= 0xd800 && c <= 0xdbff && i + 1 < s.length ? 2 : 1;
+    cp++;
+  }
+  return cp;
+}
+
+// 서식을 줄 범위(코드 포인트). 입력칸에서 고른 범위가 있으면 그 부분, 없으면 문단 전체(0..len).
+// 반환: { from, to, part } part 는 일부만 골랐는지.
+export function fmtRange(text, selStart, selEnd, len) {
+  const total = Number.isInteger(len) ? len : cpIndex(text, String(text).length);
+  if (!Number.isInteger(selStart) || !Number.isInteger(selEnd) || selStart === selEnd) return { from: 0, to: total, part: false };
+  let a = cpIndex(text, Math.min(selStart, selEnd));
+  let b = cpIndex(text, Math.max(selStart, selEnd));
+  a = Math.min(a, total);
+  b = Math.min(b, total);
+  if (a >= b) return { from: 0, to: total, part: false };
+  return { from: a, to: b, part: !(a === 0 && b === total) };
+}

@@ -1,4 +1,4 @@
-// 한글(.hwpx) 편집 리본 정의(편집, 서식, 입력, 표, 쪽, 보기). rhwp 엔진이 실제로 하는 명령만 넣는다.
+// 한글(.hwp, .hwpx) 편집 리본 정의(편집, 서식, 입력, 표, 쪽, 보기). rhwp 엔진이 실제로 하는 명령만 넣는다.
 // 항목 형식은 ribbon/ribboncore.js 설명을 따른다. H 는 hwpview.js 가 만드는 명령 모음이다.
 import { FONT_SIZES } from '../docx/fontsizes.js';
 import { N_, t } from '../common/i18n.js';
@@ -67,6 +67,19 @@ export function buildHwpRibbon(H) {
     { sep: true, label: '-' },
     { label: t('아래 가운데, 줄표(- 1 -)'), run: () => H.pageNumber(5, true) },
   ];
+  const hfItems = (isHeader) => [
+    { label: H.hasHf(isHeader) ? t('글 바꾸기') : t('넣기'), run: () => H.setHeaderFooter(isHeader) },
+    { label: t('지우기'), run: () => H.removeHeaderFooter(isHeader), disabled: () => !H.hasHf(isHeader) },
+  ];
+  const memoItems = () => {
+    const out = [];
+    for (const m of (H.memoList() || []).slice(0, 30)) {
+      const txt = String(m.text || '').slice(0, 24) || t('(빈 메모)');
+      out.push({ label: t('고치기: {text}', { text: txt }), run: () => H.editMemo(m) });
+      out.push({ label: t('지우기: {text}', { text: txt }), run: () => H.removeMemo(m) });
+    }
+    return out;
+  };
   const alignBtn = (label, icon, v) => ({ label: t(label), icon, run: () => H.align(v), active: () => st().align === v, small: true, disabled: noSel });
 
   return [
@@ -113,7 +126,16 @@ export function buildHwpRibbon(H) {
       { kind: 'grid', label: t('표'), icon: '▦', rows: 8, cols: 8, run: (r, c) => H.insertTable(r, c), title: t('고른 본문 문단 아래에 표를 넣습니다'), disabled: noBody },
     ] },
     { tab: inp, group: t('그림'), items: [
-      { label: t('그림'), icon: '🖼', run: () => H.insertPicture(), disabled: noBody, title: t('PNG, JPEG, GIF 그림 넣기') },
+      { label: t('그림'), icon: '🖼', run: () => H.insertPicture(), disabled: noSel, title: t('PNG, JPEG, GIF 그림 넣기(본문 문단 끝 또는 고른 표 칸)') },
+    ] },
+    { tab: inp, group: t('주석'), items: [
+      { label: t('각주'), icon: '¹', run: () => H.insertFootnote(), disabled: noBody, title: t('커서 자리에 각주 번호를 넣고 쪽 아래에 내용을 적습니다') },
+      { label: t('메모'), icon: '🗨', run: () => H.insertMemo(), disabled: noBody, title: t('고른 글자(없으면 문단 전체)에 메모를 답니다') },
+      { kind: 'menu', label: t('메모 목록'), icon: '☰', items: memoItems, disabled: () => !(H.memoList() || []).length, title: t('문서의 메모를 고치거나 지웁니다') },
+    ] },
+    { tab: inp, group: t('머리말/꼬리말'), items: [
+      { kind: 'menu', label: t('머리말'), icon: '⎺', items: () => hfItems(true), title: t('모든 쪽 위에 들어갈 글') },
+      { kind: 'menu', label: t('꼬리말'), icon: '⎽', items: () => hfItems(false), title: t('모든 쪽 아래에 들어갈 글') },
     ] },
     { tab: inp, group: t('쪽'), items: [
       { label: t('쪽 나누기'), icon: '⏎', run: () => H.pageBreak(), disabled: noBody, title: t('고른 문단 끝에서 쪽을 나눕니다') },

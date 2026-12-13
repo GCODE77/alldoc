@@ -83,6 +83,17 @@ export function mountPdfTools(host, ctx) {
   resBox.id = 'pt-results';
   const zipRow = el('div', 'pt-zip');
   root.append(head, sub, pills, hintEl, picker, list, opts, runRow, cands, resHead, resBox, zipRow);
+  // 파일 끌어 놓기: 도구 화면 어디든 놓으면 '파일 고르기'와 같게 처리한다(형식 검사는 addFiles 가 한다)
+  const hasFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+  root.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = busy ? 'none' : 'copy'; root.classList.add('pt-drop'); });
+  root.addEventListener('dragleave', (e) => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove('pt-drop'); });
+  root.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    root.classList.remove('pt-drop');
+    const dropped = Array.from(e.dataTransfer.files || []);
+    if (dropped.length) addFiles(dropped);
+  });
   host.replaceChildren(root);
 
   // ---- 옵션 입력(도구마다) ----

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { PDFDocument, StandardFonts, PDFName, PDFArray, PDFDict } from 'pdf-lib';
+import { PDFDocument, StandardFonts, PDFName, PDFArray, PDFDict, decodePDFRawStream } from 'pdf-lib';
 import { extractAll } from './lib/verify_pdf.js';
 import { makePng } from './lib/png.js';
 import { parseRanges } from '../src/pdf/pages.js';
@@ -14,7 +14,7 @@ import {
   TOTAL_LIMIT, checkTotal, deletePageSet, deletePages, extractPages, imagesToPdf, isBlankPixels, jpegOrientation, loadPlain, mergePdfs,
   pageCount, pagesFromText, reversePages, rotatePages, sniffImage, splitByRanges, splitEvery,
 } from '../src/pdf/pdftools.js';
-import { applyEdits, HL_COLORS } from '../src/pdf/save.js';
+import { applyEdits, HL_COLORS, UL_COLORS } from '../src/pdf/save.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -227,4 +227,37 @@ test('코드 규칙: PDF 도구와 아이콘은 innerHTML 을 쓰지 않고 네�
   }
   const home = readFileSync(path.join(root, 'src/shell/home.js'), 'utf8');
   assert.ok(/id: 'pdftools'/.test(home), '홈에 PDF 도구 카드');
+});
+
+// 첫 쪽 내용 스트림(압축 풀기)을 글로
+function pageOps(d) {
+  const c = d.getPage(0).node.Contents();
+  const list = c instanceof PDFArray ? c.asArray().map((r) => d.context.lookup(r)) : [c];
+  return list.map((st) => new TextDecoder('latin1').decode(st.dict && st.dict.get(PDFName.of('Filter')) ? decodePDFRawStream(st).decode() : st.contents)).join('\n');
+}
+test('그림→PDF: 좌우 반전이 섞인 EXIF 방향(2, 4, 5, 7)은 뒤집어 그린 뒤 맞게 돌린다', async () => {
+  const want = { 2: 0, 4: 180, 5: 270, 7: 90 };
+  for (const [ori, deg] of Object.entries(want)) {
+    const bytes = await imagesToPdf([fakeJpeg(8, 4, Number(ori))]);
+    const d = await PDFDocument.load(bytes);
+    assert.equal(d.getPage(0).getRotation().angle, deg, '방향 ' + ori);
+    assert.deepEqual([d.getPage(0).getWidth(), d.getPage(0).getHeight()], [8, 4]);
+    // 그림 배치 행렬의 가로 배율이 음수(좌우 반전)
+    const raw = pageOps(d);
+    assert.match(raw, /1 0 0 1 8 0 cm[\s\S]*-8 0 0 4 0 0 cm/, '방향 ' + ori + ': ' + raw.slice(0, 120));
+  }
+  // 반전 없는 방향은 그대로
+  const n = await PDFDocument.load(await imagesToPdf([fakeJpeg(8, 4, 3)]));
+  const raw = pageOps(n);
+  assert.doesNotMatch(raw, /-8 0 0 4/);
+});
+
+test('주석 저장: 밑줄 색(빨강, 파랑, 검정, 생략=빨강)이 주석 색으로 남는다', async () => {
+  const src = await makePdf(1);
+  const items = ['red', 'blue', 'black', undefined].map((color, i) => ({ type: 'underline', page: 0, rect: [40, 30 + i * 30, 200, 50 + i * 30], color }));
+  const d = await PDFDocument.load(await applyEdits(src, items, { fontBytes: new Uint8Array(0) }));
+  const annots = d.getPage(0).node.Annots();
+  const cs = [];
+  for (let i = 0; i < annots.size(); i++) cs.push(annots.lookup(i, PDFDict).lookup(PDFName.of('C'), PDFArray).asArray().map((n) => Number(n.toString())));
+  assert.deepEqual(cs, [UL_COLORS.red, UL_COLORS.blue, UL_COLORS.black, UL_COLORS.red]);
 });

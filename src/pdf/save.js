@@ -4,7 +4,7 @@
 // 편집 항목 모델
 //   { type:'text',      page, x, yTop, size, text }                   글자 (페이지 내용으로 기록, 나눔고딕 임베딩)
 //   { type:'highlight', page, rect:[x1,y1,x2,y2], color? }            형광펜 (Highlight 주석 + 외형 스트림). color: 'yellow'(기본) | 'green' | 'sky'
-//   { type:'underline', page, rect:[x1,y1,x2,y2] }                    밑줄 (Underline 주석 + 외형 스트림, 사각형 아래 가장자리에 선)
+//   { type:'underline', page, rect:[x1,y1,x2,y2], color? }            밑줄(color: red|blue|black) (Underline 주석 + 외형 스트림, 사각형 아래 가장자리에 선)
 //   { type:'memo',      page, x, yTop, text }                         메모 (Text 주석 + 외형 스트림, 내용은 UTF-16)
 //   { type:'signature', page, x, yTop, width, height, png:Uint8Array }  손글씨 서명 (PNG 이미지 삽입)
 //
@@ -29,6 +29,12 @@ export const HL_COLORS = {
   sky: [0.35, 0.75, 1],
 };
 export const UNDERLINE_COLOR = [0.85, 0.1, 0.1];
+// 밑줄 색(기본 빨강). 저장된 항목에 color 가 없으면 빨강.
+export const UL_COLORS = {
+  red: UNDERLINE_COLOR,
+  blue: [0.1, 0.3, 0.9],
+  black: [0, 0, 0],
+};
 export const cssColor = ([r, g, b]) => `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
 const num = (v) => Math.round(v * 1000) / 1000;
 
@@ -46,9 +52,9 @@ function addHighlight(doc, page, [ax, ay, bx, by], colorName = 'yellow') {
   });
 }
 
-function addUnderline(doc, page, [ax, ay, bx, by]) {
+function addUnderline(doc, page, [ax, ay, bx, by], colorName = 'red') {
   const x1 = Math.min(ax, bx), x2 = Math.max(ax, bx), y1 = Math.min(ay, by), y2 = Math.max(ay, by);
-  const c = UNDERLINE_COLOR;
+  const c = UL_COLORS[colorName] || UNDERLINE_COLOR;
   const ly = y1 + 1; // 사각형 아래 가장자리 바로 위
   const ap = doc.context.stream(`${c.map(num).join(' ')} RG 1 w ${x1} ${ly} m ${x2} ${ly} l S`, {
     Type: 'XObject', Subtype: 'Form', BBox: [x1, y1, x2, y2],
@@ -96,7 +102,7 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
     } else if (it.type === 'highlight') {
       addHighlight(doc, page, it.rect, it.color);
     } else if (it.type === 'underline') {
-      addUnderline(doc, page, it.rect);
+      addUnderline(doc, page, it.rect, it.color);
     } else if (it.type === 'memo') {
       addMemo(doc, page, it.x, it.yTop, it.text);
     } else if (it.type === 'signature') {

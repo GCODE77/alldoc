@@ -1,8 +1,10 @@
 // 한글 뷰어 (3단계, 3차 묶음). 엔진은 rhwp(@rhwp/core, MIT, Rust+WASM). 이 파일은 한글 파일을 열 때만 동적으로 내려받는다.
-// HWP(구형): 보기만(쪽 보기, 흐름 보기). HWPX: 보기 + 본문 문단과 표 칸의 글자 수정 + 굵게, 기울임 + 저장(rhwp exportHwpx).
+// HWP(구형)와 HWPX 모두: 보기 + 본문 문단과 표 칸의 글자 수정 + 서식 + 머리말/꼬리말, 각주, 메모 + 저장(HWP 는 rhwp exportHwp, HWPX 는 exportHwpx).
 // 쪽은 rhwp 가 만든 SVG 를 img(blob URL)로 보인다. img 안의 SVG 는 스크립트와 외부 요청이 실행되지 않는다.
 // 흐름 보기는 rhwp 가 내보낸 HTML(문단, 표)을 sanitize 해서 폰 폭에 맞춰 다시 흘려 보인다.
 import { t } from '../common/i18n.js';
+import { askText, askConfirm } from '../common/ui.js';
+import { fmtRange, cpIndex } from './hwptext.js';
 import { formatSize } from '../common/fileio.js';
 import { sanitizeHtml } from '../common/sanitize.js';
 import { replaceMiddle } from './hwptext.js';
@@ -115,7 +117,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   }
   liveDoc = doc;
   const fmt = doc.getSourceFormat(); // 'hwp' | 'hwpx'
-  const editable = fmt === 'hwpx' && kind === 'hwpx';
+  const editable = (fmt === 'hwpx' || fmt === 'hwp') && fmt === kind;
   let pages = doc.pageCount();
   let tables = findTables(doc);
   let cur = 0;
@@ -130,7 +132,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   const info = el('div', { class: 'fileinfo', id: 'hw-info' }, name + ' | ' + (fmt === 'hwpx' ? 'HWPX' : 'HWP') + ' | ' + t('{n}쪽 | {size}', { n: pages, size: formatSize(bytes.length) }));
   const notice = el('div', { class: 'notice', id: 'hw-notice' });
   notice.textContent = editable
-    ? t('본문 문단과 표 칸의 글자를 고치고 굵게, 기울임을 바꿀 수 있습니다. 그림과 그 밖의 서식은 바꾸지 않습니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.')
+    ? t('본문 문단과 표 칸의 글자와 서식을 고칠 수 있습니다. 입력칸에서 글자 일부를 고른 뒤 서식 단추를 누르면 고른 글자에만 적용됩니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.')
     : t('보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.');
   const first = el('div', { class: 'fileinfo', id: 'hw-first' }, t('한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB). 한 번 받으면 이후에는 연결 없이 열립니다.'));
   // 보기 전환: 쪽 보기(원본 배치) / 흐름 보기(폰 폭에 맞춰 다시 흘림)
@@ -407,10 +409,13 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     if (!sel) { status.textContent = t('고칠 곳을 먼저 눌러 주세요.'); return; }
     if (input.value === sel.text) { status.textContent = t('바뀐 내용이 없습니다.'); return; }
     const r = replaceMiddle(sel.text, input.value);
+    // 입력칸 위치(UTF-16)를 엔진 위치(코드 포인트)로 바꾼다
+    const at = cpIndex(sel.text, r.at);
+    const del = cpIndex(sel.text, r.at + r.del) - at;
     const sid = takeSnap();
     try {
-      if (r.del > 0) JSON.parse(acc.del(doc, sel, r.at, r.del));
-      if (r.ins) JSON.parse(acc.ins(doc, sel, r.at, r.ins));
+      if (del > 0) JSON.parse(acc.del(doc, sel, at, del));
+      if (r.ins) JSON.parse(acc.ins(doc, sel, at, r.ins));
     } catch {
       dropSnap(sid, true);
       status.textContent = t('이 글자를 고치지 못했습니다.');
@@ -428,22 +433,11 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     afterEdit(t('글자를 바꿨습니다.'));
     input.blur();
   }
+  // 아래쪽 굵게/기울임 단추도 리본과 같이 고른 글자(없으면 문단 전체)에 적용한다
   function toggle(prop, btnEl) {
     if (!sel || !sel.text) return;
-    const len = acc.len(doc, sel);
-    const sid = takeSnap();
-    try {
-      const now = !!acc.props(doc, sel, 0)[prop];
-      JSON.parse(acc.format(doc, sel, 0, len, JSON.stringify({ [prop]: !now })));
-      keepSnap(sid);
-    } catch {
-      dropSnap(sid, true);
-      status.textContent = t('서식을 바꾸지 못했습니다.');
-      status.classList.add('err');
-      return;
-    }
+    toggleChar(prop);
     syncFmt();
-    afterEdit(t('{what} 설정을 바꿨습니다(이 문단 전체).', { what: prop === 'bold' ? t('굵게') : t('기울임') }));
     btnEl.focus();
   }
   if (editable) {
@@ -597,15 +591,24 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   }
 
   // ----- 글자, 문단 서식(고른 문단 전체) -----
+  // 입력칸에서 고른 범위(고친 글이 문서와 같을 때만). 없으면 문단 전체.
+  function curRange() {
+    const len = acc.len(doc, sel);
+    if (!input || input.value !== sel.text) return { from: 0, to: len, part: false };
+    return fmtRange(sel.text, input.selectionStart, input.selectionEnd, len);
+  }
   function charFmt(props) {
     if (!sel || !sel.text) { say(t('글자가 있는 문단을 먼저 눌러 주세요.'), true); return; }
-    const len = acc.len(doc, sel);
-    mutate(() => acc.format(doc, sel, 0, len, JSON.stringify(props)), t('서식을 바꿨습니다(이 문단 전체).'), true);
+    const r = curRange();
+    const a = input ? input.selectionStart : null;
+    const b = input ? input.selectionEnd : null;
+    const ok = mutate(() => acc.format(doc, sel, r.from, r.to, JSON.stringify(props)), r.part ? t('고른 글자의 서식을 바꿨습니다.') : t('서식을 바꿨습니다(이 문단 전체).'), true);
+    if (ok && r.part && input) { input.value = sel.text; try { input.setSelectionRange(a, b); } catch { /* 표시만 못 함 */ } }
   }
   function toggleChar(prop) {
     if (!sel || !sel.text) { say(t('글자가 있는 문단을 먼저 눌러 주세요.'), true); return; }
     let now = false;
-    try { now = !!acc.props(doc, sel, 0)[prop]; } catch { /* 모르면 꺼짐 */ }
+    try { now = !!acc.props(doc, sel, curRange().from)[prop]; } catch { /* 모르면 꺼짐 */ }
     charFmt({ [prop]: !now });
   }
   function paraFmt(props) {
@@ -652,7 +655,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     }, pos === 0 ? t('쪽 번호를 뺐습니다.') : t('쪽 번호를 넣었습니다.'));
   }
   function insertPicture() {
-    if (!sel || sel.kind !== 'body') return;
+    if (!sel) return;
     const target = { ...sel };
     const fi = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif', hidden: '' });
     fi.addEventListener('change', async () => {
@@ -675,7 +678,14 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       const wHu = Math.min(nw * 75, 36000); // 96dpi 한 점 = 75 HWPUNIT, 가로는 12.7cm 까지
       const hHu = Math.round((wHu * nh) / nw);
       sel = target;
-      mutate(() => doc.insertPicture(target.sec, target.para, acc.len(doc, target), '[]', data, wHu, hHu, nw, nh, ext, f.name.slice(0, 60)), t('그림을 넣었습니다.'));
+      const desc = f.name.slice(0, 60);
+      if (target.kind === 'cell') {
+        const path = JSON.stringify([{ controlIndex: target.ctrl, cellIndex: target.cell, cellParaIndex: target.cellPara }]);
+        const w = Math.min(wHu, 14000);
+        mutate(() => doc.insertPictureInCell(target.sec, target.para, acc.len(doc, target), path, data, w, Math.round((w * nh) / nw), nw, nh, ext, desc), t('표 칸에 그림을 넣었습니다.'));
+      } else {
+        mutate(() => doc.insertPicture(target.sec, target.para, acc.len(doc, target), '[]', data, wHu, hHu, nw, nh, ext, desc), t('그림을 넣었습니다.'));
+      }
     });
     document.body.appendChild(fi);
     fi.click();
@@ -704,6 +714,72 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     if ((op === 'mergeRight' && c + (sel.cs || 1) >= tb.cols) || (op === 'mergeDown' && r + (sel.rs || 1) >= tb.rows)) { say(t('합칠 칸이 없습니다.'), true); return; }
     const msg = { split: t('칸을 나눴습니다.'), mergeRight: t('칸을 합쳤습니다.'), mergeDown: t('칸을 합쳤습니다.'), delRow: t('행을 지웠습니다.'), delCol: t('열을 지웠습니다.') }[op] || t('표를 고쳤습니다.');
     mutate(run, msg);
+  }
+
+  // ----- 머리말, 꼬리말, 각주, 메모 -----
+  function hfList() {
+    try { return JSON.parse(doc.getHeaderFooterList(0, true, 0)).items || []; } catch { return []; }
+  }
+  const hasHf = (isHeader) => hfList().some((x) => x.sectionIdx === 0 && x.isHeader === isHeader);
+  async function setHeaderFooter(isHeader) {
+    const what = isHeader ? t('머리말') : t('꼬리말');
+    const text = await askText(t('{what} 글자', { what }), { hint: hasHf(isHeader) ? t('지금 {what}을 지우고 새 글로 바꿉니다(모든 쪽).', { what }) : t('모든 쪽 {what}에 넣을 글입니다.', { what }) });
+    if (text === null || !text.trim()) return;
+    mutate(() => {
+      for (let sI = 0; sI < doc.getSectionCount(); sI++) {
+        if (hfList().some((x) => x.sectionIdx === sI && x.isHeader === isHeader && x.applyTo === 0)) {
+          const d = JSON.parse(doc.deleteHeaderFooter(sI, isHeader, 0));
+          if (d.ok === false) return JSON.stringify(d);
+        }
+        const c = JSON.parse(doc.createHeaderFooter(sI, isHeader, 0));
+        if (c.ok === false) return JSON.stringify(c);
+        const r = JSON.parse(doc.insertTextInHeaderFooter(sI, isHeader, 0, 0, 0, text.trim()));
+        if (r.ok === false) return JSON.stringify(r);
+      }
+      return '{"ok":true}';
+    }, t('{what}을 넣었습니다.', { what }));
+  }
+  function removeHeaderFooter(isHeader) {
+    const what = isHeader ? t('머리말') : t('꼬리말');
+    mutate(() => {
+      let r = '{"ok":false}';
+      for (const x of hfList()) if (x.isHeader === isHeader) r = doc.deleteHeaderFooter(x.sectionIdx, isHeader, x.applyTo);
+      return r;
+    }, t('{what}을 지웠습니다.', { what }));
+  }
+  async function insertFootnote() {
+    if (!sel || sel.kind !== 'body' || !sel.text) { say(t('글자가 있는 본문 문단을 먼저 눌러 주세요.'), true); return; }
+    const at = input && input.value === sel.text && Number.isInteger(input.selectionEnd) ? Math.min(cpIndex(sel.text, input.selectionEnd), acc.len(doc, sel)) : acc.len(doc, sel);
+    const target = { ...sel };
+    const text = await askText(t('각주 내용'), { hint: t('고른 자리(커서가 없으면 문단 끝)에 각주 번호를 넣고 쪽 아래에 이 글을 적습니다.') });
+    if (text === null || !text.trim()) return;
+    sel = target;
+    mutate(() => {
+      const r = JSON.parse(doc.insertFootnote(target.sec, target.para, at));
+      if (r.ok === false) return JSON.stringify(r);
+      return doc.insertTextInFootnote(target.sec, r.paraIdx, r.controlIdx, 0, 0, text.trim());
+    }, t('각주를 넣었습니다.'));
+  }
+  function memoList() {
+    try { return JSON.parse(doc.getMemoList()) || []; } catch { return []; }
+  }
+  async function insertMemo() {
+    if (!sel || sel.kind !== 'body' || !sel.text) { say(t('글자가 있는 본문 문단을 먼저 눌러 주세요.'), true); return; }
+    const r = curRange();
+    const target = { ...sel };
+    const text = await askText(t('메모 내용'), { hint: r.part ? t('고른 글자에 메모를 답니다.') : t('이 문단 전체에 메모를 답니다.') });
+    if (text === null || !text.trim()) return;
+    sel = target;
+    mutate(() => doc.insertMemo(target.sec, target.para, r.from, r.to, JSON.stringify({ author: t('모두문서'), text: text.trim() })), t('메모를 넣었습니다.'), true);
+  }
+  async function removeMemo(m) {
+    if (!(await askConfirm(t('이 메모를 지울까요? "{text}"', { text: String(m.text || '').slice(0, 40) })))) return;
+    mutate(() => doc.removeMemo(m.id), t('메모를 지웠습니다.'));
+  }
+  async function editMemo(m) {
+    const text = await askText(t('메모 고치기'), { initial: m.text || '' });
+    if (text === null || !text.trim()) return;
+    mutate(() => doc.setMemoText(m.id, text.trim()), t('메모를 고쳤습니다.'));
   }
 
   // ----- 쪽 설정 -----
@@ -789,11 +865,21 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   }
 
   // ----- 복사, 붙이기(입력칸 기준) -----
+  let lastCopy = null; // 마지막으로 문서 안 복사한 글(서식 그대로 붙이기용)
   async function copy(cut) {
     if (!sel) return;
     const a = input.selectionStart;
     const b = input.selectionEnd;
     const part = a !== b ? input.value.slice(a, b) : input.value;
+    lastCopy = null;
+    if (sel.kind === 'body' && input.value === sel.text && part) {
+      try {
+        const from = a !== b ? cpIndex(sel.text, a) : 0;
+        const to = a !== b ? cpIndex(sel.text, b) : acc.len(doc, sel);
+        const r = JSON.parse(doc.copySelection(sel.sec, sel.para, from, sel.para, to));
+        if (r.ok) lastCopy = part;
+      } catch { /* 글자만 복사 */ }
+    }
     try {
       await navigator.clipboard.writeText(part);
     } catch {
@@ -811,7 +897,20 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   async function paste() {
     if (!sel) return;
     let text = '';
-    try { text = await navigator.clipboard.readText(); } catch { say(t('클립보드를 읽을 수 없습니다. 입력칸에서 Ctrl+V 로 붙여 주세요.'), true); return; }
+    let readOk = true;
+    try { text = await navigator.clipboard.readText(); } catch { readOk = false; }
+    // 문서 안에서 복사한 글이면 서식까지 그대로 붙인다
+    if (lastCopy && sel.kind === 'body' && input.value === sel.text && (!readOk || text === lastCopy)) {
+      let hasClip = false;
+      try { hasClip = doc.hasInternalClipboard(); } catch { /* 없음 */ }
+      if (hasClip) {
+        const at = input.selectionStart ?? input.value.length;
+        mutate(() => doc.pasteInternal(sel.sec, sel.para, Math.min(cpIndex(sel.text, at), acc.len(doc, sel))), t('서식과 함께 붙였습니다.'), true);
+        if (input) input.value = sel.text;
+        return;
+      }
+    }
+    if (!readOk) { say(t('클립보드를 읽을 수 없습니다. 입력칸에서 Ctrl+V 로 붙여 주세요.'), true); return; }
     text = String(text).replace(/\r?\n/g, ' ');
     if (!text) return;
     const a = input.selectionStart ?? input.value.length;
@@ -867,6 +966,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     state: ribbonState, undo, redo, canUndo: () => undoS.length > 0, canRedo: () => redoS.length > 0,
     charFmt, toggleChar, paraFmt, align: (v) => paraFmt({ alignment: v }), indent, splitPara, mergePara,
     insertTable, insertPicture, pageBreak, pageNumber, tableOp, setPage,
+    setHeaderFooter, removeHeaderFooter, hasHf, insertFootnote, insertMemo, removeMemo, editMemo, memoList,
     openFind: () => toggleFind(), findOpen, copy: () => copy(false), cut: () => copy(true), paste,
     setView, view: () => view, zoom: setZoom, go: (d) => { const n = Math.max(0, Math.min(pages - 1, cur + d)); if (n !== cur) { cur = n; renderPage(); touchState(); } }, page: () => cur, pages: () => pages,
   };
@@ -888,20 +988,25 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     canRedo: () => redoS.length > 0,
     onShow() { touchState(); },
     async getSave() {
-      if (!editable) throw new Error(t('HWP 는 저장하지 않습니다'));
-      const { stripRhwpExtras } = await import('./hwpzip.js');
-      const out = await stripRhwpExtras(doc.exportHwpx(), bytes);
+      if (!editable) throw new Error(t('이 문서는 저장할 수 없습니다'));
+      let out;
+      if (fmt === 'hwp') {
+        out = doc.exportHwp();
+      } else {
+        const { stripRhwpExtras } = await import('./hwpzip.js');
+        out = await stripRhwpExtras(doc.exportHwpx(), bytes);
+      }
       // 저장한 파일을 다시 읽어 구역과 쪽 수가 같은지 확인한 뒤에만 내보낸다
       let chk = null;
       try {
         chk = new mod.HwpDocument(out);
-        if (chk.getSectionCount() !== doc.getSectionCount() || chk.pageCount() < 1) throw new Error('verify');
+        if (chk.getSectionCount() !== doc.getSectionCount() || chk.pageCount() < 1 || chk.getSourceFormat() !== fmt) throw new Error('verify');
       } catch {
         throw new Error(t('저장한 파일을 다시 읽어 확인하지 못했습니다. 저장하지 않았습니다.'));
       } finally {
         try { if (chk) chk.free(); } catch { /* 무시 */ }
       }
-      return { bytes: out, mime: 'application/hwp+zip' };
+      return { bytes: out, mime: fmt === 'hwp' ? 'application/x-hwp' : 'application/hwp+zip' };
     },
     // 자동 점검용
     getState() {

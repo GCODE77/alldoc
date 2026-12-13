@@ -622,3 +622,6 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 /* 29단계: 마크다운 미리보기 블록 편집 */
 .md-edit-host { outline: 2px solid #1d4ed8; outline-offset: 2px; border-radius: 3px; background: #f3f7ff; cursor: text; display: inline-block; min-width: 2em; max-width: 100%; }
 .md-edit-host:focus { outline-color: #1d4ed8; }
+
+/* 30단계: PDF 도구 끌어 놓기 표시 */
+.pt-root.pt-drop { outline: 3px dashed var(--accent, #2563eb); outline-offset: -6px; }

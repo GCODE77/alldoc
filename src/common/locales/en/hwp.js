@@ -8,7 +8,6 @@ export default {
   '한글 보기 구성요소를 불러오지 못했습니다. 인터넷에 연결한 뒤 한 번 열어 두면 이후에는 연결 없이 열립니다.': 'Could not load the Hangul viewer component. Connect to the internet and open a file once; after that it works offline.',
   '이 한글 파일을 열지 못했습니다. 암호가 걸렸거나 배포용 문서이거나 손상된 파일일 수 있습니다.': 'Could not open this Hangul file. It may be password-protected, a distribution-only document, or damaged.',
   '{n}쪽 | {size}': '{n} pages | {size}',
-  '본문 문단과 표 칸의 글자를 고치고 굵게, 기울임을 바꿀 수 있습니다. 그림과 그 밖의 서식은 바꾸지 않습니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.': 'You can edit text in body paragraphs and table cells and change bold and italic. Images and other formatting are not changed. Saving rebuilds the file in this app, so it may look slightly different when opened in Hangul. The preview may also differ from Hangul.',
   '보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.': 'View only. It cannot be edited or saved. The preview may look different from Hangul.',
   '한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB). 한 번 받으면 이후에는 연결 없이 열립니다.': 'Hangul files need the internet the first time (about 11MB). After that they open offline.',
   '보기 방식': 'View mode',
@@ -38,7 +37,5 @@ export default {
   '고칠 곳을 먼저 눌러 주세요.': 'Tap what you want to edit first.',
   '이 글자를 고치지 못했습니다.': 'Could not change this text.',
   '서식을 바꾸지 못했습니다.': 'Could not change the formatting.',
-  '{what} 설정을 바꿨습니다(이 문단 전체).': '{what} changed (whole paragraph).',
-  'HWP 는 저장하지 않습니다': 'HWP files cannot be saved',
   '글자를 바꿨습니다.': 'Text changed.',
 };
