@@ -4,6 +4,7 @@
 // 화면 쪽은 글상자 전체를 다시 쓰지 않고 이 범위만 execCommand('insertText') 로 바꾼다(브라우저의 실행취소 기록 유지).
 // 원본의 건드리지 않은 부분은 한 글자도 바뀌지 않는다.
 import { t } from '../common/i18n.js';
+import { changeCase } from '../ribbon/textops.js';
 
 export function applyEdit(text, ed) {
   return text.slice(0, ed.from) + ed.insert + text.slice(ed.to);
@@ -249,4 +250,38 @@ export function stats(text) {
   const s = String(text);
   const words = (s.match(/[\p{L}\p{N}_]+/gu) || []).length;
   return { chars: [...s.replace(/\s/g, '')].length, words, lines: s ? s.split('\n').length : 0 };
+}
+
+// ---- 34C 리본 보강 ----
+// 커서 자리(고른 글이 있으면 그 자리)에 글 넣기
+export function insertAt(text, s, e, str) {
+  [s, e] = clampSel(text, s, e);
+  const ins = String(str == null ? '' : str);
+  return { from: s, to: e, insert: ins, selStart: s + ins.length, selEnd: s + ins.length };
+}
+// 줄 들여쓰기(dir 1: 줄 앞에 공백 2칸, -1: 줄 앞 공백 최대 2칸 또는 탭 1개 빼기). 빈 줄은 그대로.
+export function indentLines(text, s, e, dir) {
+  return mapLines(text, s, e, (lines) => lines.map((l) => {
+    if (!l.trim()) return l;
+    if (dir > 0) return '  ' + l;
+    return l.replace(/^(\t| {1,2})/, '');
+  }));
+}
+// 고른 글의 대/소문자 바꾸기(고른 글이 없으면 null)
+export function changeCaseEdit(text, s, e, mode) {
+  [s, e] = clampSel(text, s, e);
+  if (e <= s) return null;
+  const ins = changeCase(text.slice(s, e), mode, s > 0 ? text[s - 1] : '');
+  return { from: s, to: e, insert: ins, selStart: s, selEnd: e };
+}
+// 모두 바꾸기: 첫 일치부터 마지막 일치까지만 바꾸는 편집 서술자(바깥 글은 그대로). 일치가 없으면 null. count 도 돌려준다.
+export function replaceAllEdit(text, find, rep) {
+  if (!find) return null;
+  const first = text.indexOf(find);
+  if (first < 0) return null;
+  const last = text.lastIndexOf(find) + find.length;
+  const mid = text.slice(first, last);
+  const parts = mid.split(find);
+  const insert = parts.join(String(rep == null ? '' : rep));
+  return { from: first, to: last, insert, selStart: first, selEnd: first + insert.length, count: parts.length - 1 };
 }

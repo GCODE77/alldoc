@@ -344,3 +344,9 @@
 ## 33단계: AI 공급자 추가 [Opus · default]
 * 오너 승인(2026-12-13). CSP 예외를 OpenAI, Gemini, OpenRouter, localhost:11434 로 넓힘. 결과는 reports/stage33_providers.md.
 
+
+## 34단계: 확장자 지원 확대, PDF 편집 보강, 리본 보강 (오너 지시 2026-12-13)
+* 34A 형식: .xls 열기(엑셀로 변환, 저장은 .xlsx), .json(텍스트 편집기), .dio, .drawio.svg, .drawio.png 열기·같은 형식 저장, .vsdx 가져오기, .twd 가져오기(.xmind 로 저장), .whiteboard 열기·저장, XMind 8 열기 여부 확인.
+* 34B PDF: 쪽 위 글 고치기(덮고 새 글), 그림 끌어 놓기(JPG/PNG/WebP/GIF/BMP), 스캔 PDF 글자 인식(OCR, 기기 안), Word/Excel/PowerPoint 로 변환.
+* 34C 리본: 참고 앱 화면을 보고 워드, PPT, 한글, 마크다운, HTML 편집 도구를 실제로 동작하는 것만 늘린다.
+* 원칙: 새 의존성은 허용 라이선스만, 외부 요청 0, 원본 덮어쓰기 없음, 잃는 요소는 저장 전에 알림, 기능마다 시험.

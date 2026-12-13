@@ -30,3 +30,24 @@ for (const [title, p] of [['cmaps', 'cmaps/LICENSE'], ['standard_fonts Foxit (PD
 fs.writeFileSync(path.join(root, 'src/assets/licenses/pdfjs-assets.LICENSE'), lic);
 
 console.log('pdf.js 자산', files, '개', bytes, '바이트 -> public/pdfjs');
+
+// 34B: 글자 인식(OCR) 자산. tesseract.js 작업자, 엔진(LSTM 전용 wasm 내장 .wasm.js 2종: SIMD, 일반), 한국어, 영어 학습 자료(best_int, gz)를
+// public/tesseract/ 로 복사한다. 앱은 이 같은 출처 경로만 읽는다(CDN 금지). 서비스 워커 미리 캐시에서는 빠진다(vite.config.js).
+{
+  const tOut = path.join(pub, 'tesseract');
+  fs.rmSync(tOut, { recursive: true, force: true });
+  fs.mkdirSync(tOut, { recursive: true });
+  const nm = path.join(root, 'node_modules');
+  let tb = 0;
+  for (const [from, to] of [
+    ['tesseract.js/dist/worker.min.js', 'worker.min.js'],
+    ['tesseract.js-core/tesseract-core-simd-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js'],
+    ['tesseract.js-core/tesseract-core-lstm.wasm.js', 'tesseract-core-lstm.wasm.js'],
+    ['@tesseract.js-data/kor/4.0.0_best_int/kor.traineddata.gz', 'kor.traineddata.gz'],
+    ['@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', 'eng.traineddata.gz'],
+  ]) {
+    fs.copyFileSync(path.join(nm, from), path.join(tOut, to));
+    tb += fs.statSync(path.join(tOut, to)).size;
+  }
+  console.log('글자 인식 자산 5개', tb, '바이트 -> public/tesseract');
+}

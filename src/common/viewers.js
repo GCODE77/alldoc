@@ -16,11 +16,19 @@ export const VIEWERS = {
   hwp: async (container, ctx) => (await import('../hwp/hwpview.js')).mountHwp(container, ctx, 'hwp'),
   docx: async (container, ctx) => (await import('../docx/docxview.js')).mountDocx(container, ctx), // 26단계: 워드 편집기(읽을 수 없는 구조는 docxlegacy.js 로)
   epub: async (container, ctx) => (await import('../epub/epubview.js')).mountEpub(container, ctx),
-  xmind: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
+  xmind: async (container, ctx) => (await import('../mindmap/mmimport.js')).mountXmindAny(container, ctx), // 34A: 구형 XMind 8 은 새 형식으로 바꿔 연다
   mm: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   opml: async (container, ctx) => (await import('../mindmap/mmview.js')).mountMindmap(container, ctx),
   drawio: async (container, ctx) => (await import('../diagram/drawioview.js')).mountDrawio(container, ctx),
   mermaid: async (container, ctx) => (await import('../diagram/mermaidview.js')).mountMermaid(container, ctx),
   excalidraw: async (container, ctx) => (await import('../whiteboard/wbview.js')).mountWhiteboard(container, ctx),
+  // 34A단계: 다른 형식을 바꿔 열거나 변형 형식을 여는 뷰어
+  xls: async (container, ctx) => (await import('../xlsx/xlsimport.js')).mountXls(container, ctx),
+  json: async (container, ctx) => (await import('../txt/jsonview.js')).mountJson(container, ctx),
+  drawiosvg: async (container, ctx) => (await import('../diagram/drawiowrap.js')).mountDrawioImage(container, ctx, 'svg'),
+  drawiopng: async (container, ctx) => (await import('../diagram/drawiowrap.js')).mountDrawioImage(container, ctx, 'png'),
+  vsdx: async (container, ctx) => (await import('../diagram/drawiowrap.js')).mountVsdx(container, ctx),
+  twd: async (container, ctx) => (await import('../mindmap/mmimport.js')).mountTwd(container, ctx),
+  whiteboard: async (container, ctx) => (await import('../whiteboard/wbimport.js')).mountWhiteboardFile(container, ctx),
   pptx: async (container, ctx) => (await import('../pptx/pptxedit.js')).mountPptx(container, ctx), // 27단계: 슬라이드 편집기(읽을 수 없는 구조는 pptxview.js 로)
 };

@@ -3,7 +3,7 @@
 import { getAttr, localName, elChildren, textOf } from '../mindmap/xmlmini.js';
 import { child, userError, T, resolvePath } from './deck.js';
 import { renderSlide, prepareMedia, renderText, slideCtx } from './render.js';
-import { parseTxBody, rebuild, commit, applyRunProps, allRange, setParaProp, paraLen, readPPr, newTxBody } from './text.js';
+import { parseTxBody, rebuild, commit, applyRunProps, allRange, setParaProp, paraLen, readPPr, newTxBody, changeRunCase } from './text.js';
 import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName } from './shapes.js';
 import { fillOf, lineOf } from './dml.js';
 import { computeSnap, clampZoom, nextPreset, prevPreset } from './slidesize.js';
@@ -952,6 +952,17 @@ export function createEditor(host, deck, hooks) {
     arrange(how) { if (!sel.length) return false; return exec(() => { const els = how === 'front' || how === 'forward' ? [...sel].sort((a, b) => selectedXmlIndex(b) - selectedXmlIndex(a)) : [...sel].sort((a, b) => selectedXmlIndex(a) - selectedXmlIndex(b)); for (const el of els) zOrder(part(), el, how); }, { sel }); },
     align2: alignSel,
     flip(axis) { return exec(() => { for (const el of sel) { const f = frameOf(el); if (f) setXfrm(el, { x: f.x, y: f.y, cx: f.cx, cy: f.cy, ...(axis === 'h' ? { flipH: !f.flipH } : { flipV: !f.flipV }) }); } part().touch(); }, { sel }); },
+    rotateLeft90() { return exec(() => { for (const el of sel) { const f = frameOf(el); if (f) setXfrm(el, { x: f.x, y: f.y, cx: f.cx, cy: f.cy, rot: (f.rot + 270) % 360 }); } part().touch(); }, { sel }); },
+    // 34C: 대/소문자 바꾸기(글 편집 중이면 고른 글자, 아니면 고른 개체의 모든 글), 글 편집 중 커서 자리에 글 넣기
+    changeCase(mode) { return applyText((m, rng) => { changeRunCase(m, rng.from, rng.to, mode); }); },
+    insertText(txt) {
+      if (!edit || !txt) { if (toast) toast(t('글상자 안을 눌러 글을 고치는 중에만 넣을 수 있습니다.'), true); return false; }
+      edit.container.focus();
+      try { document.execCommand('insertText', false, String(txt)); } catch { /* 무시 */ }
+      edit.changed = true;
+      return true;
+    },
+    editing: () => !!edit,
     rotate90() { return exec(() => { for (const el of sel) { const f = frameOf(el); if (f) setXfrm(el, { x: f.x, y: f.y, cx: f.cx, cy: f.cy, rot: (f.rot + 90) % 360 }); } part().touch(); }, { sel }); },
     deleteShapes() { if (!sel.length) return false; const del = [...sel]; return exec(() => { for (const el of del) removeShape(part(), el); }, { sel: [] }); },
     // 삽입

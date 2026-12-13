@@ -2,6 +2,7 @@
 // 항목 형식은 ribbon/ribboncore.js 설명을 따른다. H 는 hwpview.js 가 만드는 명령 모음이다.
 import { FONT_SIZES } from '../docx/fontsizes.js';
 import { N_, t } from '../common/i18n.js';
+import { caseMenuItems, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 
 // 용지(세로 기준 HWPUNIT, 1/7200 인치). 가로는 landscape 표시로 돌린다(rhwp 가 폭과 높이를 바꿔 그린다).
 export const PAPERS = {
@@ -111,7 +112,14 @@ export function buildHwpRibbon(H) {
       { label: t('굵게'), icon: 'B', run: () => H.toggleChar('bold'), active: () => st().bold, small: true, disabled: noSel },
       { label: t('기울임'), icon: 'I', run: () => H.toggleChar('italic'), active: () => st().italic, small: true, disabled: noSel },
       { label: t('밑줄'), icon: 'U', run: () => H.toggleChar('underline'), active: () => st().underline, small: true, disabled: noSel },
+      { label: t('크게'), icon: 'A▲', run: () => H.sizeStep(1), small: true, disabled: noSel, title: t('글자 크게') },
+      { label: t('작게'), icon: 'A▼', run: () => H.sizeStep(-1), small: true, disabled: noSel, title: t('글자 작게') },
+      { label: t('취소선'), icon: 'S̶', run: () => H.toggleChar('strikethrough'), active: () => st().strike, small: true, disabled: noSel },
+      { label: t('위 첨자'), icon: 'x²', run: () => H.charFmt({ superscript: !st().sup, subscript: false }), active: () => st().sup, small: true, disabled: noSel },
+      { label: t('아래 첨자'), icon: 'x₂', run: () => H.charFmt({ subscript: !st().sub, superscript: false }), active: () => st().sub, small: true, disabled: noSel },
       { kind: 'color', label: t('글자 색'), icon: 'A', defaultColor: '#ff0000', color: () => st().color, run: (c) => H.charFmt({ textColor: c || '#000000' }), noneLabel: t('자동(검정)'), disabled: noSel },
+      { kind: 'color', label: t('형광펜'), icon: '🖍', defaultColor: '#ffff00', color: () => st().shade, run: (c) => H.charFmt({ shadeColor: c || '#ffffff' }), noneLabel: t('형광펜 없음'), disabled: noSel, title: t('글자 음영 색') },
+      { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', items: caseMenuItems((m) => H.changeCase(m)), small: true, disabled: noSel, title: t('입력칸에서 고른 영문 글자의 대/소문자를 바꿉니다') },
     ], row: true },
     { tab: fmt, group: t('문단 모양'), items: [
       alignBtn('왼쪽 맞춤', '⬅', 'left'),
@@ -130,6 +138,10 @@ export function buildHwpRibbon(H) {
     ] },
     { tab: inp, group: t('그림'), items: [
       { label: t('그림'), icon: '🖼', run: () => H.insertPicture(), disabled: noSel, title: t('PNG, JPEG, GIF 그림 넣기(본문 문단 끝 또는 고른 표 칸)') },
+    ] },
+    { tab: inp, group: t('기호'), items: [
+      { kind: 'menu', label: t('날짜/시간'), icon: '📅', items: dateMenuItems((x) => H.insertString(x)), disabled: noSel, title: t('입력칸의 커서 자리에 날짜나 시각을 넣습니다') },
+      { kind: 'menu', label: t('자주 쓰는 기호'), icon: '※', grid: 8, items: symbolMenuItems((x) => H.insertString(x)), disabled: noSel, title: t('입력칸의 커서 자리에 기호를 넣습니다') },
     ] },
     { tab: inp, group: t('주석'), items: [
       { label: t('각주'), icon: '¹', run: () => H.insertFootnote(), disabled: noBody, title: t('커서 자리에 각주 번호를 넣고 쪽 아래에 내용을 적습니다') },

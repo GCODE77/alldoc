@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const ORIGIN = 'app://alldoc';
 const MAX_OPEN_BYTES = 50 * 1024 * 1024; // 앱의 DEFAULT_MAX_BYTES 와 같게
-const EXTS = ['hwp', 'hwpx', 'pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'html', 'epub', 'xmind', 'mm', 'opml', 'drawio', 'mmd', 'excalidraw'];
+const EXTS = ['hwp', 'hwpx', 'pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'html', 'epub', 'xmind', 'mm', 'opml', 'drawio', 'mmd', 'excalidraw', 'xls', 'json', 'dio', 'vsdx', 'twd', 'whiteboard'];
 const ko = /^ko/i.test(app.getLocale() || '');
 const L = ko
   ? { leave: '나가기', stay: '취소', msg: '저장하지 않은 변경이 있습니다. 그래도 닫으시겠습니까?', saveTitle: '다른 이름으로 저장', all: '모든 파일' }
@@ -31,7 +31,7 @@ const pending = []; // 화면이 준비되기 전에 들어온 파일
 
 function isOpenable(p) {
   const ext = path.extname(p).slice(1).toLowerCase();
-  return EXTS.includes(ext);
+  return EXTS.includes(ext) || /\.drawio\.(svg|png)$/i.test(p);
 }
 // 명령줄 인자에서 열 파일 경로만 고른다(옵션과 앱 경로는 제외, 존재하는 파일, 지원 확장자만)
 function filesFromArgv(argv, workDir) {

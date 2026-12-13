@@ -9,5 +9,5 @@ const run = (args, env) => {
   if (r.status) process.exit(r.status);
 };
 run([path.join(root, 'scripts/prepare_assets.mjs')], {});
-run([path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], { APK_BUILD: '1', BASE_PATH: '', OUT_DIR: 'dist' });
+run(['--max-old-space-size=6144', path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], { APK_BUILD: '1', BASE_PATH: '', OUT_DIR: 'dist' });
 run([path.join(root, 'node_modules/@capacitor/cli/bin/capacitor'), 'sync', 'android'], {});

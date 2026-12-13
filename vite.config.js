@@ -27,6 +27,9 @@ function swPlugin() {
         [/[\/]src[\/]common[\/]viewers\.js$/, /[\/]src[\/]docx[\/]docxview\.js$/],
         // 27단계: 슬라이드 편집기(pptx)도 지연 전용
         [/[\/]src[\/]common[\/]viewers\.js$/, /[\/]src[\/]pptx[\/]pptxedit\.js$/],
+        // 34A단계: SheetJS(구형 엑셀 .xls, 씽크와이즈 .twd 를 열 때만)도 지연 전용
+        [/[\/]src[\/]xlsx[\/]xlsimport\.js$/, /[\/]src[\/]common[\/]sheetjs\.js$/],
+        [/[\/]src[\/]mindmap[\/]thinkwise\.js$/, /[\/]src[\/]common[\/]sheetjs\.js$/],
       ];
       const roots = new Set();
       for (const [holderRe, rootRe] of groups) {
@@ -71,6 +74,8 @@ function swPlugin() {
         }
       };
       walk(outDir);
+      // 34B: 글자 인식(OCR) 자산(public/tesseract, 약 12MB)은 처음 인식할 때 받아 캐시한다(미리 캐시 제외, 지연 목록에 넣음).
+      for (const f of list) if (f.startsWith('tesseract/')) lazyOnly.add(f);
       // rhwp wasm(약 29MB)은 한글 파일을 처음 열 때 받아 캐시한다(서비스 워커 fetch 에서 저장). 설치 때 받는 양을 늘리지 않는다.
       const files = list.filter((f) => f !== 'sw.js' && !f.startsWith('_t/') && !/(^|\/)rhwp_bg[^/]*\.wasm$/.test(f) && !lazyOnly.has(f)).sort();
       const h = crypto.createHash('sha256');

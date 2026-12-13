@@ -1,6 +1,7 @@
 // 슬라이드 글 모델(27단계): txBody(a:p, a:r, a:br, a:fld)를 편집용 모델로 읽고, 글자 서식/문단 서식 연산을 적용한 뒤 바뀐 문단만 XML 로 되돌린다.
 // 바뀌지 않은 문단은 원래 요소를 그대로 둔다. 모르는 자식이 있는 문단이 있으면 editable=false(그대로 보존, 편집 안 함). DOM 에 의존하지 않는다.
 import { serializeXml, getAttr, setAttr, elChildren, localName, escapeText, parseXml } from '../mindmap/xmlmini.js';
+import { changeCase } from '../ribbon/textops.js';
 
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 const kids = (el, n) => (el ? elChildren(el, n) : []);
@@ -184,6 +185,32 @@ export function applyRunProps(model, from, to, props) {
     for (const [k, v] of Object.entries(props)) setRPrProp(rPr, k, v);
   }
   for (const p of model.paras) normalize(p);
+}
+// 34C: 범위 안 글자의 대/소문자만 바꾼다(글자 수가 같아 조각을 나누지 않고 제자리에서 고친다). 바꾼 조각 수를 돌려준다.
+export function changeRunCase(model, from, to, mode) {
+  let n = 0;
+  let prev = '';
+  for (let pi = from.p; pi <= to.p; pi++) {
+    const para = model.paras[pi];
+    if (!para) continue;
+    const s = pi === from.p ? from.o : 0;
+    const e = pi === to.p ? to.o : paraLen(para);
+    let pos = 0;
+    for (const it of para.items) {
+      const len = itemLen(it);
+      const a = pos;
+      pos += len;
+      if (it.k !== 'r' || e <= a || s >= a + len) continue;
+      const c1 = Math.max(0, s - a);
+      const c2 = Math.min(len, e - a);
+      const mid = changeCase(it.text.slice(c1, c2), mode, c1 > 0 ? it.text[c1 - 1] : prev);
+      prev = it.text.slice(c1, c2).slice(-1) || prev;
+      const next = it.text.slice(0, c1) + mid + it.text.slice(c2);
+      if (next !== it.text) { it.text = next; n++; }
+    }
+    prev = '\n';
+  }
+  return n;
 }
 export const allRange = (model) => ({ from: { p: 0, o: 0 }, to: { p: model.paras.length - 1, o: paraLen(model.paras[model.paras.length - 1]) } });
 

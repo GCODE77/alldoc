@@ -1,6 +1,6 @@
 // PDF 뷰어와 편집 도구 (1단계). 보기는 pdf.js, 저장은 pdf-lib(src/pdf/save.js).
 // 편집 항목은 PDF 좌표(포인트)로 보관하고, 화면에는 쪽마다 겹쳐 놓은 DOM 층(overlay)으로 보여 준다.
-import { t } from '../common/i18n.js';
+import { t, N_ } from '../common/i18n.js';
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
@@ -10,6 +10,7 @@ import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
 import { askText as askLine } from '../common/ui.js';
+import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from './edit34.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -133,6 +134,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     memo: t('메모를 달 곳을 터치하세요'),
     signature: t('서명할 곳을 터치하세요'),
     delete: t('지울 항목을 터치하세요'),
+    edittext: t('고칠 글 조각(파란 상자)을 터치하세요. 옛 글은 흰 상자로 덮고 새 글을 그 위에 씁니다'),
   };
   for (const [key, label] of toolDefs) {
     const b = el('button', { type: 'button', id: 'tool-' + key, class: 'pdf-toolbar-dup', 'aria-pressed': 'false' }, label);
@@ -362,6 +364,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     for (const [k, b] of Object.entries(toolButtons)) b.setAttribute('aria-pressed', k === tl ? 'true' : 'false');
     wrap.className = tl ? 'tool-' + tl : '';
     hint.textContent = tl ? HINTS[tl] : t('도구를 고르면 사용법이 여기에 나옵니다');
+    paintRunBoxes();
     ribbonRefresh();
   }
 
@@ -453,10 +456,25 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         node.src = it.dataUrl;
         const p = toPx(i, it.x, it.yTop);
         node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${it.width * s}px;height:${it.height * s}px`;
+      } else if (it.type === 'replace') {
+        node = el('div', { class: 'pdf-item item-replace', title: t('고친 글(덮어쓰기)') });
+        node.textContent = it.text;
+        const [x1, y1, x2, y2] = it.cover;
+        const p = toPx(i, Math.min(x1, x2), Math.max(y1, y2));
+        node.style.cssText = `left:${p.left}px;top:${p.top}px;min-width:${Math.abs(x2 - x1) * s}px;height:${Math.abs(y2 - y1) * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${Math.abs(y2 - y1) * s}px;outline:1px dashed #2563eb;font-family:sans-serif`;
+      } else if (it.type === 'image') {
+        node = el('img', { class: 'pdf-item item-image', alt: t('그림') });
+        node.src = it.url;
+        const p = toPx(i, it.x, it.yTop);
+        node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${it.width * s}px;height:${it.height * s}px;outline:1px dashed #2563eb;touch-action:none;cursor:move`;
+        attachImageDrag(node, it);
+      } else if (it.type === 'ocrtext') {
+        continue; // 보이지 않는 글자 층(저장할 때 기록)
       }
       node.dataset.id = String(it.id);
       ov.appendChild(node);
     }
+    if (tool === 'edittext') paintRuns(i);
   }
 
   function addItem(it) {
@@ -529,7 +547,23 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       }
       if (d.moved) return; // 스크롤이나 끌기는 배치로 보지 않는다
       const at = toPdf(i, d.px, d.py);
-      if (tool === 'text') {
+      if (tool === 'edittext') {
+        const runs = await runsOf(i);
+        const y = at.yTop;
+        const run = runs.find((r) => at.x >= r.cover[0] && at.x <= r.cover[2] && y >= r.cover[1] && y <= r.cover[3]);
+        if (!run) {
+          hint.textContent = t('그 자리에 고칠 수 있는 글이 없습니다. 파란 상자 안을 터치하세요.');
+          return;
+        }
+        const prev = items.find((x) => x.type === 'replace' && x.page === i && x.runIdx === run.idx);
+        const r = await askText({ title: t('글 고치기 (덮어쓰기)'), initial: prev ? prev.text : run.str });
+        if (r == null) return;
+        if (prev) {
+          prev.text = r.replace(/[\r\n]+/g, ' ');
+          renderItems(i);
+          changed();
+        } else addItem({ ...replaceItem(i, run, r), runIdx: run.idx });
+      } else if (tool === 'text') {
         const r = await askText({ title: t('텍스트 추가'), withSize: true });
         if (r) addItem({ type: 'text', page: i, x: at.x, yTop: at.yTop, size: r.size, text: r.text });
       } else if (tool === 'memo') {
@@ -560,6 +594,279 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     });
   }
 
+  // ----- 34B 글 고치기(덮고 새 글) -----
+  const runCache = new Map();
+  async function runsOf(i) {
+    if (!runCache.has(i)) {
+      let list = [];
+      try {
+        if (pageInfos[i].rotate === 0) list = editableRuns((await pageInfos[i].page.getTextContent()).items);
+      } catch {
+        list = [];
+      }
+      runCache.set(i, list);
+    }
+    return runCache.get(i);
+  }
+  async function paintRuns(i) {
+    const ov = pageEls[i].querySelector('.pdf-overlay');
+    ov.querySelectorAll('.pdf-run-box').forEach((n) => n.remove());
+    if (tool !== 'edittext') return;
+    const runs = await runsOf(i);
+    if (tool !== 'edittext') return;
+    const s = scaleOf();
+    ov.querySelectorAll('.pdf-run-box').forEach((n) => n.remove());
+    for (const r of runs) {
+      const b = el('div', { class: 'pdf-run-box', 'aria-hidden': 'true' });
+      const p = toPx(i, r.cover[0], r.cover[3]);
+      b.style.cssText = `position:absolute;left:${p.left}px;top:${p.top}px;width:${(r.cover[2] - r.cover[0]) * s}px;height:${(r.cover[3] - r.cover[1]) * s}px;border:1px solid rgba(37,99,235,.7);background:rgba(37,99,235,.08);pointer-events:none`;
+      ov.insertBefore(b, ov.firstChild);
+    }
+  }
+  function paintRunBoxes() {
+    pageEls.forEach((pe, i) => {
+      if (tool === 'edittext') {
+        const r = pe.getBoundingClientRect();
+        if (r.bottom > -800 && r.top < window.innerHeight + 800) paintRuns(i);
+      } else pe.querySelectorAll('.pdf-run-box').forEach((n) => n.remove());
+    });
+  }
+
+  // ----- 34B 그림 넣기(끌어 놓기, 리본 단추), 옮기기, 크기 바꾸기 -----
+  async function imageFromFile(file) {
+    if (file.size > MAX_IMAGE_BYTES) throw Object.assign(new Error('big'), { userMessage: t('그림 파일이 너무 큽니다(최대 30MB).') });
+    let bytes = new Uint8Array(await file.arrayBuffer());
+    let kind = sniffImage(bytes);
+    if (!kind) throw Object.assign(new Error('type'), { userMessage: t('넣을 수 없는 그림 형식입니다. JPG, PNG, WebP, GIF, BMP만 됩니다.') });
+    let bmp;
+    try {
+      bmp = await createImageBitmap(new Blob([bytes]));
+    } catch {
+      throw Object.assign(new Error('decode'), { userMessage: t('그림을 읽지 못했습니다. 파일이 손상되었을 수 있습니다.') });
+    }
+    const w = bmp.width, h = bmp.height;
+    if (kind !== 'png' && kind !== 'jpg') {
+      // WebP, GIF(첫 장면), BMP 는 캔버스로 그려 PNG 로 바꾼다
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      c.getContext('2d').drawImage(bmp, 0, 0);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+      if (!blob) throw Object.assign(new Error('png'), { userMessage: t('그림을 바꾸지 못했습니다.') });
+      bytes = new Uint8Array(await blob.arrayBuffer());
+      kind = 'png';
+    }
+    if (bmp.close) bmp.close();
+    return { bytes, format: kind, w, h };
+  }
+  async function insertImages(files, pageIndex, at) {
+    let n = 0;
+    for (const f of files) {
+      try {
+        const img = await imageFromFile(f);
+        const i = pageIndex;
+        if (pageInfos[i].rotate !== 0) {
+          hint.textContent = t('회전된 쪽에는 그림을 넣을 수 없습니다.');
+          return;
+        }
+        const v = pageInfos[i].view;
+        const pw = v[2] - v[0], ph = v[3] - v[1];
+        const sz = fitImage(img.w, img.h, pw, ph);
+        let x = at ? at.x : v[0] + (pw - sz.width) / 2;
+        let yTop = at ? at.yTop : v[3] - (ph - sz.height) / 2;
+        x = Math.min(Math.max(v[0], x), v[2] - sz.width) + n * 12;
+        yTop = Math.max(Math.min(v[3], yTop), v[1] + sz.height) - n * 12;
+        const url = URL.createObjectURL(new Blob([img.bytes], { type: img.format === 'jpg' ? 'image/jpeg' : 'image/png' }));
+        addItem({ type: 'image', page: i, x, yTop, width: sz.width, height: sz.height, bytes: img.bytes, format: img.format, url });
+        n++;
+      } catch (e) {
+        const m = (e && e.userMessage) || t('그림을 넣지 못했습니다.');
+        hint.textContent = m;
+        if (toast) toast(m, true);
+      }
+    }
+    if (n) hint.textContent = t('그림 {n}개를 넣었습니다. 끌어서 옮기고, 오른쪽 아래 모서리를 끌어 크기를 바꾸세요. 저장해야 PDF에 들어갑니다.', { n });
+  }
+  const imgInput = el('input', { type: 'file', accept: IMAGE_ACCEPT, multiple: '', id: 'pdf-image-input', 'aria-label': t('그림 넣기') });
+  imgInput.hidden = true;
+  wrap.appendChild(imgInput);
+  imgInput.addEventListener('change', () => {
+    const files = [...(imgInput.files || [])];
+    imgInput.value = '';
+    if (files.length) insertImages(files, currentPage(), null);
+  });
+  pagesEl.addEventListener('dragover', (e) => {
+    if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  });
+  pagesEl.addEventListener('drop', (e) => {
+    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name));
+    if (!files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pe = e.target.closest && e.target.closest('.pdf-page');
+    const i = pe ? Number(pe.dataset.page) : currentPage();
+    let at = null;
+    if (pe) {
+      const r = pe.getBoundingClientRect();
+      at = toPdf(i, e.clientX - r.left, e.clientY - r.top);
+    }
+    insertImages(files, i, at);
+  });
+  // 그림 항목: 도구를 고르지 않은 상태에서 끌면 옮기고, 오른쪽 아래 20px 안에서 끌면 비율을 지키며 크기를 바꾼다
+  function attachImageDrag(node, it) {
+    node.draggable = false;
+    node.addEventListener('pointerdown', (e) => {
+      if (tool) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const s = scaleOf();
+      const r = node.getBoundingClientRect();
+      const resize = e.clientX > r.right - 20 && e.clientY > r.bottom - 20;
+      const st = { x: e.clientX, y: e.clientY, ix: it.x, iy: it.yTop, w: it.width, h: it.height };
+      try { node.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 */ }
+      const move = (ev) => {
+        const dx = (ev.clientX - st.x) / s, dy = (ev.clientY - st.y) / s;
+        if (resize) {
+          const k = Math.max(0.05, (st.w + dx) / st.w);
+          it.width = Math.max(8, st.w * k);
+          it.height = Math.max(8, st.h * k);
+          node.style.width = it.width * s + 'px';
+          node.style.height = it.height * s + 'px';
+        } else {
+          it.x = st.ix + dx;
+          it.yTop = st.iy - dy;
+          const p = toPx(it.page, it.x, it.yTop);
+          node.style.left = p.left + 'px';
+          node.style.top = p.top + 'px';
+        }
+      };
+      const up = () => {
+        node.removeEventListener('pointermove', move);
+        node.removeEventListener('pointerup', up);
+        node.removeEventListener('pointercancel', up);
+        changed();
+      };
+      node.addEventListener('pointermove', move);
+      node.addEventListener('pointerup', up);
+      node.addEventListener('pointercancel', up);
+    });
+  }
+
+  // ----- 34B 글자 인식(OCR, 기기 안) -----
+  const ocrExtra = new Map(); // 쪽 -> pdf.js 모양 글 조각(찾기, 변환에 씀)
+  const ocrTexts = new Map(); // 쪽 -> 인식한 글
+  let ocrBusy = false;
+  async function runOcr(which) {
+    if (ocrBusy) return;
+    ocrBusy = true;
+    ribbonRefresh();
+    const list = which === 'all' ? pageInfos.map((_, i) => i) : [currentPage()];
+    let done = 0, skipped = 0;
+    try {
+      const { recognizeCanvas } = await import('./ocr.js');
+      for (const i of list) {
+        if (ocrTexts.has(i)) { skipped++; continue; }
+        if (which === 'all') {
+          const pt = await pageTextOf(i).catch(() => null);
+          if (pt && pt.text.replace(/\s/g, '').length > 20) { skipped++; continue; }
+        }
+        hint.textContent = t('글자 인식 중... {i} / {n}쪽 (처음에는 인식 자료 약 12MB를 불러옵니다)', { i: i + 1, n: pdf.numPages });
+        const pi = pageInfos[i];
+        const vp0 = pi.page.getViewport({ scale: 1 });
+        const sc = Math.min(4, 2400 / Math.max(1, vp0.width));
+        const vp = pi.page.getViewport({ scale: sc, rotation: 0 });
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.floor(vp.width));
+        c.height = Math.max(1, Math.floor(vp.height));
+        const g = c.getContext('2d');
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, c.width, c.height);
+        await pi.page.render({ canvasContext: g, viewport: vp }).promise;
+        const r = await recognizeCanvas(c, { scale: sc, view: pi.view });
+        c.width = 0;
+        c.height = 0;
+        ocrTexts.set(i, r.text);
+        if (r.words.length) {
+          ocrExtra.set(i, wordsAsTextItems(r.words));
+          if (pi.rotate === 0) addItem({ type: 'ocrtext', page: i, words: r.words });
+        }
+        textCache.delete(i);
+        done++;
+      }
+      const chars = [...ocrTexts.values()].join('').replace(/\s/g, '').length;
+      hint.textContent = t('글자 인식을 마쳤습니다: {done}쪽 인식, {skip}쪽 건너뜀, {chars}자. 저장하면 PDF 안에서 찾기, 선택, 복사가 됩니다.', { done, skip: skipped, chars });
+      if (toast) toast(hint.textContent);
+      if (done) await showOcrText();
+    } catch (e) {
+      hint.textContent = t('글자 인식에 실패했습니다: {msg}', { msg: String((e && e.message) || e).slice(0, 120) });
+      if (toast) toast(hint.textContent, true);
+    } finally {
+      ocrBusy = false;
+      ribbonRefresh();
+    }
+  }
+  const allOcrText = () => [...ocrTexts.entries()].sort((a, b) => a[0] - b[0]).map(([i, x]) => t('[{n}쪽]', { n: i + 1 }) + '\n' + x).join('\n\n');
+  async function showOcrText() {
+    await askText({ title: t('인식한 글 (골라서 복사할 수 있습니다)'), initial: allOcrText(), readOnly: true });
+  }
+  async function copyOcrText() {
+    try {
+      await navigator.clipboard.writeText(allOcrText());
+      if (toast) toast(t('인식한 글을 복사했습니다.'));
+    } catch {
+      await showOcrText();
+    }
+  }
+
+  // ----- 34B 워드, 엑셀, 파워포인트로 변환 -----
+  const OFFICE_LABEL = { docx: N_('워드'), xlsx: N_('엑셀'), pptx: N_('파워포인트') };
+  let officeBusy = false;
+  async function renderJpeg(i) {
+    if (i >= 100) return null; // 100쪽을 넘으면 글만 옮긴다(크기 제한)
+    const vp = pageInfos[i].page.getViewport({ scale: 1.5 });
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.floor(vp.width));
+    c.height = Math.max(1, Math.floor(vp.height));
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, c.width, c.height);
+    await pageInfos[i].page.render({ canvasContext: g, viewport: vp }).promise;
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+    c.width = 0;
+    c.height = 0;
+    return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  }
+  async function convertOffice(kind) {
+    if (officeBusy) return;
+    officeBusy = true;
+    ribbonRefresh();
+    convBox.hidden = false;
+    convBox.classList.remove('err');
+    const label = t(OFFICE_LABEL[kind]);
+    try {
+      const { convertPdfToOffice, OFFICE_NOTICE } = await import('./pdf2office.js');
+      const r = await convertPdfToOffice(pdf, name, kind, {
+        extra: ocrExtra,
+        onProgress: (i, n) => { convBox.textContent = t('{kind}(으)로 변환하는 중입니다... {i} / {n}쪽', { kind: label, i, n }); },
+        renderPage: kind === 'pptx' ? renderJpeg : undefined,
+      });
+      convBox.replaceChildren(document.createTextNode(t('{name} 을(를) 새 탭에서 열었습니다. {notice}. ', { name: r.name, notice: OFFICE_NOTICE })));
+      const save = el('button', { type: 'button', id: 'pdf-office-save' }, t('변환 파일 저장'));
+      save.addEventListener('click', () => exportFile(r.name, r.bytes, r.mime));
+      convBox.appendChild(save);
+      if (openAsTab) await openAsTab(r.name, r.bytes, r.mime);
+    } catch (e) {
+      convBox.classList.add('err');
+      convBox.textContent = (e && e.userMessage) || t('변환하지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      officeBusy = false;
+      ribbonRefresh();
+    }
+  }
+
   // ----- 쪽 이동, 글자 찾기, 썸네일 패널 (28단계) -----
   function goPage(i) {
     const n = Math.max(0, Math.min(pdf.numPages - 1, i));
@@ -578,7 +885,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
   async function pageTextOf(i) {
     if (!textCache.has(i)) {
       const tc = await pageInfos[i].page.getTextContent();
-      textCache.set(i, pageText(tc.items));
+      textCache.set(i, pageText(ocrExtra.has(i) ? [...tc.items, ...ocrExtra.get(i)] : tc.items));
     }
     return textCache.get(i);
   }
@@ -756,7 +1063,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       if (mgr && mgr.changed()) return { bytes: await mgr.build(), mime: 'application/pdf' };
       const fontBytes = await getFontBytes();
       const model = items.map((it) => {
-        const { id, dataUrl, ...rest } = it;
+        const { id, dataUrl, url, runIdx, ...rest } = it;
         return rest;
       });
       const out = await applyEdits(bytes, model, { fontBytes });
@@ -797,6 +1104,10 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       return [
         { tab: t('주석'), group: t('형광펜'), items: [hl('yellow', t('노랑')), hl('green', t('초록')), hl('sky', t('하늘'))] },
         { tab: t('주석'), group: t('밑줄'), items: [ul('red', t('빨강')), ul('blue', t('파랑')), ul('black', t('검정'))] },
+        { tab: t('주석'), group: t('글과 그림'), items: [
+          tl('edittext', t('글 고치기'), '✎'),
+          { label: t('그림 넣기'), icon: '🖼', title: t('JPG, PNG, WebP, GIF, BMP 그림을 현재 쪽에 넣기(쪽 위로 끌어 놓아도 됩니다)'), disabled: noEdit, run: () => imgInput.click() },
+        ] },
         { tab: t('주석'), group: t('표시'), items: [ tl('memo', t('메모'), '📝'), tl('text', t('텍스트'), 'T'), tl('signature', t('서명'), '✍'), tl('delete', t('지우기'), '✕')] },
         { tab: t('쪽'), group: t('썸네일'), items: [{ label: mgr ? t('쪽 닫기') : t('썸네일'), icon: '▦', title: t('쪽 썸네일을 열고 쪽을 골라 회전, 삭제, 추출'), run: () => (mgr ? mgr.closeUi() : bPages.click()) }] },
         { tab: t('쪽'), group: t('선택한 쪽'), items: [
@@ -823,7 +1134,17 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           { label: t('쪽 번호로'), icon: '#', title: t('쪽 번호를 넣어 이동'), run: askGoto },
         ], row: true },
         { tab: t('보기'), group: t('패널'), items: [{ label: t('쪽 미리보기'), icon: '▤', title: t('왼쪽에 쪽 썸네일 목록 열고 닫기'), active: () => thumbsOn, run: toggleThumbs }] },
-        { tab: t('보기'), group: t('변환'), items: [{ label: t('한글로 변환'), icon: '한', disabled: noEdit, run: () => bConv.click() }] },
+        { tab: t('보기'), group: t('변환'), items: [
+          { label: t('한글로 변환'), icon: '한', disabled: noEdit, run: () => bConv.click() },
+          { label: t('워드로 변환'), icon: 'W', title: t('글자를 문단으로 묶어 .docx 로 변환'), disabled: () => noEdit() || officeBusy, run: () => convertOffice('docx') },
+          { label: t('엑셀로 변환'), icon: 'X', title: t('글자 위치로 행과 열을 나눠 .xlsx 로 변환(쪽마다 시트 하나)'), disabled: () => noEdit() || officeBusy, run: () => convertOffice('xlsx') },
+          { label: t('PPT로 변환'), icon: 'P', title: t('쪽 그림을 배경으로 깔고 글 상자를 얹은 .pptx 로 변환(쪽마다 슬라이드 하나)'), disabled: () => noEdit() || officeBusy, run: () => convertOffice('pptx') },
+        ] },
+        { tab: t('보기'), group: t('글자 인식'), items: [
+          { label: t('이 쪽 인식'), icon: '👁', title: t('스캔한 쪽의 글자를 기기 안에서 인식(한국어, 영어)'), disabled: () => noEdit() || ocrBusy, run: () => runOcr('page') },
+          { label: t('모든 쪽 인식'), icon: '📑', title: t('글자가 없는 쪽만 골라 모두 인식'), disabled: () => noEdit() || ocrBusy, run: () => runOcr('all') },
+          { label: t('인식 글 복사'), icon: '⧉', small: true, disabled: () => !ocrTexts.size, run: copyOcrText },
+        ] },
       ];
     },
     // 23단계 인쇄: 쪽을 그림(JPEG)으로 만들어 돌려준다(원본 PDF 쪽 기준, 아직 저장하지 않은 주석은 들어가지 않는다). 최대 200쪽.

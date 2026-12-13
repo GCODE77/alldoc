@@ -7,6 +7,7 @@ import { stepFontSize, parseFontSize } from './fontsizes.js';
 import { PAPER_SIZES_MM, PAPER_NAMES, paperTwips, twipsToCm, cmToTwips, MARGIN_PRESETS, matchPaper, marginsFit } from './paper.js';
 import { IMAGE_TYPES } from './pkg.js';
 import { t } from '../common/i18n.js';
+import { changeCaseInRange } from '../ribbon/textops.js';
 
 const TWIPS_PX = 15;
 const hex6 = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
@@ -387,6 +388,28 @@ export function createCommands(ed, ctx) {
     ed.focus();
     ignoreErr(() => document.execCommand('insertText', false, ch));
     ed.changed();
+  };
+
+  // 34C: 날짜·특수문자 같은 글을 커서 자리에 넣기, 대/소문자 바꾸기(글자 노드만 제자리에서 바꿔 서식 유지), 모두 선택
+  C.insertText = (txt) => {
+    if (!txt || !guard()) return;
+    ed.focus();
+    ignoreErr(() => document.execCommand('insertText', false, String(txt)));
+    ed.changed();
+  };
+  C.changeCase = (mode) => {
+    if (!guard()) return;
+    const r = ed.curRange();
+    if (!r || r.collapsed) { toast(t('바꿀 글자를 먼저 고르세요.'), true); return; }
+    if (changeCaseInRange(r, mode)) ed.changed();
+  };
+  C.selectAll = () => {
+    ed.focus();
+    const s = window.getSelection();
+    const r = document.createRange();
+    r.selectNodeContents(body);
+    s.removeAllRanges();
+    s.addRange(r);
   };
 
   function topBlock(node) {

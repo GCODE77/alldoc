@@ -298,7 +298,7 @@ async function openFile(file, opts = {}) {
     return;
   }
   // zip 계열(xlsx, pptx, docx, hwpx)은 풀기 전에 폭탄 검사를 한다
-  if (r.format === 'xlsx' || r.format === 'pptx' || r.format === 'docx' || r.format === 'epub' || r.format === 'xmind' || r.format === 'hwpx') {
+  if (r.format === 'xlsx' || r.format === 'pptx' || r.format === 'docx' || r.format === 'epub' || r.format === 'xmind' || r.format === 'hwpx' || r.format === 'vsdx' || r.format === 'whiteboard') {
     try {
       await assertZipSafe(bytes);
     } catch (e) {
@@ -327,9 +327,11 @@ async function openFile(file, opts = {}) {
   try {
     const viewer = await VIEWERS[r.format](pane, { name: file.name, bytes, setSaveEnabled: (v) => { if (tab) setTabDirty(tab, v); }, startedAt, ...makeHooks(() => tab) });
     // 24단계: autosave(전체 설정), fromLib(보관함에서 연 문서: 처음 자동 저장 전에 원본을 따로 둔다), backedUp(복구로 연 문서는 이미 따로 둔 원본을 지키려고 건너뜀)
-    tab = addTab(T, { name: file.name, size: bytes.length, type: r.format, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew, libId: opts.libId || null, libP, autosave: autosaveOn, fromLib: !!opts.libId, backedUp: !!opts.recovered });
+    // 34A단계: 다른 형식으로 바꿔 연 문서(xls -> xlsx 등)는 탭 이름·형식을 새 것으로 두고, 보관함의 원본 항목은 덮어쓰지 않는다(첫 저장 때 새 항목)
+    const converted = !!viewer.saveName;
+    tab = addTab(T, { name: viewer.saveName || file.name, size: bytes.length, type: viewer.saveType || r.format, pane, viewer, shown: false, saving: false, isNew: !!opts.isNew, libId: converted ? null : opts.libId || null, libP: converted ? null : libP, autosave: autosaveOn, fromLib: !!opts.libId, backedUp: !!opts.recovered });
     if (opts.libId) lib.touchOpened(opts.libId).catch(() => {});
-    else if (libP) libP.then((m) => { if (m && getTabById(tab.id)) { tab.libId = m.id; } }).catch(() => {});
+    else if (libP && !converted) libP.then((m) => { if (m && getTabById(tab.id)) { tab.libId = m.id; } }).catch(() => {});
     pendingPane = null;
     applyVisibility();
     refreshState(); // 연 직후에는 변경 없음

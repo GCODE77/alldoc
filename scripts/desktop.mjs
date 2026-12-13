@@ -16,7 +16,7 @@ if (mode !== 'dev' && mode !== 'build') {
   process.exit(2);
 }
 run([path.join(root, 'scripts/prepare_assets.mjs')]);
-run([path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], { DESKTOP_BUILD: '1', BASE_PATH: '', OUT_DIR: 'dist-desktop' });
+run(['--max-old-space-size=6144', path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], { DESKTOP_BUILD: '1', BASE_PATH: '', OUT_DIR: 'dist-desktop' });
 if (mode === 'dev') {
   run([path.join(root, 'node_modules/electron/cli.js'), '.', ...extra]);
 } else {

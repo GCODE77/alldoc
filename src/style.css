@@ -625,3 +625,32 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 
 /* 30단계: PDF 도구 끌어 놓기 표시 */
 .pt-root.pt-drop { outline: 3px dashed var(--accent, #2563eb); outline-offset: -6px; }
+
+/* 34C 리본 다듬기: 오피스처럼 묶음마다 옅은 바탕 칸, 큰 단추는 아이콘 위 이름 아래, 줄 묶음은 2줄로 촘촘히.
+   shell.css 보다 뒤에 와도 이기도록 #ribbon 을 붙인다. 375px 폭에서는 가로로 밀어 본다(기존과 같음). */
+#ribbon .rb-panel { gap: 6px; padding: 6px 8px 4px; background: #f6f7f9; }
+#ribbon .rb-group { padding: 4px 8px 2px; border: 1px solid #e3e6ea; border-radius: 8px; background: #fff; }
+#ribbon .rb-group:last-child { border-right: 1px solid #e3e6ea; }
+#ribbon .rb-glabel { font-size: 11px; color: #5c6066; padding-top: 4px; letter-spacing: .02em; }
+#ribbon .rb-btn { min-width: 52px; min-height: 60px; padding: 4px 6px; border-radius: 6px; transition: background-color .12s; }
+#ribbon .rb-btn:hover:not(:disabled) { background: #eef0ff; }
+#ribbon .rb-btn.on { background: #e0e7ff; border-color: #6574e8; }
+#ribbon .rb-btn:disabled { opacity: .4; }
+#ribbon .rb-ico { font-size: 22px; min-height: 26px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+#ribbon .rb-label { font-size: 12px; font-weight: 500; color: #232425; }
+#ribbon .rb-btn.small { min-height: 32px; }
+#ribbon .rb-items.rows { max-width: 440px; gap: 2px; }
+#ribbon .rb-items.rows .rb-btn { min-height: 32px; min-width: 32px; padding: 2px 6px; }
+#ribbon .rb-items.rows .rb-ico { font-size: 15px; min-height: 20px; }
+#ribbon .rb-items.rows .rb-select { min-height: 32px; }
+#ribbon .rb-select { border-color: #d7dbe0; border-radius: 6px; }
+#ribbon .rb-select:hover:not(:disabled) { border-color: #6574e8; }
+/* 메뉴 grid 옵션(특수문자 판) */
+.rb-popup.rb-chargrid { display: grid; gap: 2px; padding: 6px; }
+.rb-popup.rb-chargrid .rb-menuitem { min-height: 36px; padding: 0; text-align: center; font-size: 18px; }
+@media (max-width: 800px) {
+  #ribbon .rb-items.rows { max-width: 300px; }
+  #ribbon .rb-btn { min-width: 48px; min-height: 56px; }
+  #ribbon .rb-btn.small, #ribbon .rb-items.rows .rb-btn { min-width: 40px; min-height: 40px; }
+  .rb-popup.rb-chargrid { grid-template-columns: repeat(6, 40px) !important; }
+}

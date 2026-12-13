@@ -147,3 +147,7 @@
 ## v1.26.0 (33단계: AI 공급자 추가) [Opus · default]
 * OpenAI, Gemini, OpenRouter, Ollama. 시험 648 통과, 화면 확인. 실제 키 전송은 미확인.
 
+
+## v1.27.0 (34단계: 확장자 확대, PDF 편집, 리본 보강) [Opus 위임 3갈래 · default]
+* .xls .json .dio .drawio.svg .drawio.png .vsdx .twd .whiteboard XMind8 열기. PDF 글 고치기, 그림 넣기, OCR, Word/Excel/PPT 변환. 리본 명령 39개. 화이트보드 스티커 색 표시 수정. 시험 681 통과. 실제 파일과 MS Office 열림은 미확인. 보고서 reports/stage34a,b,c.
+

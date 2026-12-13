@@ -19,7 +19,7 @@ function pad(n) {
 export function makeEditedName(name, now = new Date()) {
   const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '_' + pad(now.getHours()) + pad(now.getMinutes());
   const base = String(name || 'document');
-  const ex = /\.excalidraw\.json$/i.exec(base);
+  const ex = /\.(excalidraw\.json|drawio\.svg|drawio\.png)$/i.exec(base);
   if (ex) return base.slice(0, ex.index) + '_edited_' + stamp + ex[0];
   const dot = base.lastIndexOf('.');
   if (dot <= 0) return base + '_edited_' + stamp;

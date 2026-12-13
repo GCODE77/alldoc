@@ -11,7 +11,7 @@ const mode = process.argv[2];
 if (mode === 'build') {
   let r = spawnSync(process.execPath, [path.join(root, 'scripts/prepare_assets.mjs')], { cwd: root, stdio: 'inherit', env });
   if (r.status) process.exit(r.status);
-  r = spawnSync(process.execPath, [vite, 'build'], { cwd: root, stdio: 'inherit', env });
+  r = spawnSync(process.execPath, ['--max-old-space-size=6144', vite, 'build'], { cwd: root, stdio: 'inherit', env });
   process.exit(r.status ?? 1);
 } else if (mode === 'preview') {
   const r = spawnSync(process.execPath, [vite, 'preview', root], { cwd: root, stdio: 'inherit', env });

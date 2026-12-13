@@ -58,7 +58,12 @@
           "opml",
           "drawio",
           "mmd",
-          "excalidraw"
+          "excalidraw",
+          "xls",
+          "dio",
+          "vsdx",
+          "twd",
+          "whiteboard"
         ],
         "name": "AllDoc document",
         "description": "모두문서 문서",

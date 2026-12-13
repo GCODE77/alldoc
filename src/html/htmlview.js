@@ -7,6 +7,7 @@ import { VISUAL_BLOCKS, VISUAL_FONTS, VISUAL_SIZES, finalizeVisualHtml, safeHref
 import { pickImageDataUri } from '../common/pickfile.js';
 import { askText, showToast } from '../common/ui.js';
 import { t } from '../common/i18n.js';
+import { caseMenuItems, changeCaseInRange, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 
 export function mountHtml(container, ctx) {
   let api = null;
@@ -28,6 +29,13 @@ export function mountHtml(container, ctx) {
   const off = () => !vis();
   const toggle = (cmd) => ({ run: () => exec(cmd), active: () => vis() && q(cmd), disabled: off });
 
+  // 34C: 고른 글자의 대/소문자를 글자 노드 제자리에서 바꾼다(서식 유지)
+  const changeCaseVisual = (mode) => {
+    const d = state.doc;
+    const sl = d && d.getSelection();
+    if (!sl || !sl.rangeCount || sl.isCollapsed) { showToast(t('바꿀 글자를 먼저 고르세요.'), { kind: 'error' }); return; }
+    if (changeCaseInRange(sl.getRangeAt(0), mode) && dirtyHook.fn) dirtyHook.fn();
+  };
   const blockOptions = () => VISUAL_BLOCKS.map(([v, l]) => ({ value: v, label: t(l) }));
   const curBlock = () => {
     const v = qv('formatBlock').toLowerCase().replace(/[<>]/g, '');
@@ -140,7 +148,15 @@ export function mountHtml(container, ctx) {
           { kind: 'color', label: t('글자색'), icon: 'A', defaultColor: '#ff0000', color: () => '', run: (c) => exec('foreColor', c || '#000000'), noneLabel: t('자동(검정)'), disabled: noSel },
           { kind: 'color', label: t('형광펜'), icon: '🖍', defaultColor: '#ffff00', color: () => '', run: (c) => exec('hiliteColor', c || 'transparent'), noneLabel: t('형광펜 없음'), disabled: noSel },
           { label: t('서식 지우기'), icon: '⌫', small: true, run: () => exec('removeFormat'), disabled: noSel },
+          { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', small: true, items: caseMenuItems(changeCaseVisual), disabled: noSel, title: t('고른 영문 글자의 대/소문자를 바꿉니다') },
         ], row: true },
+        { tab: home, group: t('스타일'), items: [
+          { label: t('본문'), icon: '¶', run: () => exec('formatBlock', 'p'), active: () => vis() && curBlock() === 'p', disabled: noSel },
+          ...[1, 2, 3].map((n) => ({ label: t('제목 {n}', { n }), icon: 'H' + n, run: () => exec('formatBlock', 'h' + n), active: () => vis() && curBlock() === 'h' + n, disabled: noSel })),
+        ] },
+        { tab: home, group: t('편집'), items: [
+          { label: t('모두 선택'), icon: '⬚', run: () => { const d = state.doc; if (!d) return; try { d.defaultView.focus(); d.execCommand('selectAll'); } catch { /* 무시 */ } }, disabled: noSel, title: t('문서 전체를 고릅니다(Ctrl+A)') },
+        ] },
         { tab: home, group: t('문단'), items: [
           { kind: 'select', label: t('문단 모양'), options: blockOptions, value: curBlock, run: (x) => exec('formatBlock', x), width: 100, disabled: noSel },
           { label: t('왼쪽 맞춤'), icon: '⬅', small: true, ...toggle('justifyLeft') },
@@ -175,6 +191,10 @@ export function mountHtml(container, ctx) {
         ] },
         { tab: ins, group: t('표'), items: [
           { kind: 'grid', label: t('표'), icon: '▦', rows: 8, cols: 6, disabled: noSel, run: (r, c) => exec('insertHTML', tableHtml(r, c)) },
+        ] },
+        { tab: ins, group: t('기호'), items: [
+          { kind: 'menu', label: t('날짜/시간'), icon: '📅', items: dateMenuItems((x) => exec('insertText', x)), disabled: noSel, title: t('오늘 날짜나 지금 시각을 커서 자리에 넣습니다') },
+          { kind: 'menu', label: t('자주 쓰는 기호'), icon: '※', grid: 8, items: symbolMenuItems((x) => exec('insertText', x)), disabled: noSel },
         ] },
         { tab: ins, group: t('구분'), items: [
           { label: t('가로줄'), icon: '―', disabled: noSel, run: () => exec('insertHorizontalRule') },

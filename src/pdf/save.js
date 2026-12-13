@@ -7,10 +7,13 @@
 //   { type:'underline', page, rect:[x1,y1,x2,y2], color? }            밑줄(color: red|blue|black) (Underline 주석 + 외형 스트림, 사각형 아래 가장자리에 선)
 //   { type:'memo',      page, x, yTop, text }                         메모 (Text 주석 + 외형 스트림, 내용은 UTF-16)
 //   { type:'signature', page, x, yTop, width, height, png:Uint8Array }  손글씨 서명 (PNG 이미지 삽입)
+//   { type:'replace',   page, cover:[x1,y1,x2,y2], x, y, size, text }   34B 글 고치기: 옛 글을 흰 사각형으로 덮고 새 글을 기준선(y)에 그린다(덮어쓰기 방식)
+//   { type:'image',     page, x, yTop, width, height, bytes, format }   34B 그림 넣기. format: 'png' | 'jpg'
+//   { type:'ocrtext',   page, words:[{text, x, y, size, width}] }       34B 글자 인식 결과를 보이지 않는 글자(Tr 3)로 기록해 찾기, 선택, 복사가 되게 한다
 //
 // page 는 0부터 시작한다.
 import { t } from '../common/i18n.js';
-import { PDFDocument, PDFHexString, rgb } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFOperator, PDFNumber, rgb, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 
 export const MEMO_ICON = 20; // 메모 아이콘 한 변(포인트)
@@ -108,6 +111,26 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false })
     } else if (it.type === 'signature') {
       const img = await doc.embedPng(it.png);
       page.drawImage(img, { x: it.x, y: it.yTop - it.height, width: it.width, height: it.height });
+    } else if (it.type === 'replace') {
+      if (!font) font = await doc.embedFont(fontBytes, { subset });
+      const [ax, ay, bx, by] = it.cover;
+      page.drawRectangle({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), color: rgb(1, 1, 1) });
+      const line = String(it.text).replace(/[\r\n]+/g, ' ');
+      if (line) page.drawText(line, { x: it.x, y: it.y, size: it.size, font, color: rgb(0, 0, 0) });
+    } else if (it.type === 'image') {
+      const img = it.format === 'jpg' ? await doc.embedJpg(it.bytes) : await doc.embedPng(it.bytes);
+      page.drawImage(img, { x: it.x, y: it.yTop - it.height, width: it.width, height: it.height });
+    } else if (it.type === 'ocrtext') {
+      if (!font) font = await doc.embedFont(fontBytes, { subset });
+      for (const w of it.words || []) {
+        const text = String(w.text || '').replace(/[\r\n]+/g, ' ');
+        if (!text.trim() || !(w.size > 0)) continue;
+        const natural = font.widthOfTextAtSize(text, w.size);
+        const hs = natural > 0 && w.width > 0 ? Math.max(10, Math.min(400, (100 * w.width) / natural)) : 100;
+        page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible), PDFOperator.of('Tz', [PDFNumber.of(num(hs))]));
+        page.drawText(text, { x: w.x, y: w.y, size: w.size, font });
+        page.pushOperators(popGraphicsState());
+      }
     } else {
       throw new Error(t('알 수 없는 편집 항목: {type}', { type: it.type }));
     }

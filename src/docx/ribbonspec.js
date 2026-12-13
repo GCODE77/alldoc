@@ -4,6 +4,7 @@ import { FONT_SIZES } from './fontsizes.js';
 import { FONT_CHOICES } from './commands.js';
 import { PAPER_NAMES } from './paper.js';
 import { t } from '../common/i18n.js';
+import { caseMenuItems, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 
 export function buildRibbon(ed, C, view) {
   const st = () => ed.state();
@@ -55,6 +56,7 @@ export function buildRibbon(ed, C, view) {
       { kind: 'color', label: t('글자색'), icon: 'A', defaultColor: '#ff0000', color: () => view.lastFore, run: (c) => { view.lastFore = c || view.lastFore; C.foreColor(c || '#000000'); }, noneLabel: t('자동(검정)'), disabled: noSel },
       { kind: 'color', label: t('형광펜'), icon: '🖍', defaultColor: '#ffff00', color: () => view.lastHl, run: (c) => { if (c) view.lastHl = c; C.highlight(c); }, noneLabel: t('형광펜 없음'), disabled: noSel },
       { label: t('서식 지우기'), icon: '⌫', run: () => C.clearFormat(), disabled: noSel, small: true, title: t('글자와 문단 서식을 지우고 본문으로 되돌립니다') },
+      { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', items: caseMenuItems((m) => C.changeCase(m)), small: true, disabled: noSel, title: t('고른 영문 글자의 대/소문자를 바꿉니다') },
     ], row: true },
     { tab: home, group: t('문단'), items: [
       { label: t('글머리 기호'), icon: '•≡', run: () => C.list('bullet'), active: () => st().list === 'bullet', small: true, disabled: noSel },
@@ -74,10 +76,15 @@ export function buildRibbon(ed, C, view) {
       { kind: 'color', label: t('문단 음영'), icon: '▤', defaultColor: '#d9d9d9', color: () => view.lastShade, run: (c) => { if (c) view.lastShade = c; C.paraShade(c); }, noneLabel: t('음영 없음'), disabled: noSel },
     ], row: true },
     { tab: home, group: t('스타일'), items: [
+      { label: t('본문'), icon: '¶', run: () => C.setStyle('normal'), active: () => C.styleKeyOf(st().style) === 'normal', disabled: noSel, title: t('본문 스타일') },
+      { label: t('제목 1'), icon: 'H1', run: () => C.setStyle('h1'), active: () => C.styleKeyOf(st().style) === 'h1', disabled: noSel },
+      { label: t('제목 2'), icon: 'H2', run: () => C.setStyle('h2'), active: () => C.styleKeyOf(st().style) === 'h2', disabled: noSel },
+      { label: t('제목 3'), icon: 'H3', run: () => C.setStyle('h3'), active: () => C.styleKeyOf(st().style) === 'h3', disabled: noSel },
       { kind: 'select', label: t('스타일'), options: () => C.styleOptions(), value: () => C.styleKeyOf(st().style), run: (v) => C.setStyle(v), width: 100, disabled: noSel },
     ] },
     { tab: home, group: t('편집'), items: [
       { label: t('찾기/바꾸기'), icon: '🔍', run: () => view.openFind(false), active: () => view.findOpen(), title: t('찾기(Ctrl+F), 바꾸기(Ctrl+H)') },
+      { label: t('모두 선택'), icon: '⬚', run: () => C.selectAll(), title: t('문서 전체를 고릅니다(Ctrl+A)') },
     ] },
 
     // ------------------------------------------------------------ 삽입
@@ -97,6 +104,8 @@ export function buildRibbon(ed, C, view) {
     ] },
     { tab: ins, group: t('기호'), items: [
       { label: t('특수문자'), icon: 'Ω', run: () => C.specialChar(), disabled: noSel },
+      { kind: 'menu', label: t('날짜/시간'), icon: '📅', items: dateMenuItems((x) => C.insertText(x)), disabled: noSel, title: t('오늘 날짜나 지금 시각을 커서 자리에 넣습니다') },
+      { kind: 'menu', label: t('자주 쓰는 기호'), icon: '※', grid: 8, items: symbolMenuItems((x) => C.insertText(x)), disabled: noSel },
     ] },
     { tab: ins, group: t('머리글/바닥글'), items: [
       { label: t('머리글/바닥글'), icon: '▭', run: () => C.headerFooter(), title: t('머리글과 바닥글 글자, 쪽 번호') },

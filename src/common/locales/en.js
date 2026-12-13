@@ -17,4 +17,7 @@ import stage29 from './en/stage29.js';
 import stage30 from './en/stage30.js';
 import stage32 from './en/stage32.js';
 import stage33 from './en/stage33.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify, ...stage29, ...stage30, ...stage32, ...stage33 };
+import stage34a from './en/stage34a.js';
+import stage34b from './en/stage34b.js';
+import stage34c from './en/stage34c.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify, ...stage29, ...stage30, ...stage32, ...stage33, ...stage34a, ...stage34b, ...stage34c };

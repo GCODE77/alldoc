@@ -26,3 +26,6 @@ samples_private/
 
 # 18단계 PC 앱
 dist-desktop/
+
+# 34단계: prepare_assets 가 만드는 OCR 자산
+public/tesseract/

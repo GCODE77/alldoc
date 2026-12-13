@@ -9,10 +9,13 @@
 | NanumGothic Regular (나눔고딕) | 폰트 | SIL Open Font License 1.1 | Copyright (c) 2010, NHN Corporation | https://github.com/google/fonts/tree/main/ofl/nanumgothic | src/assets/fonts/OFL-NanumGothic.txt |
 | pdfjs-dist 6.5.438 (pdf.js) | 라이브러리 | Apache-2.0 | Mozilla Foundation 외 | https://github.com/mozilla/pdf.js | src/assets/licenses/pdfjs-dist.LICENSE |
 | pdf-lib 1.17.1 | 라이브러리 | MIT | Copyright (c) 2019 Andrew Dillon | https://github.com/Hopding/pdf-lib | src/assets/licenses/pdf-lib.LICENSE |
+| tesseract.js 7.0.0, tesseract.js-core 7.0.0 (34B 글자 인식, public/tesseract 에서만 읽음) | 라이브러리 | Apache-2.0 | Copyright (c) 2015 Jerome Wu, Guillermo Webster, Kevin Kwok 외, Tesseract OCR 기여자 | https://github.com/naptha/tesseract.js | src/assets/licenses/tesseract.LICENSE (함께 묶인 idb-keyval, wasm-feature-detect: Apache-2.0, bmp-js, is-url, regenerator-runtime, zlibjs: MIT 원문 포함) |
+| @tesseract.js-data/kor 1.0.0, @tesseract.js-data/eng 1.0.0 (4.0.0_best_int 학습 자료) | 데이터 | MIT (package.json 표기, 라이선스 파일 없음. 원 학습 자료 tessdata 는 Apache-2.0) | tesseract.js 기여자, Google Tesseract 학습 자료 | https://github.com/naptha/tessdata | src/assets/licenses/tesseract.LICENSE |
 | @pdf-lib/standard-fonts 1.0.0 | 라이브러리 | MIT | Copyright (c) 2018 Andrew Dillon | https://github.com/Hopding/standard-fonts | src/assets/licenses/pdf-lib-standard-fonts.LICENSE |
 | @pdf-lib/upng 1.0.1 | 라이브러리 | MIT | Copyright (c) 2017 Photopea | https://github.com/Hopding/upng | src/assets/licenses/pdf-lib-upng.LICENSE |
 | @pdf-lib/fontkit 1.1.1 | 라이브러리 | MIT (package.json 표기) | Copyright (c) 2014-present Devon Govett (원본 foliojs/fontkit) | https://github.com/Hopding/fontkit | src/assets/licenses/fontkit.LICENSE (포크 패키지에 라이선스 파일이 없어 원본 저장소 LICENSE 원문을 수록) |
 | pako 1.0.11 | 라이브러리 | (MIT AND Zlib) | Copyright (C) 2014-2017 Vitaly Puzrin, Andrei Tuputcyn | https://github.com/nodeca/pako | src/assets/licenses/pako.LICENSE |
+| xlsx (SheetJS CE) 0.20.3, vendor\xlsx-0.20.3.tgz(cdn.sheetjs.com 공식 배포본) 에서 설치 (34A 구형 엑셀 .xls 읽기, 씽크와이즈 .twd 의 OLE 읽기, 열 때만 내려받음) | 라이브러리 | Apache-2.0 | (C) 2013-present SheetJS | https://git.sheetjs.com/sheetjs/sheetjs | src/assets/licenses/sheetjs.LICENSE |
 | tslib 1.14.1 | 라이브러리 | 0BSD | Microsoft Corp. | https://github.com/Microsoft/tslib | src/assets/licenses/tslib.LICENSE |
 | ExcelJS 4.4.0 브라우저 번들과 포함 패키지 66개 | 라이브러리 | MIT (번들 안 패키지는 MIT, ISC, BSD-3-Clause 등, jszip 은 MIT OR GPL-3.0-or-later 중 MIT 선택) | Copyright (c) 2014-2019 Guyon Roche 외 | https://github.com/exceljs/exceljs | src/assets/licenses/exceljs-bundle.LICENSE (67개 원문 모음, 목록은 번들 소스맵 기준. 설치되지 않은 번들 도구 패키지 42개는 조회 시점 최신 배포본의 라이선스 파일이며 번들에 쓰인 정확한 버전은 미확인) |
 | fast-formula-parser 1.0.19와 의존 5개(bahttext MIT, bessel Apache-2.0, chevrotain Apache-2.0, jstat MIT, regexp-to-ast MIT) | 라이브러리 | MIT, Apache-2.0 | Copyright (c) 2019 Dishu(Lester) Lyu 외 | https://github.com/LesterLyu/fast-formula-parser | src/assets/licenses/formula-parser-bundle.LICENSE (내부 ssf 폴더는 SheetJS SSF Apache-2.0, 폴더에 라이선스 파일이 없어 SheetJS 의 Apache-2.0 원문을 수록) |
@@ -38,7 +41,6 @@ Liberation 글꼴 4개(GPL-2.0 + 글꼴 예외)는 정책(GPL은 오너 승인 �
 |---|---|
 | Vite 7.3.8 | MIT (npm 메타 기준, 이번 단계에서 LICENSE 파일 원문은 열어보지 않음) |
 | pptxgenjs 4.0.1 | MIT. pptx 샘플 생성에만 쓰며 앱 번들에는 없음 |
-| xlsx (SheetJS CE) 0.20.3, vendor\xlsx-0.20.3.tgz 에서 설치 | Apache-2.0. 서식 보존 비교 시험과 대용량 샘플 생성에만 쓰며 앱 번들에는 없음 |
 | jszip 3.10.2 | MIT 선택(MIT OR GPL-3.0-or-later). 시험의 xlsx 독립 해석과 샘플 생성에만 직접 쓴다(앱에는 ExcelJS 번들 안에 포함) |
 
 Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지는 확인하지 않았다(미확인). 번들 파일은 dist/assets 의 js, css, ttf, pdf.js 작업 스크립트(pdf.worker.min mjs) 4개다.
@@ -58,6 +60,7 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 * 가져온 코드(Apache-2.0): src/xlsx/univer/createuniver.js 는 오픈소스 이음오피스(IeumOffice, https://github.com/pblsketch/ieumoffice)의 apps/sheets/src/renderer/create-univer.ts 를 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처와 변경 표시를 두었고, Apache-2.0 전문과 원본 NOTICE 전문은 src/assets/licenses/univer-bundle.LICENSE 와 앱의 "오픈소스 라이선스" 화면에 있다.
 * 가져온 코드(Apache-2.0, 26단계 워드 편집기): src/docx/wordcount.js(apps/docs/src/renderer/word-count.ts), src/docx/fontsizes.js(font-sizes.ts), src/docx/paper.js(packages/print-layout/src/paper.ts), src/docx/numbering.js 의 목록 모양 함수 bulletPresetLevels/numberPresetLevels/formatNumber(list-presets.ts)는 이음오피스(IeumOffice)에서 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 각 파일 머리에 출처와 변경 표시를 두었다. 나머지 워드 편집기 코드(src/docx/ 의 pkg, read, write, fmt, styles, tableops, dom, editor, commands, ribbonspec, docxview)는 이 프로젝트에서 새로 작성했고 이음오피스의 docx-engine 은 가져오지 않았다. NOTICE 전문은 아래 요약과 앱의 "오픈소스 라이선스" 화면에 있다.
 * 가져온 코드(Apache-2.0, 27단계 슬라이드 편집기): src/pptx/slidesize.js(apps/slides 의 slide-size.ts, snap.ts, zoom-steps.ts 에서 순수 계산 함수만)는 이음오피스(IeumOffice)에서 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처와 변경 표시를 두었다. 글꼴 크기 단계는 위 src/docx/fontsizes.js 를 다시 쓴다. 나머지 슬라이드 편집기 코드(src/pptx/ 의 deck, dml, text, shapes, render, editor, show, ribbonspec, pptxedit)는 이 프로젝트에서 새로 작성했고 이음오피스의 슬라이드 엔진은 가져오지 않았다.
+* 가져온 코드(Apache-2.0, 34A단계): src/mindmap/thinkwise.js 는 이음오피스(IeumOffice)의 apps/mindmap/src/main/thinkwise.ts(씽크와이즈 0407 .twd 읽기)를 브라우저 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처, 라이선스, 변경 표시를 두었다. .whiteboard 읽기(src/whiteboard/wbimport.js)는 같은 저장소 packages/whiteboard-engine 의 형식 정의만 참고해 새로 작성했다(코드 복사 없음).
 * 원본 NOTICE 요약: "GenOffice, Copyright 2026 Mainfunc, Inc. This product includes software developed at Mainfunc, Inc." 나머지 항목(Unicode 데이터, OOXML 스키마, A2UI, 브랜드 그림, 슬라이드 서식 글꼴 등)은 이 앱이 가져오지 않은 파일에 관한 것이다.
 * 그 밖의 엑셀 변환 코드(src/xlsx/univer/convert.js, csv.js, lossy.js)와 src/xlsx/sheetview.js 는 이 프로젝트에서 새로 작성했다.
 * zip 폭탄 방지 관문(src/common/zipgate.js)은 같은 저장소의 zip-gate 가 쓰는 방식(압축 선언 크기를 믿지 않고 실제로 풀어 확인)을 참고해 새로 작성했다(코드 복사 없음).

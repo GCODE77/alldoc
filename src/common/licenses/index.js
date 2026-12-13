@@ -20,7 +20,9 @@ import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
 import lMarkdown from '../../assets/licenses/markdown-it-bundle.LICENSE?raw';
 import lMermaid from '../../assets/licenses/mermaid-bundle.LICENSE?raw';
 import lUniver from '../../assets/licenses/univer-bundle.LICENSE?raw';
+import lSheetjs from '../../assets/licenses/sheetjs.LICENSE?raw';
 import lFormatIcons from '../../assets/licenses/format-icons.LICENSE?raw';
+import lTesseract from '../../assets/licenses/tesseract.LICENSE?raw';
 
 export const NOTICES = [
   {
@@ -37,6 +39,8 @@ export const NOTICES = [
   { name: '@pdf-lib/upng 1.0.1', kind: t('라이브러리'), license: 'MIT', copyright: 'Copyright (c) 2017 Photopea', source: 'https://github.com/Hopding/upng', text: lUpng },
   { name: '@pdf-lib/fontkit 1.1.1', kind: t('라이브러리'), license: t('MIT (package.json 표기, 원본 foliojs/fontkit 의 LICENSE 를 아래에 수록)'), copyright: 'Copyright (c) 2014-present Devon Govett', source: 'https://github.com/Hopding/fontkit', text: lFontkit },
   { name: 'pako 1.0.11', kind: t('라이브러리'), license: '(MIT AND Zlib)', copyright: 'Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn', source: 'https://github.com/nodeca/pako', text: lPako },
+  { name: 'xlsx (SheetJS CE) 0.20.3', kind: t('라이브러리'), license: 'Apache-2.0', copyright: '(C) 2013-present SheetJS', source: 'https://git.sheetjs.com/sheetjs/sheetjs', text: lSheetjs },
+  { name: t('이음오피스 thinkwise.ts 를 옮긴 src/mindmap/thinkwise.js (씽크와이즈 .twd 읽기)'), kind: t('옮긴 코드'), license: 'Apache-2.0', copyright: 'Copyright 2026 Mainfunc, Inc. ' + t('및 이음오피스 기여자'), source: 'https://github.com/pblsketch/ieumoffice', text: lUniver },
   { name: 'tslib 1.14.1', kind: t('라이브러리'), license: '0BSD', copyright: 'Microsoft Corp.', source: 'https://github.com/Microsoft/tslib', text: lTslib },
   {
     name: t('ExcelJS 4.4.0 (브라우저 번들)와 그 안에 포함된 패키지 66개'),
@@ -127,6 +131,14 @@ export const NOTICES = [
     text: lFormatIcons,
   },
   {
+    name: 'tesseract.js 7.0.0, tesseract.js-core 7.0.0, @tesseract.js-data/kor, @tesseract.js-data/eng 1.0.0',
+    kind: t('라이브러리'),
+    license: 'Apache-2.0 (data packages: MIT)',
+    copyright: 'Copyright (c) 2015 Jerome Wu, Guillermo Webster, Kevin Kwok 외 tesseract.js 기여자, Tesseract OCR 기여자',
+    source: 'https://github.com/naptha/tesseract.js',
+    text: lTesseract,
+  },
+  {
     name: 'Capacitor 6.2.4 (@capacitor/core, @capacitor/android)',
     kind: t('라이브러리'),
     license: 'MIT',
@@ -147,7 +159,6 @@ export const NOTICES = [
 // JSZip 은 ExcelJS 번들 안에 포함되어 있고 MIT 와 GPL-3.0-or-later 이중 라이선스 중 MIT 를 선택한다(위 ExcelJS 항목에 원문 수록).
 export const PLANNED_NOTES = [
   t('LiberationSans 글꼴(GPL-2.0 + 글꼴 예외)은 정책상 번들하지 않았다. 글꼴이 들어 있지 않은 PDF의 Helvetica, Arial 글자는 기기 기본 글꼴로 보인다.'),
-  t('SheetJS(xlsx 0.20.3, Apache-2.0)는 서식 보존 비교 시험에만 쓴 개발 도구이며 앱 번들에 포함되지 않는다.'),
 ];
 
 export const TRADEMARK_NOTICE =

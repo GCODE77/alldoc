@@ -29,6 +29,15 @@ export const EXT_MAP = {
   mmd: 'mermaid',
   mermaid: 'mermaid',
   excalidraw: 'excalidraw', // .excalidraw 와 .excalidraw.json(extOf 가 따로 처리)
+  // 34A단계
+  xls: 'xls', // 구형 엑셀(BIFF): xlsx 로 바꿔 연다
+  json: 'json',
+  dio: 'drawio',
+  'drawio.svg': 'drawiosvg',
+  'drawio.png': 'drawiopng',
+  vsdx: 'vsdx',
+  twd: 'twd',
+  whiteboard: 'whiteboard',
 };
 
 export const KIND_LABEL = {
@@ -47,6 +56,9 @@ export const KIND_LABEL = {
   drawio: t('drawio 도형'),
   excalidraw: t('화이트보드(excalidraw)'),
   mermaid: t('Mermaid 다이어그램'),
+  vsdx: t('비지오(vsdx)'),
+  whiteboard: t('화이트보드(whiteboard)'),
+  png: t('PNG 그림'),
   zip: t('알 수 없는 zip 압축 파일'),
   binary: t('바이너리(글자 아닌 데이터)'),
   empty: t('빈 파일'),
@@ -54,10 +66,13 @@ export const KIND_LABEL = {
 
 export function extOf(name) {
   if (/\.excalidraw\.json$/i.test(String(name || ''))) return 'excalidraw';
+  const dm = /\.drawio\.(svg|png)$/i.exec(String(name || ''));
+  if (dm) return 'drawio.' + dm[1].toLowerCase();
   const m = /\.([^./\\]+)$/.exec(String(name || ''));
   return m ? m[1].toLowerCase() : '';
 }
 
+export const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const OLE_SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 
 function startsWith(bytes, sig, offset = 0) {
@@ -132,9 +147,12 @@ export function detectContentKind(bytes) {
     // XMind: 새 형식은 content.json, XMind 8 이하는 content.xml(mimetype 없음, odt 와 구분)
     if (set.has('content.json') && (set.has('metadata.json') || set.has('manifest.json') || set.has('META-INF/manifest.xml'))) return { kind: 'xmind' };
     if (set.has('content.xml') && set.has('META-INF/manifest.xml') && !set.has('mimetype')) return { kind: 'xmind' };
+    if (set.has('visio/document.xml')) return { kind: 'vsdx' };
+    if (set.has('board.json')) return { kind: 'whiteboard' };
     return { kind: 'zip', detail: 'zip 항목 ' + names.length + '개' };
   }
   if (startsWith(bytes, OLE_SIG)) return { kind: 'ole' };
+  if (startsWith(bytes, PNG_SIG)) return { kind: 'png' };
   if (startsWith(bytes, [0xff, 0xfe]) || startsWith(bytes, [0xfe, 0xff])) return { kind: 'txt', detail: 'UTF-16' };
   if (looksBinary(bytes)) return { kind: 'binary' };
   return { kind: 'txt' };
@@ -162,11 +180,22 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
   const extFormat = EXT_MAP[ext];
   if (!extFormat) {
     const shown = ext ? '.' + ext : t('(확장자 없음)');
-    return { ok: false, code: 'unsupported_ext', ext, message: t('지원하지 않는 파일 형식입니다: {shown}. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), excalidraw(화이트보드), hwpx, hwp 입니다. 구형 워드(.doc)는 지원하지 않습니다.', { shown }) };
+    return { ok: false, code: 'unsupported_ext', ext, message: t('지원하지 않는 파일 형식입니다: {shown}. 지원 형식은 txt, md, html, pdf, xlsx, pptx, docx, epub, xmind, mm, opml, drawio, mmd(mermaid), excalidraw(화이트보드), hwpx, hwp, xls, json, dio, drawio.svg, drawio.png, vsdx, twd(씽크와이즈), whiteboard 입니다. 구형 워드(.doc)는 지원하지 않습니다.', { shown }) };
   }
   const { kind } = detectContentKind(bytes);
   let match = false;
-  if (extFormat === 'txt' || extFormat === 'csv' || extFormat === 'tsv' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml' || extFormat === 'mermaid') match = kind === 'txt' || kind === 'empty';
+  if (extFormat === 'drawiosvg') {
+    // drawio 를 품은 SVG: 글 파일, 첫 요소 svg, 첫 요소에 content 속성
+    const head = kind === 'txt' ? new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.length, 65536))) : '';
+    if (drawioRoot(bytes) === 'svg' && /<svg\b[^>]*?\scontent\s*=/.test(head)) return { ok: true, format: extFormat, ext, contentKind: kind };
+    return { ok: false, code: 'mismatch', ext, contentKind: kind, message: t('이 SVG 파일에는 drawio 도형 정보가 들어 있지 않아 열 수 없습니다.') };
+  }
+  if (extFormat === 'twd') {
+    // 씽크와이즈 0407 형식: gzip 으로 감싼 OLE 파일
+    if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) return { ok: true, format: extFormat, ext, contentKind: 'binary' };
+    return { ok: false, code: 'mismatch', ext, contentKind: kind, message: t('지원하지 않는 씽크와이즈 파일입니다. 예전(0407) 형식만 열 수 있습니다.') };
+  }
+  if (extFormat === 'txt' || extFormat === 'json' || extFormat === 'csv' || extFormat === 'tsv' || extFormat === 'md' || extFormat === 'html' || extFormat === 'mm' || extFormat === 'opml' || extFormat === 'mermaid') match = kind === 'txt' || kind === 'empty';
   else if (extFormat === 'drawio') {
     // drawio: 글 파일이면서 첫 요소가 mxfile(.xml 은 mxfile 만, .drawio 는 mxGraphModel 도 허용)
     const root = kind === 'txt' ? drawioRoot(bytes) : '';
@@ -181,7 +210,8 @@ export function validateFile({ name, size, bytes }, { maxBytes } = {}) {
     match = /^﻿?\s*\{/.test(head);
     if (!match) return { ok: false, code: 'mismatch', ext, contentKind: kind, message: t('확장자(.{ext})와 파일 내용이 서로 다릅니다. Excalidraw 파일(JSON)이 아닙니다.', { ext }) };
   }
-  else if (extFormat === 'hwp') match = kind === 'ole';
+  else if (extFormat === 'hwp' || extFormat === 'xls') match = kind === 'ole';
+  else if (extFormat === 'drawiopng') match = kind === 'png';
   else match = kind === extFormat;
   if (!match) {
     const label = KIND_LABEL[kind] || kind;

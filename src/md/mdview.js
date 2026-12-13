@@ -2,7 +2,8 @@
 // 서식 명령은 mdedit.js 의 순수 함수가 만든 편집 서술자를 글상자에 그대로 적용한다(원본은 건드린 곳만 바뀜).
 import { mountSourceView } from '../common/srcview.js';
 import { renderMarkdown } from './mdsafe.js';
-import { headingLevelAt, insertCodeBlock, insertHr, insertImage, insertLink, insertTable, lineKindAt, outline, setHeading, stats, toggleLinePrefix, wrapInline, MD_IMG_MAX } from './mdedit.js';
+import { headingLevelAt, insertCodeBlock, insertHr, insertImage, insertLink, insertTable, lineKindAt, outline, setHeading, stats, toggleLinePrefix, wrapInline, MD_IMG_MAX, insertAt, indentLines, changeCaseEdit, replaceAllEdit } from './mdedit.js';
+import { caseMenuItems, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 import { pickImageDataUri } from '../common/pickfile.js';
 import { askText, showToast } from '../common/ui.js';
 import { attachBlockEdit } from './mdwysiwyg.js';
@@ -60,21 +61,41 @@ export function mountMd(container, ctx) {
         { tab: home, group: t('제목'), items: [
           { kind: 'select', label: t('제목 수준'), options: headingOptions, width: 80, value: () => (onSrc() ? String(headingLevelAt(a.area.value, a.area.selectionStart)) : '0'), run: (val) => { const [s, e] = sel(); a.applyEdit(setHeading(a.area.value, s, e, Number(val))); } },
         ] },
+        { tab: home, group: t('스타일'), items: [1, 2, 3].map((n) => ({ label: t('제목 {n}', { n }), icon: 'H' + n, run: () => { const [s, e] = sel(); a.applyEdit(setHeading(a.area.value, s, e, n)); }, active: () => onSrc() && headingLevelAt(a.area.value, a.area.selectionStart) === n })) },
         { tab: home, group: t('글자'), items: [
           { label: t('굵게'), icon: 'B', small: true, title: t('굵게(**글**)'), run: inline('**', '**', t('굵은 글')), active: inlineOn('**') },
           { label: t('기울임'), icon: 'I', small: true, title: t('기울임(*글*)'), run: inline('*', '*', t('기울인 글')), active: inlineOn('*') },
           { label: t('취소선'), icon: 'S̶', small: true, title: t('취소선(~~글~~)'), run: inline('~~', '~~', t('취소선 글')), active: inlineOn('~~') },
           { label: t('코드'), icon: '<>', small: true, title: t('글 속 코드(`글`)'), run: inline('`', '`', t('코드')), active: inlineOn('`') },
+          { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', small: true, items: caseMenuItems((m) => { const [s, e] = sel(); const ed = changeCaseEdit(a.area.value, s, e, m); if (!ed) { showToast(t('바꿀 글자를 먼저 고르세요.'), { kind: 'error' }); return; } a.applyEdit(ed); }), title: t('고른 영문 글자의 대/소문자를 바꿉니다') },
         ], row: true },
         { tab: home, group: t('문단'), items: [
           { label: t('글머리 목록'), icon: '•≡', small: true, run: line('ul'), active: () => onSrc() && curKind() === 'ul' },
           { label: t('번호 목록'), icon: '1.≡', small: true, run: line('ol'), active: () => onSrc() && curKind() === 'ol' },
           { label: t('체크리스트'), icon: '☑', small: true, run: line('task'), active: () => onSrc() && curKind() === 'task' },
           { label: t('인용'), icon: '❝', small: true, run: line('quote'), active: () => onSrc() && curKind() === 'quote' },
+          { label: t('내어쓰기'), icon: '⇤', small: true, run: run((x, s, e) => indentLines(x, s, e, -1)), title: t('줄 앞 공백을 줄입니다(목록 수준 올리기)') },
+          { label: t('들여쓰기'), icon: '⇥', small: true, run: run((x, s, e) => indentLines(x, s, e, 1)), title: t('줄 앞에 공백 2칸을 넣습니다(목록 수준 내리기)') },
         ], row: true },
         { tab: home, group: t('블록'), items: [
           { label: t('코드 블록'), icon: '{ }', run: run((x, s, e) => insertCodeBlock(x, s, e)) },
           { label: t('가로줄'), icon: '―', run: run((x, s, e) => insertHr(x, s, e)) },
+        ] },
+        { tab: home, group: t('편집'), items: [
+          { label: t('모두 바꾸기'), icon: '🔍', title: t('찾을 글을 모두 다른 글로 바꿉니다'), run: async () => {
+            const find = await askText(t('찾을 글'), { initial: a.area.value.slice(...sel()) });
+            if (!find) return;
+            const rep = await askText(t('바꿀 글'), { initial: '' });
+            if (rep == null) return;
+            const ed = replaceAllEdit(a.area.value, find, rep);
+            if (!ed) { showToast(t('찾는 글이 없습니다.')); return; }
+            a.applyEdit(ed);
+            showToast(t('{n}곳을 바꿨습니다.', { n: ed.count }));
+          } },
+        ] },
+        { tab: ins, group: t('기호'), items: [
+          { kind: 'menu', label: t('날짜/시간'), icon: '📅', items: dateMenuItems((x) => { const [s, e] = sel(); a.applyEdit(insertAt(a.area.value, s, e, x)); }), title: t('오늘 날짜나 지금 시각을 커서 자리에 넣습니다') },
+          { kind: 'menu', label: t('자주 쓰는 기호'), icon: '※', grid: 8, items: symbolMenuItems((x) => { const [s, e] = sel(); a.applyEdit(insertAt(a.area.value, s, e, x)); }) },
         ] },
         { tab: ins, group: t('링크'), items: [
           { label: t('링크'), icon: '🔗', title: t('선택한 글을 링크로 만듭니다(http, https, mailto 만)'), run: async () => {

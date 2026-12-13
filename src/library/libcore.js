@@ -26,6 +26,13 @@ export const TYPE_INFO = {
   drawio: { group: 'diagram', label: N_('다이어그램'), color: '#2c7a7b', glyph: 'D' },
   mermaid: { group: 'diagram', label: N_('다이어그램'), color: '#2c7a7b', glyph: 'D' },
   excalidraw: { group: 'whiteboard', label: N_('화이트보드'), color: '#975a16', glyph: 'B' },
+  xls: { group: 'sheet', label: N_('구형 엑셀'), color: '#38a169', glyph: 'XLS' },
+  json: { group: 'doc', label: N_('JSON'), color: '#4a5568', glyph: '{}' },
+  drawiosvg: { group: 'diagram', label: N_('다이어그램'), color: '#2c7a7b', glyph: 'D' },
+  drawiopng: { group: 'diagram', label: N_('다이어그램'), color: '#2c7a7b', glyph: 'D' },
+  vsdx: { group: 'diagram', label: N_('비지오'), color: '#2c7a7b', glyph: 'V' },
+  twd: { group: 'mindmap', label: N_('씽크와이즈'), color: '#b83280', glyph: 'T' },
+  whiteboard: { group: 'whiteboard', label: N_('화이트보드'), color: '#975a16', glyph: 'B' },
   // 23단계 내보내기 결과(편집기로는 열지 않고 내려받기만 한다)
   png: { group: 'other', label: N_('그림'), color: '#718096', glyph: 'IMG' },
   svg: { group: 'other', label: N_('그림'), color: '#718096', glyph: 'SVG' },

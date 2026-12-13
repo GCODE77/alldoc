@@ -3,6 +3,7 @@ import { FONT_SIZES, stepFontSize } from '../docx/fontsizes.js';
 import { INSERT_SHAPES } from './dml.js';
 import { SLIDE_SIZE_PRESETS, matchSlideSizePreset, presetSize } from './slidesize.js';
 import { N_, t } from '../common/i18n.js';
+import { caseMenuItems, dateMenuItems, symbolMenuItems } from '../ribbon/textops.js';
 
 const FONTS = ['맑은 고딕', '나눔고딕', '굴림', '돋움', '바탕', '궁서', 'Arial', 'Calibri', 'Times New Roman', 'Courier New', 'Verdana', 'Georgia'];
 
@@ -81,6 +82,7 @@ export function buildRibbon(E, view) {
       { kind: 'color', label: t('글자색'), icon: 'A', defaultColor: '#ff0000', color: () => view.lastFore, run: (c) => { if (c) view.lastFore = c; E.textColor(c || '#000000'); }, noneLabel: t('자동(검정)'), disabled: noSel },
       { kind: 'color', label: t('형광펜'), icon: '🖍', defaultColor: '#ffff00', color: () => view.lastHl, run: (c) => { if (c) view.lastHl = c; E.highlight(c); }, noneLabel: t('형광펜 없음'), disabled: noSel },
       { label: t('서식 지우기'), icon: '⌫', run: () => E.clearFormat(), disabled: noSel, small: true, title: t('글자 굵기, 기울임, 크기 등 지정한 서식을 지웁니다') },
+      { kind: 'menu', label: t('대/소문자 바꾸기'), icon: 'Aa', items: caseMenuItems((m) => E.changeCase(m)), small: true, disabled: noSel, title: t('고른 영문 글자의 대/소문자를 바꿉니다') },
     ], row: true },
     { tab: home, group: t('문단'), items: [
       { label: t('글머리 기호'), icon: '•≡', run: () => E.bullet('dot'), active: () => st().list === 'bullet', small: true, disabled: noSel },
@@ -112,9 +114,10 @@ export function buildRibbon(E, view) {
         { label: t('뒤로'), run: () => E.arrange('backward') }, { label: t('맨 뒤로'), run: () => E.arrange('back') },
       ], disabled: noShape },
       { kind: 'menu', label: t('회전'), icon: '⟳', items: [
-        { label: t('오른쪽으로 90도'), run: () => E.rotate90() }, { label: t('좌우 대칭'), run: () => E.flip('h') }, { label: t('상하 대칭'), run: () => E.flip('v') },
+        { label: t('오른쪽으로 90도'), run: () => E.rotate90() }, { label: t('왼쪽으로 90도'), run: () => E.rotateLeft90() }, { label: t('좌우 대칭'), run: () => E.flip('h') }, { label: t('상하 대칭'), run: () => E.flip('v') },
       ], disabled: noShape },
       { label: t('개체 삭제'), icon: '⌦', run: () => E.deleteShapes(), disabled: noShape },
+      { label: t('모두 선택'), icon: '⬚', run: () => E.selectAll(), title: t('이 슬라이드의 개체를 모두 고릅니다') },
     ] },
 
     // ------------------------------------------------------------ 삽입
@@ -129,6 +132,10 @@ export function buildRibbon(E, view) {
     ] },
     { tab: ins, group: t('텍스트'), items: [
       { label: t('글상자'), icon: '🅣', run: () => E.insertTextBox() },
+    ] },
+    { tab: ins, group: t('기호'), items: [
+      { kind: 'menu', label: t('날짜/시간'), icon: '📅', items: dateMenuItems((x) => E.insertText(x)), disabled: () => !E.editing(), title: t('글상자 안을 고치는 중에 커서 자리에 날짜나 시각을 넣습니다') },
+      { kind: 'menu', label: t('자주 쓰는 기호'), icon: '※', grid: 8, items: symbolMenuItems((x) => E.insertText(x)), disabled: () => !E.editing(), title: t('글상자 안을 고치는 중에 커서 자리에 기호를 넣습니다') },
     ] },
     { tab: ins, group: t('도형'), items: [
       { kind: 'menu', label: t('도형'), icon: '◇', items: shapeItems },

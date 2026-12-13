@@ -75,7 +75,7 @@ for (const name of NAMES) {
 test('.excalidraw.json 이름: 확장자 판별과 저장 이름', () => {
   assert.equal(extOf('a.excalidraw.json'), 'excalidraw');
   assert.equal(extOf('a.json'), 'json');
-  assert.equal(validateFile({ name: 'a.json', size: 2, bytes: enc('{}') }).ok, false);
+  assert.equal(validateFile({ name: 'a.json', size: 2, bytes: enc('{}') }).format, 'json'); // 34A단계부터 일반 .json 은 텍스트 편집기로 연다
   const when = new Date(2026, 0, 2, 3, 4);
   assert.equal(makeEditedName('보드.excalidraw.json', when), '보드_edited_20260102_0304.excalidraw.json');
   assert.equal(makeEditedName('보드.excalidraw', when), '보드_edited_20260102_0304.excalidraw');

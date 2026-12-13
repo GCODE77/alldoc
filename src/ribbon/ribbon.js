@@ -203,6 +203,9 @@ export function mountRibbon(ctx) {
       b.append(el('span', 'rb-caret', '▾'));
       b.addEventListener('click', () => openPopup(b, (p, close) => {
         const items = val(item.items, []) || [];
+        // 34C: grid(열 수)가 있으면 특수문자처럼 칸으로 늘어놓는다(옛 메뉴는 그대로 세로 목록)
+        const gcols = Number(item.grid) | 0;
+        if (gcols > 0) { p.classList.add('rb-chargrid'); p.style.gridTemplateColumns = 'repeat(' + Math.min(12, gcols) + ', 36px)'; }
         for (const it of items) {
           if (!it || !it.label) continue;
           if (it.sep) { p.appendChild(el('div', 'rb-sep')); continue; }

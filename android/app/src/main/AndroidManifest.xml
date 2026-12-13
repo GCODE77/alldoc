@@ -42,6 +42,9 @@
                 <data android:mimeType="application/vnd.jgraph.mxfile" />
                 <data android:mimeType="application/x-drawio" />
                 <data android:mimeType="application/vnd.excalidraw+json" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/vnd.ms-visio.drawing.main+xml" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -59,6 +62,9 @@
                 <data android:mimeType="application/vnd.jgraph.mxfile" />
                 <data android:mimeType="application/x-drawio" />
                 <data android:mimeType="application/vnd.excalidraw+json" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/vnd.ms-visio.drawing.main+xml" />
             </intent-filter>
 
         </activity>

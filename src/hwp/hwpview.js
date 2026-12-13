@@ -10,7 +10,8 @@ import { sanitizeHtml } from '../common/sanitize.js';
 import { replaceMiddle } from './hwptext.js';
 import { buildHwpRibbon, pageDefWith, matchPaper } from './hwpribbon.js';
 import { textStats } from '../docx/wordcount.js';
-import { FONT_SIZES } from '../docx/fontsizes.js';
+import { FONT_SIZES, stepFontSize } from '../docx/fontsizes.js';
+import { changeCase } from '../ribbon/textops.js';
 void FONT_SIZES;
 
 function el(tag, attrs = {}, text) {
@@ -924,6 +925,28 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     input.value = input.value.slice(0, a) + text + input.value.slice(b);
     commit();
   }
+  // 34C: 입력칸의 커서 자리에 글 넣기(날짜, 기호), 고른 글자의 대/소문자 바꾸기, 글자 크기 한 단계
+  function insertString(text) {
+    if (!sel || !input) { say(t('고칠 곳을 먼저 눌러 주세요.'), true); return; }
+    const a = input.selectionStart ?? input.value.length;
+    const b = input.selectionEnd ?? a;
+    input.value = input.value.slice(0, a) + String(text) + input.value.slice(b);
+    commit();
+  }
+  function changeCaseSel(mode) {
+    if (!sel || !input) { say(t('고칠 곳을 먼저 눌러 주세요.'), true); return; }
+    const a = input.selectionStart ?? 0;
+    const b = input.selectionEnd ?? a;
+    if (b <= a) { say(t('바꿀 글자를 먼저 고르세요.'), true); return; }
+    const mid = changeCase(input.value.slice(a, b), mode, a > 0 ? input.value[a - 1] : '');
+    if (mid === input.value.slice(a, b)) return;
+    input.value = input.value.slice(0, a) + mid + input.value.slice(b);
+    commit();
+  }
+  function sizeStep(dir) {
+    const cur = ribbonState().size || 10;
+    charFmt({ fontSize: Math.round(stepFontSize(cur, dir) * 100) });
+  }
 
   // ----- 보기 -----
   function setZoom(dir) {
@@ -954,6 +977,10 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
         o.italic = !!cp.italic;
         o.underline = !!cp.underline;
         o.color = cp.textColor;
+        o.strike = !!cp.strikethrough;
+        o.sup = !!cp.superscript;
+        o.sub = !!cp.subscript;
+        o.shade = cp.shadeColor && cp.shadeColor.toLowerCase() !== '#ffffff' ? cp.shadeColor : '';
         const pp = acc.pprops(doc, sel);
         o.align = pp.alignment;
         o.spacing = Math.round(pp.lineSpacing);
@@ -973,6 +1000,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     charFmt, toggleChar, paraFmt, align: (v) => paraFmt({ alignment: v }), indent, splitPara, mergePara,
     insertTable, insertPicture, pageBreak, pageNumber, tableOp, setPage,
     setHeaderFooter, removeHeaderFooter, hasHf, insertFootnote, insertMemo, removeMemo, editMemo, memoList,
+    insertString, changeCase: changeCaseSel, sizeStep,
     openFind: () => toggleFind(), findOpen, copy: () => copy(false), cut: () => copy(true), paste,
     setView, view: () => view, zoom: setZoom, go: (d) => { const n = Math.max(0, Math.min(pages - 1, cur + d)); if (n !== cur) { cur = n; renderPage(); touchState(); } }, page: () => cur, pages: () => pages,
   };
