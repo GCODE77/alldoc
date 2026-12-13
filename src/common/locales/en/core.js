@@ -104,7 +104,6 @@ export default {
   "모두문서": "AllDoc",
   "모두문서 AllDoc": "AllDoc",
   "모두문서 AllDoc v{v}": "AllDoc v{v}",
-  "무엇을 할까요? (/ 를 입력하면 스킬 목록)": "What should I do? (type / for the skill list)",
   "무엇을 할지 적거나 스킬을 골라 주세요.": "Enter what to do or choose a skill.",
   "문서가 너무 깁니다({len}자). 한 번에 {max}자까지 보낼 수 있습니다.": "The document is too long ({len} characters). You can send up to {max} characters at a time.",
   "문서가 너무 커서 보낼 수 없습니다. 내용을 줄여 다시 시도해 주세요.": "The document is too large to send. Shorten it and try again.",

@@ -831,6 +831,8 @@ if (narrowMq.matches) btnSidebar.setAttribute('aria-expanded', 'false');
 const ai = initAi({
   getViewer: () => { const a = activeTab(T); return a ? a.viewer : null; },
   hasUnsaved: () => anyDirty(T),
+  // @ 참고 문서: 지금 탭 말고 글을 꺼낼 수 있는 열린 문서
+  getRefDocs: () => { const a = activeTab(T); return T.tabs.filter((x) => x !== a && x.viewer && typeof x.viewer.getText === 'function').map((x) => ({ id: x.id, name: x.name, getText: () => x.viewer.getText() })); },
   extendSettings: (sheet) => {
     const box = document.createElement('div');
     box.className = 'set-lib';

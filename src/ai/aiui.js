@@ -1,6 +1,6 @@
 // 16단계 AI 도우미 화면: 설정 시트(켜기, 키, 모델), AI 도우미 창(아래 시트 / 넓은 화면은 옆 창), 보내기 전 확인, 미리보기(diff), 적용, 되돌리기, 스킬.
 // 문서 글은 사용자가 확인을 눌러야만 Anthropic 으로 간다. 키는 화면에 다시 보여 주지 않고 로그에도 남기지 않는다.
-import { AiError, MODELS, MAX_TOKENS, createAiStore, createEditSession, diffLines, isTextEditable, runAi, scrub } from './aicore.js';
+import { AiError, MODELS, MAX_TOKENS, MAX_REFS, createAiStore, createEditSession, diffLines, isTextEditable, runAi, scrub } from './aicore.js';
 import { askConfirm, showToast } from '../common/ui.js';
 import { t, getLang, getLangSetting, setLangSetting } from '../common/i18n.js';
 
@@ -21,13 +21,15 @@ function openStorage() {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 
-export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
+// getRefDocs(): 지금 문서 말고 열린 다른 문서들 [{ id, name, getText }] (@ 로 참고 자료로 붙인다, 32단계)
+export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDocs = () => [] }) {
   const store = createAiStore(openStorage());
   const btnAi = document.getElementById('btn-ai');
   const btnSettings = document.getElementById('btn-settings');
   let sessionSkip = false; // "이번 세션 동안 묻지 않기": 메모리에만 두고 저장하지 않는다
   const states = new WeakMap(); // 뷰어마다 { edit, pending, busy }
   let panel = null;
+  let refIds = []; // @ 로 고른 참고 문서 id
 
   function stateOf(v) {
     let s = states.get(v);
@@ -36,13 +38,16 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
   }
 
   // ---- 보내기 전 확인 ----
-  function askSend(chars) {
+  function askSend(chars, info = {}) {
     if (sessionSkip) return Promise.resolve(true);
     return new Promise((resolve) => {
       document.getElementById('ai-confirm')?.remove();
       const ov = el('div', { id: 'ai-confirm', class: 'overlay', role: 'alertdialog', 'aria-label': t('AI 전송 확인') });
       const sheet = el('section', { class: 'sheet update-sheet' });
       const msg = el('p', { id: 'ai-confirm-msg' }, t('이 문서 내용(약 {n}자)이 Anthropic으로 전송됩니다. 보낼까요?', { n: chars.toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US') }));
+      const extra = [];
+      if (info.refs && info.refs.length) extra.push(el('p', { id: 'ai-confirm-refs' }, t('참고 문서도 함께 보냅니다: {names}', { names: info.refs.join(', ') })));
+      if (info.hidden) extra.push(el('p', { id: 'ai-confirm-hidden' }, t('전화번호, 이메일 같은 개인정보 {n}개는 가려서 보내고, 결과에서 원래대로 되돌립니다.', { n: info.hidden })));
       const lab = el('label', { class: 'ai-check' });
       const cb = el('input', { type: 'checkbox', id: 'ai-confirm-skip' });
       lab.append(cb, el('span', {}, t('이번 세션 동안 묻지 않기')));
@@ -54,7 +59,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
       no.addEventListener('click', () => done(false));
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(false); });
       row.append(ok, no);
-      sheet.append(el('h2', {}, t('AI로 보내기 확인')), msg, lab, row);
+      sheet.append(el('h2', {}, t('AI로 보내기 확인')), msg, ...extra, lab, row);
       ov.appendChild(sheet);
       document.body.appendChild(ov);
       no.focus();
@@ -151,7 +156,13 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
     head.append(el('h2', {}, t('🤖 AI 도우미')), headBtns);
     const skills = el('div', { id: 'ai-skills', class: 'ai-skills' });
     const slash = el('div', { id: 'ai-slash', class: 'ai-slash', role: 'listbox', hidden: true });
-    const prompt = el('textarea', { id: 'ai-prompt', rows: '3', placeholder: t('무엇을 할까요? (/ 를 입력하면 스킬 목록)'), 'aria-label': t('AI에게 시킬 일') });
+    const prompt = el('textarea', { id: 'ai-prompt', rows: '3', placeholder: t('무엇을 할까요? (/ 스킬 목록, @ 다른 문서 붙이기)'), 'aria-label': t('AI에게 시킬 일') });
+    const refs = el('div', { id: 'ai-refs', class: 'ai-skills' });
+    const pLab = el('label', { class: 'ai-check', title: t('주민번호, 카드번호, 이메일, 전화번호를 표시로 바꿔 보내고 결과에서 되돌립니다') });
+    const pCb = el('input', { type: 'checkbox', id: 'ai-pseudo' });
+    pCb.checked = store.isPseudo();
+    pCb.addEventListener('change', () => store.setPseudo(pCb.checked));
+    pLab.append(pCb, el('span', {}, t('개인정보 가려서 보내기')));
     const row = el('div', { class: 'ai-row' });
     const send = el('button', { type: 'button', id: 'ai-send', class: 'primary' }, t('보내기'));
     const saveSkill = el('button', { type: 'button', id: 'ai-save-skill' }, t('스킬로 저장'));
@@ -159,7 +170,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
     const status = el('p', { id: 'ai-status', class: 'tm', role: 'status' });
     const result = el('div', { id: 'ai-result', class: 'ai-result' });
     const undoRow = el('div', { id: 'ai-undo-row', class: 'ai-row' });
-    p.append(head, skills, prompt, slash, row, status, result, undoRow);
+    p.append(head, skills, prompt, slash, refs, pLab, row, status, result, undoRow);
 
     close.addEventListener('click', () => { p.hidden = true; document.body.classList.remove('ai-open'); });
     prompt.addEventListener('input', () => renderSlash());
@@ -209,6 +220,8 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
     const prompt = document.getElementById('ai-prompt');
     const box = document.getElementById('ai-slash');
     const v = prompt.value;
+    const at = /(^|\s)@([^\s@]*)$/.exec(v);
+    if (at) { renderAt(prompt, box, at); return; }
     if (!v.startsWith('/')) { box.hidden = true; return; }
     const q = v.slice(1).trim().toLowerCase();
     const list = store.listSkills().filter((s) => s.name.toLowerCase().includes(q));
@@ -220,6 +233,43 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
     }
     if (!list.length) box.appendChild(el('p', { class: 'tm' }, t('맞는 스킬이 없습니다.')));
     box.hidden = false;
+  }
+
+  // @ 다음에 열린 다른 문서 목록을 보여 주고, 고르면 참고 문서로 붙인다
+  function renderAt(prompt, box, m) {
+    const q = m[2].toLowerCase();
+    const list = docsNow().filter((d) => d.name.toLowerCase().includes(q) && !refIds.includes(d.id));
+    box.replaceChildren();
+    for (const d of list) {
+      const b = el('button', { type: 'button', role: 'option', class: 'ai-slash-item', 'data-ref': String(d.id) }, '@' + d.name);
+      b.addEventListener('click', () => {
+        if (refIds.length >= MAX_REFS) { setStatus(t('참고 문서는 {n}개까지 붙일 수 있습니다.', { n: MAX_REFS })); return; }
+        refIds.push(d.id);
+        prompt.value = prompt.value.slice(0, prompt.value.length - m[0].length) + m[1];
+        box.hidden = true;
+        renderRefs();
+        prompt.focus();
+      });
+      box.appendChild(b);
+    }
+    if (!list.length) box.appendChild(el('p', { class: 'tm' }, t('붙일 수 있는 다른 문서가 없습니다. 글을 꺼낼 수 있는 문서를 다른 탭에 열어 주세요.')));
+    box.hidden = false;
+  }
+  function docsNow() {
+    try { return (getRefDocs() || []).filter((d) => d && typeof d.getText === 'function'); } catch { return []; }
+  }
+  function renderRefs() {
+    const box = document.getElementById('ai-refs');
+    if (!box) return;
+    const docs = docsNow();
+    refIds = refIds.filter((id) => docs.some((d) => d.id === id));
+    box.replaceChildren();
+    for (const id of refIds) {
+      const d = docs.find((x) => x.id === id);
+      const b = el('button', { type: 'button', class: 'ai-skill-btn', 'data-ref': String(id), title: t('누르면 참고 문서에서 뺍니다') }, '@' + d.name + ' ✕');
+      b.addEventListener('click', () => { refIds = refIds.filter((x) => x !== id); renderRefs(); });
+      box.appendChild(b);
+    }
   }
 
   function renderResult() {
@@ -278,6 +328,8 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
         confirm: askSend,
         text: before,
         instruction,
+        refs: docsNow().filter((d) => refIds.includes(d.id)).map((d) => { let tx = ''; try { tx = String(d.getText() || ''); } catch { /* 못 꺼내면 빈 글 */ } return { name: d.name, text: tx }; }),
+        pseudo: store.isPseudo(),
         isOnline: () => navigator.onLine !== false,
       });
       if (r.status === 'ok') {
@@ -300,6 +352,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null }) {
   function openPanel() {
     if (!panel) panel = buildPanel();
     renderSkills();
+    renderRefs();
     panel.hidden = false;
     document.body.classList.add('ai-open');
     renderResult();

@@ -336,3 +336,7 @@
 ## 31단계: 30단계에서 못한 것 마무리 [Opus · default]
 * 마크다운 그림 문단·제목 링크 블록 편집, 한글 홀수/짝수 머리말, 배포용 문서 변환(convertToEditable). 결과는 reports/stage31_finish.md.
 
+
+## 32단계: AI @ 참고 문서와 개인정보 가리기 [Opus · default]
+* 남은 격차 중 외부 승인 없이 기기 안에서 되는 것. 결과는 reports/stage32_ai.md.
+

@@ -15,4 +15,5 @@ import hwpedit from './en/hwpedit.js';
 import unify from './en/unify.js';
 import stage29 from './en/stage29.js';
 import stage30 from './en/stage30.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify, ...stage29, ...stage30 };
+import stage32 from './en/stage32.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify, ...stage29, ...stage30, ...stage32 };
