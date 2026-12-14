@@ -14,7 +14,6 @@ export default {
   "구역 나누기: 이어서": "Section Break: Continuous",
   "구역 나누기는 본문 문단 안(표 밖)에 커서를 두고 넣습니다.": "Place the cursor in a body paragraph (outside tables) to insert a section break.",
   "그룹 해제": "Ungroup",
-  "그룹은 회전할 수 없습니다. 그룹을 풀고 도형마다 돌려 주세요.": "Groups cannot be rotated. Ungroup and rotate each shape.",
   "그룹을 먼저 눌러 고르세요.": "Click a group to select it first.",
   "그룹을 먼저 풀어 주세요.": "Ungroup first.",
   "그림 워터마크(원래 색)...": "Picture Watermark (Original Colors)...",

@@ -8,7 +8,7 @@ import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, add
 import { fillOf, lineOf } from './dml.js';
 import { computeSnap, clampZoom, nextPreset, prevPreset } from './slidesize.js';
 import { t } from '../common/i18n.js';
-import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim, setExit, exitOf, listEffects, moveEffect, setEffectProps, removeEffect, readThemeColors, setThemeColorSlots } from './themeanim.js';
+import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim, setExit, exitOf, setEmph, emphOf, setPath, pathOf, listEffects, moveEffect, setEffectProps, removeEffect, readThemeColors, setThemeColorSlots } from './themeanim.js';
 import { createAnimPane, askThemeColors } from './animpane.js';
 
 const PT = 96 / 72;
@@ -947,6 +947,21 @@ export function createEditor(host, deck, hooks) {
       const id = shapeId(sel[0]);
       if (!id || !canEditAnim(part())) { if (toast) toast(t('이 슬라이드의 애니메이션 구조는 여기서 고칠 수 없습니다.'), true); return false; }
       return exec(() => { setExit(part(), id, kind); }, { sel });
+    },
+    // 37B: 강조 효과와 직선 이동 경로
+    emphKind() { if (sel.length !== 1) return null; const id = shapeId(sel[0]); return id ? emphOf(part(), id) : null; },
+    setEmph(kind, color) {
+      if (sel.length !== 1) { if (toast) toast(t('애니메이션을 줄 개체 하나를 먼저 고르세요.'), true); return false; }
+      const id = shapeId(sel[0]);
+      if (!id || !canEditAnim(part())) { if (toast) toast(t('이 슬라이드의 애니메이션 구조는 여기서 고칠 수 없습니다.'), true); return false; }
+      return exec(() => { setEmph(part(), id, kind, color); }, { sel });
+    },
+    pathDir() { if (sel.length !== 1) return null; const id = shapeId(sel[0]); return id ? pathOf(part(), id) : null; },
+    setPath(dir) {
+      if (sel.length !== 1) { if (toast) toast(t('애니메이션을 줄 개체 하나를 먼저 고르세요.'), true); return false; }
+      const id = shapeId(sel[0]);
+      if (!id || !canEditAnim(part())) { if (toast) toast(t('이 슬라이드의 애니메이션 구조는 여기서 고칠 수 없습니다.'), true); return false; }
+      return exec(() => { setPath(part(), id, dir); }, { sel });
     },
     canAnimSlide: () => canEditAnim(part()),
     listEffects: () => listEffects(part()),

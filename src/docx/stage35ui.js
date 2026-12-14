@@ -1,6 +1,6 @@
 // 35A 워드 화면 기능(브라우저 전용): 다단 표시, 워터마크 표시, 도형 넣기·고르기·옮기기·크기·색·지우기, 분할 보기.
 // 저장 형식은 pkg.js(setCols, setWatermark)와 shapes.js 가 맡는다. 여기서는 DOM 과 명령만 다룬다.
-import { newShapeAttrs, shapeAttrs, shapeCss } from './shapes.js';
+import { newShapeAttrs, shapeAttrs, shapeCss, scaleKids } from './shapes.js';
 import { dialog } from './commands.js';
 import { t } from '../common/i18n.js';
 
@@ -128,7 +128,9 @@ export function installStage35(ed, C, ctx) {
     const anchored = sp.getAttribute('data-mode') !== 'i';
     if (!anchored && !resize) return;
     drag = { sp, id: e.pointerId, x0: e.clientX, y0: e.clientY, resize, moved: false,
-      a: ['data-x', 'data-y', 'data-w', 'data-h'].map((k) => Number(sp.getAttribute(k)) || 0) };
+      a: ['data-x', 'data-y', 'data-w', 'data-h'].map((k) => Number(sp.getAttribute(k)) || 0),
+      // 37A: 그룹 크기를 바꾸면 안 도형도 같은 비율로
+      kids: resize && sp.getAttribute('data-shp') === 'group' ? [...sp.children].filter((c) => c.hasAttribute('data-shp')).map((c) => [c, attrsOf(c)]) : null };
     ed.checkpoint();
     try { sp.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
   });
@@ -140,7 +142,15 @@ export function installStage35(ed, C, ctx) {
     if (!dx && !dy) return;
     drag.moved = true;
     const [x, y, w, hh] = drag.a;
-    if (drag.resize) setAttrs(drag.sp, { 'data-w': String(Math.max(8, w + dx)), 'data-h': String(Math.max(8, hh + dy)) });
+    if (drag.resize) {
+      const nw = Math.max(8, w + dx);
+      const nh = Math.max(8, hh + dy);
+      setAttrs(drag.sp, { 'data-w': String(nw), 'data-h': String(nh) });
+      if (drag.kids && w > 0 && hh > 0) {
+        const scaled = scaleKids(drag.kids.map((x) => x[1]), nw / w, nh / hh);
+        drag.kids.forEach(([c], i) => setAttrs(c, { 'data-x': scaled[i]['data-x'], 'data-y': scaled[i]['data-y'], 'data-w': scaled[i]['data-w'], 'data-h': scaled[i]['data-h'] }));
+      }
+    }
     else setAttrs(drag.sp, { 'data-x': String(x + dx), 'data-y': String(y + dy) });
   });
   const endDrag = (e) => { if (!drag || e.pointerId !== drag.id) return; const moved = drag.moved; drag = null; if (moved) ed.changed(); };

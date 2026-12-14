@@ -138,6 +138,8 @@ export function buildRibbon(ed, C, view) {
       { kind: 'menu', label: t('나누기'), icon: '⤓', items: [
         { label: t('구역 나누기: 다음 쪽부터'), run: () => C.sectionBreak('nextPage') },
         { label: t('구역 나누기: 이어서'), run: () => C.sectionBreak('continuous') },
+        { label: t('구역 나누기: 짝수 쪽부터'), run: () => C.sectionBreak('evenPage') },
+        { label: t('구역 나누기: 홀수 쪽부터'), run: () => C.sectionBreak('oddPage') },
       ], disabled: noSel, title: t('커서 자리에서 구역을 나눕니다. 구역마다 단을 따로 정할 수 있습니다') },
     ] },
     { tab: lay, group: t('쪽 배경'), items: [
@@ -191,6 +193,7 @@ export function buildRibbon(ed, C, view) {
         { label: t('회전 각도...'), run: () => C.shapeRotateDialog() },
         { label: t('회전 없애기'), run: () => C.shapeRotate(0, true) },
       ], disabled: () => !C.canRotate(), title: t('도형 위 동그란 손잡이를 끌어도 돌릴 수 있습니다') },
+      { label: t('선 방향 뒤집기'), icon: '⤢', run: () => C.flipLine(), disabled: () => !C.canFlipLine(), title: t('선을 왼쪽 아래에서 오른쪽 위로 가게(또는 반대로) 뒤집습니다') },
       { label: t('그룹'), icon: '⧉', run: () => C.groupShapes(), disabled: () => !C.canGroup(), title: t('Shift 를 누른 채 도형을 여러 개 고른 뒤 하나로 묶습니다') },
       { label: t('그룹 해제'), icon: '⧈', run: () => C.ungroupShapes(), disabled: () => !C.canUngroup() },
     ] },

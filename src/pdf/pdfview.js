@@ -10,7 +10,7 @@ import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
 import { askText as askLine } from '../common/ui.js';
-import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect } from './edit34.js';
+import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect, screenAngle } from './edit34.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -466,9 +466,19 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         node.style.cssText = `left:${p.left}px;top:${p.top}px;width:${it.width * s}px;height:${it.height * s}px`;
       } else if (it.type === 'replace') {
         node = el('div', { class: 'pdf-item item-replace', title: it.planned === 'covered' ? t('고친 글(흰 상자로 덮음)') : t('고친 글(옛 글을 지움)') });
-        node.textContent = it.text;
         const d = displayRect(pageInfos[i].view, pageInfos[i].rotate, it.cover);
-        node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;min-width:${d.w * s}px;height:${d.h * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${d.h * s}px;outline:1px dashed #2563eb;font-family:sans-serif`;
+        const sa = screenAngle(it.rot || 0, pageInfos[i].rotate);
+        if (sa % 180) {
+          // 37C 옆으로 누운 글: 상자는 세로로 길고, 안의 글을 화면 각도만큼 돌려 보인다
+          node.classList.add('item-replace-side');
+          node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;width:${d.w * s}px;height:${d.h * s}px;background:#fff;outline:1px dashed #2563eb`;
+          const span = el('span', { class: 'pdf-replace-side-text' }, it.text);
+          span.style.cssText = `left:${((d.w - d.h) / 2) * s}px;top:${((d.h - d.w) / 2) * s}px;width:${d.h * s}px;height:${d.w * s}px;line-height:${d.w * s}px;font-size:${it.size * s}px;transform:rotate(${sa}deg)`;
+          node.appendChild(span);
+        } else {
+          node.textContent = it.text;
+          node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;min-width:${d.w * s}px;height:${d.h * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${d.h * s}px;outline:1px dashed #2563eb;font-family:sans-serif${sa ? `;transform:rotate(${sa}deg)` : ''}`;
+        }
       } else if (it.type === 'image') {
         node = el('img', { class: 'pdf-item item-image', alt: t('그림') });
         node.src = it.url;
@@ -622,7 +632,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     if (!runCache.has(i)) {
       let list = [];
       try {
-        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate });
+        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate, sideways: true });
       } catch {
         list = [];
       }
@@ -989,7 +999,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       }
       if (seq !== searchSeq) return;
       if (!pt) continue;
-      for (const m of findAll(pt.text, q, MAX_HITS - hits.length)) hits.push({ page: i, boxes: pageInfos[i].rotate === 0 ? boxesOf(pt.spans, m.start, m.end, pageInfos[i].view) : [] });
+      for (const m of findAll(pt.text, q, MAX_HITS - hits.length)) hits.push({ page: i, boxes: boxesOf(pt.spans, m.start, m.end, pageInfos[i].view, pageInfos[i].rotate) });
     }
     if (seq !== searchSeq) return;
     if (!hits.length) {
@@ -1100,7 +1110,27 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     return fontBytesCache;
   }
 
+  // 37C: 문서를 연 뒤 너비가 바뀌면(사이드바 접힘, 창 크기) 쪽 상자를 다시 배치한다.
+  // 예전에는 그림만 새 배율로 그려지고 쪽 상자와 덧그림(글 조각 상자, 항목)은 옛 배율에 남아 어긋났다.
+  let lastWidth = availWidth();
+  let widthTimer = 0;
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    clearTimeout(widthTimer);
+    widthTimer = setTimeout(() => {
+      const w = availWidth();
+      if (Math.abs(w - lastWidth) < 2 || !pagesEl.isConnected || !pagesEl.clientWidth) return;
+      lastWidth = w;
+      relayout();
+      paintRunBoxes();
+    }, 120);
+  }) : null;
+  if (ro) ro.observe(pagesEl);
+
   return {
+    dispose() {
+      if (ro) ro.disconnect();
+      clearTimeout(widthTimer);
+    },
     canSave: false,
     dynamicSave: true,
     async getSave() {

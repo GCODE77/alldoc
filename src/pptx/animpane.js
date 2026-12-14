@@ -1,7 +1,7 @@
 // 36B: 애니메이션 창(지금 슬라이드의 효과 목록, 순서 바꾸기, 시작 방식, 길이, 방향, 빼기)과 테마 색 하나씩 고르기 대화상자.
 // 모든 변경은 편집기 명령(E.*)을 거쳐 실행취소가 된다. 파일 내용(개체 이름)은 textContent 로만 넣는다.
 import { t, N_ } from '../common/i18n.js';
-import { START_MODES, DURATIONS, FLY_DIRS, kindLabel, CLR_KEYS, THEME_PALETTES } from './themeanim.js';
+import { START_MODES, DURATIONS, FLY_DIRS, PATH_DIRS, REPEATS, kindLabel, CLR_KEYS, THEME_PALETTES } from './themeanim.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function selectOf(label, options, value, onChange) {
@@ -44,8 +44,10 @@ export function createAnimPane(E) {
       const li = h('li', 'ps-ap-item' + (f.spid === selId ? ' on' : ''));
       const top = h('button', 'ps-ap-name');
       top.type = 'button';
-      const tag = f.cls === 'exit' ? t('끝내기') : f.cls === 'entr' ? t('나타내기') : t('기타');
-      top.textContent = (i + 1) + '. ' + E.shapeLabel(f.spid) + ' · ' + tag + ' ' + (f.kind === 'fly' ? t('날아오기') + ' · ' + t((FLY_DIRS.find((d) => d.key === f.dir) || FLY_DIRS[0]).label) : t(kindLabel(f.kind)));
+      const tag = f.cls === 'exit' ? t('끝내기') : f.cls === 'entr' ? t('나타내기') : f.cls === 'emph' ? t('강조') : f.cls === 'path' ? t('이동 경로') : t('기타');
+      const what = f.kind === 'fly' ? t('날아오기') + ' · ' + t((FLY_DIRS.find((d) => d.key === f.dir) || FLY_DIRS[0]).label)
+        : f.kind === 'path' ? t('직선 이동') + ' · ' + t((PATH_DIRS.find((d) => d.key === f.dir) || PATH_DIRS[0]).label) : t(kindLabel(f.kind));
+      top.textContent = (i + 1) + '. ' + E.shapeLabel(f.spid) + ' · ' + tag + ' ' + what;
       top.title = t('이 효과의 개체를 고릅니다');
       top.addEventListener('click', () => E.selectShape(f.spid));
       const row = h('div', 'ps-ap-row');
@@ -61,6 +63,41 @@ export function createAnimPane(E) {
         row.append(selectOf(t('길이'), opts, f.dur, (v) => E.setEffectProps(i, { dur: Number(v) })));
       }
       if (f.kind === 'fly') row.append(selectOf(t('방향'), FLY_DIRS.map((d) => ({ value: d.key, label: t(d.label) })), f.dir, (v) => E.setEffectProps(i, { dir: v })));
+      if (f.kind === 'path') row.append(selectOf(t('방향'), PATH_DIRS.map((d) => ({ value: d.key, label: t(d.label) })), f.dir, (v) => E.setEffectProps(i, { dir: v })));
+      if (f.kind === 'clr') {
+        const c = document.createElement('input');
+        c.type = 'color';
+        c.className = 'ps-ap-color';
+        c.value = '#' + String(f.color || 'FF0000').toLowerCase();
+        c.title = t('바꿀 채우기 색');
+        c.setAttribute('aria-label', c.title);
+        c.addEventListener('change', () => E.setEffectProps(i, { color: c.value.replace('#', '').toUpperCase() }));
+        row.append(c);
+      }
+      // 37B: 지연(초)과 반복 횟수
+      const dl = document.createElement('input');
+      dl.type = 'number';
+      dl.className = 'ps-ap-delay';
+      dl.min = '0';
+      dl.max = '60';
+      dl.step = '0.25';
+      dl.value = String((f.delay || 0) / 1000);
+      dl.title = t('지연(초)');
+      dl.setAttribute('aria-label', dl.title);
+      dl.addEventListener('change', () => {
+        const v = Number(dl.value);
+        if (!Number.isFinite(v) || v < 0 || v > 60) { dl.value = String((f.delay || 0) / 1000); return; }
+        E.setEffectProps(i, { delay: Math.round(v * 1000) });
+      });
+      const dlLab = h('label', 'ps-ap-lab', t('지연'));
+      dlLab.append(dl);
+      row.append(dlLab);
+      if (f.kind !== 'appear' && f.kind !== 'disappear') {
+        const ro = REPEATS.map((n) => ({ value: n, label: t('{n}번', { n }) }));
+        if (f.repeat === 'indefinite') ro.push({ value: 'indefinite', label: t('끝없이') });
+        else if (!REPEATS.includes(f.repeat)) ro.unshift({ value: f.repeat, label: t('{n}번', { n: f.repeat }) });
+        row.append(selectOf(t('반복'), ro, f.repeat, (v) => E.setEffectProps(i, { repeat: v === 'indefinite' ? 'indefinite' : Number(v) })));
+      }
       row.append(btn('🗑', t('효과 빼기'), () => E.removeEffect(i)));
       li.append(top, row);
       list.appendChild(li);

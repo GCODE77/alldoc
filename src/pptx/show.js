@@ -51,6 +51,8 @@ export function startShow(deck, start, { onExit } = {}) {
     const node = renderSlide(deck, s.part, { slideNo: i + 1 });
     const w = deck.size.cx / EMU_PX;
     const hh = deck.size.cy / EMU_PX;
+    slideW = w;
+    slideH = hh;
     const k = Math.min(window.innerWidth / w, window.innerHeight / hh);
     node.style.transformOrigin = '0 0';
     node.style.transform = 'scale(' + k + ')';
@@ -82,9 +84,40 @@ export function startShow(deck, start, { onExit } = {}) {
     const nx = order[pos + 1];
     if (nx != null) prepareMedia(deck, deck.slide(nx).part).catch(() => {});
   }
+  let slideW = 0;
+  let slideH = 0;
+  // 37B: 강조(펄스, 회전, 채우기 색)와 직선 이동 경로. 반복 횟수는 animation-iteration-count 로.
+  const EMPH_CLS = ['ps-anim-pulse', 'ps-anim-spin', 'ps-anim-path'];
+  function playEmph(x) {
+    const n = x.n;
+    const rep = x.repeat === 'indefinite' ? 'infinite' : String(x.repeat || 1);
+    const dur = (x.dur || 500) + 'ms';
+    if (x.kind === 'clr') {
+      const c = '#' + String(x.color || 'FF0000');
+      const times = x.repeat === 'indefinite' ? Infinity : Number(x.repeat) || 1;
+      for (const f of n.querySelectorAll('path, rect, ellipse, polygon, circle')) {
+        if (!f.animate) continue;
+        const from = getComputedStyle(f).fill;
+        if (!from || from === 'none') continue;
+        try { f.animate([{ fill: from }, { fill: c }], { duration: x.dur || 500, iterations: times, fill: 'forwards' }); } catch { /* 지원하지 않는 환경 */ }
+      }
+      return;
+    }
+    n.classList.remove(...EMPH_CLS);
+    void n.offsetWidth;
+    if (x.kind === 'pulse') { n.classList.add('ps-anim-pulse'); n.style.animationIterationCount = x.repeat === 'indefinite' ? 'infinite' : String(2 * (x.repeat || 1)); } else if (x.kind === 'spin') { n.classList.add('ps-anim-spin'); n.style.animationIterationCount = rep; } else if (x.kind === 'path') {
+      const k = { up: [0, -0.25], down: [0, 0.25], left: [-0.25, 0], right: [0.25, 0] }[x.dir] || [0, 0.25];
+      n.style.setProperty('--ps-mx', (k[0] * slideW).toFixed(1) + 'px');
+      n.style.setProperty('--ps-my', (k[1] * slideH).toFixed(1) + 'px');
+      n.classList.add('ps-anim-path');
+      n.style.animationIterationCount = rep;
+    }
+    n.style.animationDuration = dur;
+  }
   const ANIM_CLS = ['ps-anim-appear', 'ps-anim-fade', 'ps-anim-fly', 'ps-anim-fly-top', 'ps-anim-fly-left', 'ps-anim-fly-right', 'ps-anim-fadeOut'];
   function play(x) {
     const n = x.n;
+    if (x.cls === 'emph' || x.cls === 'path') { if (x.kind) playEmph(x); return; }
     n.classList.remove(...ANIM_CLS);
     n.style.animationDuration = '';
     void n.offsetWidth; // 같은 움직임을 다시 시작하게

@@ -4,7 +4,8 @@
 // pdf.js getTextContent().items -> 고칠 수 있는 글 조각. 기울임이 없고 화면에서 똑바로 보이는 글만 고른다.
 // 좌표는 PDF 사용자 공간(포인트). x, y 는 글 시작 기준점, cover 는 덮을 사각형 [x1,y1,x2,y2](작은 값, 큰 값 순서).
 // 36C: rot(쪽 회전)을 주면 글 방향이 쪽 회전과 같은 글(회전된 쪽에서 똑바로 보이는 글)을 고르고 run.rot 에 그 방향을 담는다.
-export function editableRuns(items, { rot = 0 } = {}) {
+// 37C: sideways 를 켜면 쪽 회전과 90, 270 도 어긋난 글(화면에서 옆으로 누운 글)도 고른다. 뒤집힌 글(180 도)은 그대로 제외.
+export function editableRuns(items, { rot = 0, sideways = false } = {}) {
   const want = normRot(rot);
   const out = [];
   (items || []).forEach((it, idx) => {
@@ -12,13 +13,16 @@ export function editableRuns(items, { rot = 0 } = {}) {
     if (!it.str.trim()) return;
     const [a, b, c, d, e, f] = it.transform;
     const ang = axisAngle(a, b, c, d);
-    if (ang == null || ang !== want) return;
+    if (ang == null) return;
+    const diff = (ang - want + 360) % 360;
+    if (diff !== 0 && !(sideways && diff % 180 === 90)) return;
     const size = Math.hypot(c, d) || Math.abs(it.height) || 10;
     const width = Math.abs(it.width) || size * it.str.length * 0.5;
     const desc = size * 0.25;
     const pad = Math.max(0.5, size * 0.06);
     const run = { idx, str: it.str, x: e, y: f, size, width, cover: localRect(ang, e, f, -pad, -desc - pad, width + pad, size * 0.95 + pad) };
     if (ang) run.rot = ang;
+    if (diff) run.sideways = true;
     out.push(run);
   });
   return out;
@@ -160,4 +164,9 @@ export function wordsAsTextItems(words) {
     const c = Math.round(Math.cos(r)), s = Math.round(Math.sin(r));
     return { str: w.text, transform: [w.size * c, w.size * s, -w.size * s, w.size * c, w.x, w.y], width: w.width, height: w.size, hasEOL: false };
   });
+}
+
+// 37C: 글 방향 ang 이 쪽 회전 rot 에서 화면에 보이는 각도(CSS rotate 값, 시계 방향 도). 0 이면 똑바로.
+export function screenAngle(ang, rot) {
+  return (normRot(rot) - normRot(ang) + 360) % 360;
 }

@@ -50,6 +50,8 @@ export function installStage36(ed, C, ctx) {
     if (blk) for (const s of list) if (s.els.includes(blk)) return s;
     return list[list.length - 1];
   }
+  ed.sections = sections;
+  ed.curSection = curSection;
   function setSectionXml(s, xml) {
     if (s.end) s.end.setAttribute('data-sx', keep(xml));
     else pkg.setSectXml(xml);
@@ -218,11 +220,10 @@ export function installStage36(ed, C, ctx) {
     const f = C[k];
     C[k] = (...args) => { if (isGroup(sel())) { toast(t('그룹을 먼저 풀어 주세요.'), true); return undefined; } return f(...args); };
   }
-  C.canRotate = () => !!sel() && !isGroup(sel());
+  C.canRotate = () => !!sel();
   C.shapeRotate = (deg, absolute) => {
     const sp = sel();
     if (!sp) { toast(t('도형을 먼저 눌러 고르세요.'), true); return; }
-    if (isGroup(sp)) { toast(t('그룹은 회전할 수 없습니다. 그룹을 풀고 도형마다 돌려 주세요.'), true); return; }
     ed.checkpoint();
     const r = normRot(absolute ? deg : Number(sp.getAttribute('data-rot') || 0) + deg);
     if (r) sp.setAttribute('data-rot', String(r)); else sp.removeAttribute('data-rot');
@@ -233,7 +234,7 @@ export function installStage36(ed, C, ctx) {
   };
   C.shapeRotateDialog = async () => {
     const sp = sel();
-    if (!sp || isGroup(sp)) { C.shapeRotate(0); return; }
+    if (!sp) { C.shapeRotate(0); return; }
     const v = await dialog(t('도형 회전'), [{ id: 'deg', label: t('각도(도, 시계 방향)'), type: 'number', value: sp.getAttribute('data-rot') || '0', min: 0, max: 359, step: 1 }]);
     if (!v) return;
     const d = Math.round(Number(v.deg));
@@ -249,7 +250,7 @@ export function installStage36(ed, C, ctx) {
   page.appendChild(rotH);
   function placeHandle() {
     const sp = sel();
-    if (!sp || isGroup(sp) || !page.contains(sp)) { rotH.hidden = true; return; }
+    if (!sp || !page.contains(sp)) { rotH.hidden = true; return; }
     const z = ed.zoom || 1;
     const pr = page.getBoundingClientRect();
     const rc = sp.getBoundingClientRect();

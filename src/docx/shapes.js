@@ -1,4 +1,4 @@
-// 35A·36A 도형(사각형, 타원, 오른쪽 화살표, 글상자, 별, 선, 둥근 사각형, 삼각형)과 그룹(wpg):
+// 35A·36A·37A 도형(사각형, 타원, 오른쪽 화살표, 글상자, 별, 선, 둥근 사각형, 삼각형)과 그룹(wpg):
 // 읽기(wps/wpg 도형 -> 편집용 span 속성), 화면 CSS, 쓰기(DrawingML). 회전은 a:xfrm rot(1/60000도).
 // DOM 에 의존하지 않는다(노드 시험). 고치지 않은 도형은 원래 XML(w:r 전체)을 그대로 다시 쓴다.
 import { getAttr, localName, textOf, escapeText, escapeAttr } from '../mindmap/xmlmini.js';
@@ -28,6 +28,7 @@ function findAll(el, name, out = []) {
 }
 const one = (el, name) => findAll(el, name)[0] || null;
 const px = (emu) => { const n = Number(emu); return Number.isFinite(n) ? Math.round(n / EMU_PX) : NaN; };
+const isOn = (v) => v === '1' || v === 'true';
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 // 각도를 0~359 정수로
 export const normRot = (deg) => { const n = Math.round(num(deg, 0)) % 360; return n < 0 ? n + 360 : n; };
@@ -42,7 +43,7 @@ function colorOf(parent) {
 
 // 서명: 고쳤는지 비교하는 값 모음
 export function shapeSig(a) {
-  return [a['data-shp'], a['data-x'], a['data-y'], a['data-w'], a['data-h'], a['data-fill'] || '', a['data-line'] || '', a['data-txt'] || '', a['data-mode'], a['data-rot'] || '0'].join('|');
+  return [a['data-shp'], a['data-x'], a['data-y'], a['data-w'], a['data-h'], a['data-fill'] || '', a['data-line'] || '', a['data-txt'] || '', a['data-mode'], a['data-rot'] || '0'].join('|') + (a['data-flip'] ? '|f' + a['data-flip'] : '');
 }
 export function groupSig(a, kids) {
   return shapeSig(a) + '#' + kids.map(shapeSig).join('#');
@@ -55,7 +56,6 @@ function parseWsp(wsp, needXfrm) {
   const geo = kid(spPr, 'a:prstGeom');
   if (!geo) return null;
   const xfrm = kid(spPr, 'a:xfrm');
-  if (xfrm && (getAttr(xfrm, 'flipH') === '1' || getAttr(xfrm, 'flipV') === '1')) return null;
   const rotRaw = xfrm ? Number(getAttr(xfrm, 'rot') || 0) : 0;
   if (!Number.isFinite(rotRaw)) return null;
   const prst = getAttr(geo, 'prst');
@@ -63,6 +63,9 @@ function parseWsp(wsp, needXfrm) {
   const isTb = cnv && getAttr(cnv, 'txBox') === '1';
   let kind = KIND_OF[prst];
   if (!kind) return null;
+  // 37A: 뒤집기는 선만 편집한다(다른 모양은 예전처럼 보관 칩)
+  const flip = xfrm ? (isOn(getAttr(xfrm, 'flipH')) ? 'h' : '') + (isOn(getAttr(xfrm, 'flipV')) ? 'v' : '') : '';
+  if (flip && kind !== 'line') return null;
   if (kind === 'rect' && isTb) kind = 'textbox';
   let txt = '';
   const txbx = kid(wsp, 'wps:txbx');
@@ -75,6 +78,7 @@ function parseWsp(wsp, needXfrm) {
   const a = { 'data-shp': kind, 'data-fill': colorOf(spPr), 'data-line': colorOf(kid(spPr, 'a:ln')), 'data-txt': txt };
   const rot = normRot(rotRaw / 60000);
   if (rot) a['data-rot'] = String(rot);
+  if (flip) a['data-flip'] = flip;
   if (needXfrm) {
     const off = kid(xfrm, 'a:off');
     const ext = kid(xfrm, 'a:ext');
@@ -152,7 +156,8 @@ export function parseGroupRun(run) {
   if (!box || box['data-mode'] !== 'a') return null;
   const gp = kid(g, 'wpg:grpSpPr');
   const gx = gp && kid(gp, 'a:xfrm');
-  if (!gx || Number(getAttr(gx, 'rot') || 0) || getAttr(gx, 'flipH') === '1' || getAttr(gx, 'flipV') === '1') return null;
+  const grot = gx ? Number(getAttr(gx, 'rot') || 0) : NaN;
+  if (!gx || !Number.isFinite(grot) || isOn(getAttr(gx, 'flipH')) || isOn(getAttr(gx, 'flipV'))) return null;
   const ext = kid(gx, 'a:ext');
   const chOff = kid(gx, 'a:chOff');
   const chExt = kid(gx, 'a:chExt');
@@ -174,9 +179,12 @@ export function parseGroupRun(run) {
       'data-fill': s['data-fill'], 'data-line': s['data-line'], 'data-txt': s['data-txt'], 'data-mode': 'g',
     });
     if (s['data-rot']) k['data-rot'] = s['data-rot'];
+    if (s['data-flip']) k['data-flip'] = s['data-flip'];
     kids.push(k);
   }
   const a = ordered({ ...box, 'data-shp': 'group', 'data-fill': '', 'data-line': '', 'data-txt': '' });
+  const gr = normRot(grot / 60000);
+  if (gr) a['data-rot'] = String(gr);
   a['data-sh0'] = groupSig(a, kids);
   return { a, kids };
 }
@@ -198,6 +206,7 @@ export function shapeCss(a) {
   if (k === 'group') {
     s.push('position:absolute', 'display:block', 'left:' + num(a['data-x'], 0) + 'px', 'top:' + num(a['data-y'], 0) + 'px', 'z-index:2');
     s.push('width:' + Math.max(4, num(a['data-w'], 100)) + 'px', 'height:' + Math.max(4, num(a['data-h'], 60)) + 'px', 'background:transparent', 'outline:1px dotted rgba(0,0,0,.2)');
+    if (rot) s.push('transform:rotate(' + rot + 'deg)');
     return s.join(';');
   }
   const fill = fillOf(a);
@@ -211,9 +220,12 @@ export function shapeCss(a) {
   if (thin) s.push('margin-top:-3px');
   if (k === 'line') {
     const c = line === 'none' ? 'rgba(0,0,0,.25)' : '#' + line;
-    s.push('border:none', thin ? 'background:linear-gradient(' + c + ',' + c + ') center/100% 2px no-repeat' : 'background:linear-gradient(to top right,transparent calc(50% - 1px),' + c + ' calc(50% - 1px),' + c + ' calc(50% + 1px),transparent calc(50% + 1px))');
+    const rev = a['data-flip'] === 'h' || a['data-flip'] === 'v';
+    s.push('border:none', thin ? 'background:linear-gradient(' + c + ',' + c + ') center/100% 2px no-repeat' : 'background:linear-gradient(' + (rev ? 'to bottom right' : 'to top right') + ',transparent calc(50% - 1px),' + c + ' calc(50% - 1px),' + c + ' calc(50% + 1px),transparent calc(50% + 1px))');
   } else {
-    s.push('background:' + (fill === 'none' ? 'transparent' : '#' + fill));
+    // 37A: 별·삼각형·화살표는 바깥 모양을 윤곽선 색으로 칠하고, 안쪽(::before, style.css)을 --dxf 채우기 색으로 덮어 윤곽선처럼 보이게 한다
+    if (CLIP[k] && line !== 'none') s.push('background:#' + line, '--dxf:' + (fill === 'none' ? '#fff' : '#' + fill));
+    else s.push('background:' + (fill === 'none' ? 'transparent' : '#' + fill));
     if (CLIP[k]) s.push('clip-path:' + CLIP[k], 'border:none');
     else s.push('border:' + (line === 'none' ? '1px dashed rgba(0,0,0,.25)' : '1.5px solid #' + line));
   }
@@ -257,7 +269,8 @@ function wspXml(a, xEmu, yEmu, cx, cy, g) {
   }
   const cnv = g ? '<wps:cNvPr id="' + g.id + '" name="' + escapeAttr(NAMES[kind] + ' ' + g.id) + '"/>' : '';
   const cnvSp = kind === 'line' ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr' + (tb ? ' txBox="1"' : '') + '/>';
-  return '<wps:wsp>' + cnv + cnvSp + '<wps:spPr><a:xfrm' + (rot ? ' rot="' + rot * 60000 + '"' : '') + '><a:off x="' + xEmu + '" y="' + yEmu + '"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="' + PRST[kind] + '"><a:avLst/></a:prstGeom>' +
+  const flip = kind === 'line' ? String(a['data-flip'] || '') : '';
+  return '<wps:wsp>' + cnv + cnvSp + '<wps:spPr><a:xfrm' + (rot ? ' rot="' + rot * 60000 + '"' : '') + (flip.includes('h') ? ' flipH="1"' : '') + (flip.includes('v') ? ' flipV="1"' : '') + '><a:off x="' + xEmu + '" y="' + yEmu + '"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="' + PRST[kind] + '"><a:avLst/></a:prstGeom>' +
     (kind === 'line' ? '' : colorXml(fill)) + '<a:ln w="' + (kind === 'line' ? 19050 : 12700) + '">' + colorXml(line) + '</a:ln></wps:spPr>' + body +
     '<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="' + (tb ? 't' : 'ctr') + '" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>';
 }
@@ -298,7 +311,7 @@ export function groupRunXml(a, kids, raw, nextId) {
     const [kx, ky] = extOf(k, isLine);
     inner += wspXml(k, Math.round(num(k['data-x'], 0) * EMU_PX), Math.round(num(k['data-y'], 0) * EMU_PX), kx, ky, { id: nextId() });
   }
-  const graphic = '<a:graphic xmlns:a="' + NS_A + '"><a:graphicData uri="' + NS_WPG + '"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/><a:chOff x="0" y="0"/><a:chExt cx="' + cx + '" cy="' + cy + '"/></a:xfrm></wpg:grpSpPr>' + inner + '</wpg:wgp></a:graphicData></a:graphic>';
+  const graphic = '<a:graphic xmlns:a="' + NS_A + '"><a:graphicData uri="' + NS_WPG + '"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm' + (normRot(a['data-rot']) ? ' rot="' + normRot(a['data-rot']) * 60000 + '"' : '') + '><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/><a:chOff x="0" y="0"/><a:chExt cx="' + cx + '" cy="' + cy + '"/></a:xfrm></wpg:grpSpPr>' + inner + '</wpg:wgp></a:graphicData></a:graphic>';
   return '<w:r><mc:AlternateContent xmlns:mc="' + NS_MC + '" xmlns:wps="' + NS_WPS + '" xmlns:wpg="' + NS_WPG + '">' +
     '<mc:Choice Requires="wpg"><w:drawing xmlns:wp="' + NS_WP + '">' + anchorXml({ ...a, 'data-mode': 'a' }, id, NAMES.group + ' ' + id, cx, cy, graphic) + '</w:drawing></mc:Choice></mc:AlternateContent></w:r>';
 }
@@ -315,7 +328,7 @@ export function makeGroup(list) {
   if (list[0]['data-rh']) { g['data-rh'] = list[0]['data-rh']; g['data-rv'] = list[0]['data-rv']; }
   const kids = list.map((a) => {
     const k = {};
-    for (const key of [...ORDER, 'data-rot']) if (a[key] !== undefined) k[key] = a[key];
+    for (const key of [...ORDER, 'data-rot', 'data-flip']) if (a[key] !== undefined) k[key] = a[key];
     k['data-x'] = String(num(a['data-x'], 0) - x0);
     k['data-y'] = String(num(a['data-y'], 0) - y0);
     k['data-mode'] = 'g';
@@ -324,13 +337,39 @@ export function makeGroup(list) {
   return { a: g, kids };
 }
 
-// 그룹 풀기: 그룹 안 도형 -> 그룹과 같은 기준의 낱 도형 속성
+// 37A: 그룹 크기를 바꿀 때 안 도형을 같은 비율로 늘이거나 줄인다(sx, sy: 가로·세로 배율)
+export function scaleKids(kids, sx, sy) {
+  const r = (v) => String(Math.round(v));
+  return kids.map((k) => ({
+    ...k,
+    'data-x': r(num(k['data-x'], 0) * sx), 'data-y': r(num(k['data-y'], 0) * sy),
+    'data-w': r(Math.max(k['data-shp'] === 'line' ? 0 : 1, num(k['data-w'], 0) * sx)), 'data-h': r(Math.max(k['data-shp'] === 'line' ? 0 : 1, num(k['data-h'], 0) * sy)),
+  }));
+}
+
+// 그룹 풀기: 그룹 안 도형 -> 그룹과 같은 기준의 낱 도형 속성. 회전한 그룹이면 도형 가운데를 그룹 가운데 기준으로 돌리고 각도를 더한다
 export function splitGroup(g, kids) {
+  const gr = normRot(g['data-rot']);
+  const rad = gr * Math.PI / 180;
+  const gcx = num(g['data-w'], 0) / 2;
+  const gcy = num(g['data-h'], 0) / 2;
   return kids.map((k) => {
     const a = {};
-    for (const key of [...ORDER, 'data-rot']) if (k[key] !== undefined) a[key] = k[key];
-    a['data-x'] = String(num(g['data-x'], 0) + num(k['data-x'], 0));
-    a['data-y'] = String(num(g['data-y'], 0) + num(k['data-y'], 0));
+    for (const key of [...ORDER, 'data-rot', 'data-flip']) if (k[key] !== undefined) a[key] = k[key];
+    let kx = num(k['data-x'], 0);
+    let ky = num(k['data-y'], 0);
+    if (gr) {
+      const kw = num(k['data-w'], 0);
+      const kh = num(k['data-h'], 0);
+      const dx = kx + kw / 2 - gcx;
+      const dy = ky + kh / 2 - gcy;
+      kx = Math.round(gcx + dx * Math.cos(rad) - dy * Math.sin(rad) - kw / 2);
+      ky = Math.round(gcy + dx * Math.sin(rad) + dy * Math.cos(rad) - kh / 2);
+      const kr = normRot(num(k['data-rot'], 0) + gr);
+      if (kr) a['data-rot'] = String(kr); else delete a['data-rot'];
+    }
+    a['data-x'] = String(num(g['data-x'], 0) + kx);
+    a['data-y'] = String(num(g['data-y'], 0) + ky);
     a['data-mode'] = 'a';
     if (g['data-rh']) { a['data-rh'] = g['data-rh']; a['data-rv'] = g['data-rv']; }
     return a;

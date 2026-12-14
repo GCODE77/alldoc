@@ -1,0 +1,22 @@
+// 37B: PPT 강조 효과, 이동 경로, 지연과 반복, 정규식 찾기 시간 제한
+export default {
+  '{n}번': '{n}x',
+  '강조': 'Emphasis',
+  '강조 없음': 'No emphasis',
+  '강조 효과': 'Emphasis effects',
+  '고른 개체를 클릭할 때 강조합니다(색은 애니메이션 창에서 바꿉니다)': 'Emphasize the selected object on click (change the color in the Animation Pane)',
+  '고른 개체를 클릭할 때 위, 아래, 왼쪽, 오른쪽으로 곧게 옮깁니다': 'Move the selected object in a straight line up, down, left or right on click',
+  '고른 개체의 강조 효과를 뺍니다': 'Remove the emphasis effect from the selected object',
+  '끝없이': 'Until stopped',
+  '바꿀 채우기 색': 'Fill color to change to',
+  '반복': 'Repeat',
+  '이동 경로': 'Motion path',
+  '이동 경로 없음': 'No motion path',
+  '정규식이 너무 오래 걸려 찾기를 멈췄습니다. 식을 더 간단히 바꿔 보세요.': 'The regular expression took too long, so the search was stopped. Try a simpler expression.',
+  '지연': 'Delay',
+  '지연(초)': 'Delay (seconds)',
+  '직선 이동': 'Straight line',
+  '찾는 중…': 'Searching…',
+  '채우기 색 바꾸기': 'Change fill color',
+  '펄스(커졌다 돌아오기)': 'Pulse (grow and return)',
+};

@@ -588,36 +588,54 @@ export function createCommands(ed, ctx) {
 
   // ---------------------------------------------------------------- 쪽 설정
   C.paperOptions = () => PAPER_NAMES.map((n) => ({ name: n, label: n + ' (' + PAPER_SIZES_MM[n].w + ' × ' + PAPER_SIZES_MM[n].h + ' mm)' }));
-  const applyPage = (p) => { pkg.setPage(p); ed.applyPage(); ctx.dirty(); ctx.sync(); };
+  // 37A: 쪽 설정은 커서가 있는 구역에. ed.sectTarget() -> { el, commit?, index, count } (화면 쪽 stage37ui.js)
+  const sectNow = () => (ed.sectTarget ? ed.sectTarget() : null);
+  const pageOf = (s) => pkg.getPage(s && s.el);
+  const applyPage = (p, s = sectNow()) => {
+    if (s && s.commit) {
+      ed.checkpoint();
+      pkg.setPage(p, s.el);
+      s.commit(s.el);
+      ed.changed();
+      toast(t('{n}번째 구역의 쪽 설정을 바꿨습니다. 화면의 용지 모양은 마지막 구역 기준입니다.', { n: s.index + 1 }));
+    } else pkg.setPage(p);
+    ed.applyPage();
+    ctx.dirty();
+    ctx.sync();
+  };
   C.setPaper = (name) => {
     const sz = paperTwips(name);
     if (!sz) return;
-    const cur = pkg.getPage();
+    const s = sectNow();
+    const cur = pageOf(s);
     let w = sz.w;
     let h = sz.h;
     if (cur.landscape) [w, h] = [h, w];
     if (!marginsFit(cur, w, h)) { toast(t('여백이 너무 커서 이 용지에 맞지 않습니다. 여백을 먼저 줄여 주세요.'), true); return; }
-    applyPage({ w, h, landscape: cur.landscape });
+    applyPage({ w, h, landscape: cur.landscape }, s);
   };
   C.setOrientation = (landscape) => {
-    const cur = pkg.getPage();
+    const s = sectNow();
+    const cur = pageOf(s);
     if (cur.landscape === landscape) return;
     const w = Math.min(cur.w, cur.h);
     const h = Math.max(cur.w, cur.h);
     const next = landscape ? { w: h, h: w, landscape: true } : { w, h, landscape: false };
     if (!marginsFit(cur, next.w, next.h)) { toast(t('여백이 너무 커서 이 방향에 맞지 않습니다.'), true); return; }
-    applyPage(next);
+    applyPage(next, s);
   };
   C.setMargins = (preset) => {
-    const cur = pkg.getPage();
+    const s = sectNow();
+    const cur = pageOf(s);
     const m = { top: cmToTwips(preset.top), bottom: cmToTwips(preset.bottom), left: cmToTwips(preset.left), right: cmToTwips(preset.right) };
     if (!marginsFit(m, cur.w, cur.h)) { toast(t('여백이 너무 커서 이 용지에 맞지 않습니다.'), true); return; }
-    applyPage(m);
+    applyPage(m, s);
   };
   C.marginPresets = () => MARGIN_PRESETS;
   C.pageSetup = async () => {
-    const cur = pkg.getPage();
-    const v = await dialog(t('쪽 설정'), [
+    const s = sectNow();
+    const cur = pageOf(s);
+    const v = await dialog(s && s.count > 1 ? t('쪽 설정({n}번째 구역)', { n: s.index + 1 }) : t('쪽 설정'), [
       { id: 'paper', label: t('용지'), type: 'select', value: matchPaper(cur.w, cur.h) || 'A4', options: PAPER_NAMES.map((n) => ({ value: n, label: n })) },
       { id: 'orient', label: t('방향'), type: 'select', value: cur.landscape ? 'l' : 'p', options: [{ value: 'p', label: t('세로') }, { value: 'l', label: t('가로') }] },
       ...['top', 'bottom', 'left', 'right'].map((k) => ({ id: k, label: ({ top: t('위 여백(cm)'), bottom: t('아래 여백(cm)'), left: t('왼쪽 여백(cm)'), right: t('오른쪽 여백(cm)') })[k], type: 'number', value: twipsToCm(cur[k]), min: 0, max: 20, step: 0.1 })),
@@ -631,31 +649,39 @@ export function createCommands(ed, ctx) {
     const m = { top: cmToTwips(v.top), bottom: cmToTwips(v.bottom), left: cmToTwips(v.left), right: cmToTwips(v.right) };
     if ([m.top, m.bottom, m.left, m.right].some((x) => !Number.isFinite(x) || x < 0)) { toast(t('여백 값이 올바르지 않습니다.'), true); return; }
     if (!marginsFit(m, w, h)) { toast(t('여백이 너무 커서 용지에 맞지 않습니다.'), true); return; }
-    applyPage({ w, h, landscape: land, ...m });
+    applyPage({ w, h, landscape: land, ...m }, s);
   };
-  C.pageInfo = () => { const p = pkg.getPage(); return { paper: matchPaper(p.w, p.h) || '', landscape: p.landscape }; };
+  C.pageInfo = () => { const p = pageOf(sectNow()); return { paper: matchPaper(p.w, p.h) || '', landscape: p.landscape }; };
 
   C.headerFooter = async () => {
     let hd;
     let ft;
-    try { hd = await pkg.getHeaderFooter('header'); ft = await pkg.getHeaderFooter('footer'); } catch { toast(t('머리글/바닥글을 읽지 못했습니다.'), true); return; }
+    // 37A: 커서가 있는 구역의 머리글/바닥글. 다른 구역과 같이 쓰는 파트면 이 구역 것만 새 파트로 떼어 고친다
+    const s = sectNow();
+    const el = s ? s.el : null;
+    const shared = (kind) => { const part = pkg.hfPartOf(kind, el); return !!part && !!s && (s.others || []).some((o) => pkg.hfPartOf(kind, o) === part); };
+    try { hd = await pkg.getHeaderFooter('header', el); ft = await pkg.getHeaderFooter('footer', el); } catch { toast(t('머리글/바닥글을 읽지 못했습니다.'), true); return; }
     if ((hd.exists && !hd.simple) || (ft.exists && !ft.simple)) {
       toast(t('이 문서의 머리글/바닥글에는 필드·그림·표가 있어 이 편집기에서 바꿀 수 없습니다. 원본 그대로 보존됩니다.'), true);
       return;
     }
-    if (pkg.sectCount() > 1) toast(t('구역이 여러 개인 문서입니다. 마지막 구역의 머리글/바닥글만 바꿉니다.'));
-    const v = await dialog(t('머리글/바닥글'), [
+    const many = !!s && s.count > 1;
+    if (!s && pkg.sectCount() > 1) toast(t('구역이 여러 개인 문서입니다. 마지막 구역의 머리글/바닥글만 바꿉니다.'));
+    const v = await dialog(many ? t('머리글/바닥글({n}번째 구역)', { n: s.index + 1 }) : t('머리글/바닥글'), [
       { id: 'header', label: t('머리글(줄마다 한 문단)'), type: 'textarea', value: hd.lines.join('\n') },
       { id: 'footer', label: t('바닥글(줄마다 한 문단)'), type: 'textarea', value: ft.lines.join('\n') },
       { id: 'page', label: t('바닥글 끝에 쪽 번호 넣기'), type: 'checkbox', value: !!ft.hasPage },
-    ], { note: t('머리글/바닥글의 글자 모양은 기존 것을 따릅니다. 기본 쪽의 머리글/바닥글만 바꿉니다.') });
+    ], { note: many ? t('커서가 있는 구역의 머리글/바닥글만 바꿉니다. 자기 머리글이 없는 구역은 앞 구역 것을 이어 씁니다. 기본 쪽의 머리글/바닥글만 바꿉니다.') : t('머리글/바닥글의 글자 모양은 기존 것을 따릅니다. 기본 쪽의 머리글/바닥글만 바꿉니다.') });
     if (!v) return;
     try {
       const hl = v.header.split('\n').map((x) => x.replace(/\r/g, ''));
       const fl = v.footer.split('\n').map((x) => x.replace(/\r/g, ''));
       const clean = (a) => (a.length === 1 && a[0] === '' ? [] : a);
-      if (hd.exists || clean(hl).length) await pkg.setHeaderFooter('header', clean(hl));
-      if (ft.exists || clean(fl).length || v.page) await pkg.setHeaderFooter('footer', clean(fl), { pageNumber: v.page });
+      const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+      const before = s && s.commit ? pkg.sectXmlOf(el) : '';
+      if ((hd.exists && !same(clean(hl), hd.lines)) || (!hd.exists && clean(hl).length)) await pkg.setHeaderFooter('header', clean(hl), { detach: shared('header') }, el);
+      if ((ft.exists && (!same(clean(fl), ft.lines) || !!v.page !== !!ft.hasPage)) || (!ft.exists && (clean(fl).length || v.page))) await pkg.setHeaderFooter('footer', clean(fl), { pageNumber: v.page, detach: shared('footer') }, el);
+      if (s && s.commit && pkg.sectXmlOf(el) !== before) { ed.checkpoint(); s.commit(el); ed.changed(); }
       ctx.dirty();
       toast(t('머리글/바닥글을 바꿨습니다(저장할 때 반영됩니다).'));
     } catch (e) {

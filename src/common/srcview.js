@@ -6,6 +6,7 @@
 import { decodeText, encodeText } from '../txt/txt.js';
 import { formatSize } from './fileio.js';
 import { N_, t } from './i18n.js';
+import { scanWithDeadline } from './regexguard.js';
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
@@ -51,10 +52,9 @@ export function findAll(text, q, { caseSensitive = false, regex = false, word = 
   const src = String(text);
   if (!q) return { list: [], error: null };
   if (!regex && !word) return { list: findMatches(src, q, caseSensitive, limit).map((at) => ({ at, len: q.length, groups: null })), error: null };
-  let body = regex ? String(q) : String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (word) body = '(?<![\\p{L}\\p{N}_])(?:' + body + ')(?![\\p{L}\\p{N}_])';
+  const { body, flags } = reParts(q, { caseSensitive, regex, word });
   let re;
-  try { re = new RegExp(body, 'gu' + (caseSensitive ? '' : 'i')); } catch (e) { return { list: [], error: String((e && e.message) || e) }; }
+  try { re = new RegExp(body, flags); } catch (e) { return { list: [], error: String((e && e.message) || e) }; }
   const list = [];
   let m;
   while (list.length < limit && (m = re.exec(src))) {
@@ -62,6 +62,19 @@ export function findAll(text, q, { caseSensitive = false, regex = false, word = 
     list.push({ at: m.index, len: m[0].length, groups: regex ? [...m] : null });
   }
   return { list, error: null };
+}
+function reParts(q, { caseSensitive = false, regex = false, word = false } = {}) {
+  let body = regex ? String(q) : String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (word) body = '(?<![\\p{L}\\p{N}_])(?:' + body + ')(?![\\p{L}\\p{N}_])';
+  return { body, flags: 'gu' + (caseSensitive ? '' : 'i') };
+}
+// 37B: 시간 제한이 있는 찾기. 정규식이면 Worker 에서 찾고 guard.timeoutMs(기본 2초)를 넘으면 멈춘다.
+// Promise<{ list, error, timedOut }>. guard: { timeoutMs, createWorker } (시험용)
+export function findAllGuarded(text, q, opts = {}, limit = 10000, guard = {}) {
+  if (!q || !opts.regex) return Promise.resolve({ ...findAll(text, q, opts, limit), timedOut: false });
+  const { body, flags } = reParts(q, opts);
+  try { new RegExp(body, flags); } catch (e) { return Promise.resolve({ list: [], error: String((e && e.message) || e), timedOut: false }); }
+  return scanWithDeadline({ src: String(text), body, flags, limit, groups: true }, { ...guard, syncScan: () => findAll(text, q, opts, limit) });
 }
 // 정규식 바꿀 글의 $&, $1~$99, $$ 를 채운다
 export function expandReplace(rep, groups) {
@@ -257,11 +270,27 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
 
   // ---- 35B 찾기 막대
   let lastErr = null;
-  const found = () => { const r = findAll(area.value, fIn.value, { caseSensitive: caseBox.checked, regex: reBox.checked, word: wordBox.checked }); lastErr = r.error; return r.list; };
-  const matches = () => found().map((x) => x.at);
+  let lastTimeout = false;
+  let fCache = null; // { key, list }
+  let fGen = 0;
+  // 37B: 정규식은 Worker 에서 시간 제한을 두고 찾는다(같은 조건이면 앞 결과를 다시 쓴다). 늦게 온 옛 결과는 버린다(null).
+  async function found() {
+    const opts = { caseSensitive: caseBox.checked, regex: reBox.checked, word: wordBox.checked };
+    const key = JSON.stringify([fIn.value, opts]) + '\u0000' + area.value;
+    if (fCache && fCache.key === key) { lastErr = fCache.err; lastTimeout = fCache.to; return fCache.list; }
+    const gen = ++fGen;
+    if (opts.regex && fIn.value) fCount.textContent = t('찾는 중…');
+    const r = await findAllGuarded(area.value, fIn.value, opts);
+    if (gen !== fGen || disposed) return null;
+    lastErr = r.error;
+    lastTimeout = !!r.timedOut;
+    fCache = { key, list: r.list, err: lastErr, to: lastTimeout };
+    return r.list;
+  }
+  const matches = async () => { const l = await found(); return l && l.map((x) => x.at); };
   function showCount(idx, n) {
-    fCount.textContent = !fIn.value ? '' : lastErr ? t('정규식이 올바르지 않습니다.') : n ? t('{i}/{n}개', { i: idx + 1, n }) : t('찾는 글이 없습니다.');
-    fIn.setAttribute('aria-invalid', lastErr ? 'true' : 'false');
+    fCount.textContent = !fIn.value ? '' : lastErr ? t('정규식이 올바르지 않습니다.') : lastTimeout ? t('정규식이 너무 오래 걸려 찾기를 멈췄습니다. 식을 더 간단히 바꿔 보세요.') : n ? t('{i}/{n}개', { i: idx + 1, n }) : t('찾는 글이 없습니다.');
+    fIn.setAttribute('aria-invalid', lastErr || lastTimeout ? 'true' : 'false');
   }
   function ensureSource() {
     if (mode === 'preview' || mode === 'visual') show(modes.includes('split') ? 'split' : 'edit');
@@ -272,9 +301,10 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
     const lineNo = area.value.slice(0, at).split('\n').length - 1;
     area.scrollTop = Math.max(0, lineNo * lh - area.clientHeight / 3);
   }
-  function findStep(dir) {
+  async function findStep(dir) {
     ensureSource();
-    const fl = found();
+    const fl = await found();
+    if (!fl) return false;
     const st = fl.map((x) => x.at);
     if (!st.length) { showCount(-1, 0); return false; }
     const [a0, b0] = [area.selectionStart, area.selectionEnd];
@@ -285,22 +315,27 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
     showCount(k, st.length);
     return true;
   }
-  function replaceOne() {
+  async function replaceOne() {
     ensureSource();
     const q = fIn.value;
     if (!q) return;
     const a0 = area.selectionStart;
-    const cur = found().find((x) => x.at === a0);
+    const fl = await found();
+    if (!fl) return;
+    const cur = fl.find((x) => x.at === a0);
     if (cur && area.selectionEnd - a0 === cur.len) {
       const ins = expandReplace(rIn.value, cur.groups);
       replaceRange(a0, a0 + cur.len, ins, a0 + ins.length, a0 + ins.length);
     }
-    findStep(1);
+    await findStep(1);
     fIn.focus();
   }
-  function replaceAll() {
+  async function replaceAll() {
     ensureSource();
-    const r = replaceAllFound(area.value, found(), rIn.value);
+    const fl = await found();
+    if (!fl) return;
+    if (lastTimeout || lastErr) { showCount(-1, 0); return; }
+    const r = replaceAllFound(area.value, fl, rIn.value);
     if (!r) { showCount(-1, 0); return; }
     replaceRange(r.from, r.to, r.insert, r.from, r.from + r.insert.length);
     fCount.textContent = t('{n}곳을 바꿨습니다.', { n: r.count });
@@ -313,17 +348,17 @@ export function mountSourceView(container, { name, bytes, setSaveEnabled, ribbon
     if (selTxt && !selTxt.includes('\n') && selTxt.length < 200) fIn.value = selTxt;
     fIn.focus();
     fIn.select();
-    const st = matches();
-    showCount(st.length ? Math.max(0, pickMatch(st, area.selectionStart, 1)) : -1, st.length);
     notify(true);
+    matches().then((st) => { if (st) showCount(st.length ? Math.max(0, pickMatch(st, area.selectionStart, 1)) : -1, st.length); });
   }
   function closeFind() { fbar.hidden = true; if (!area.hidden) area.focus(); notify(true); }
-  fIn.addEventListener('input', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
-  for (const b of [caseBox, wordBox, reBox]) b.addEventListener('change', () => { const st = matches(); showCount(st.length ? 0 : -1, st.length); });
+  const recount = () => matches().then((st) => { if (st) showCount(st.length ? 0 : -1, st.length); });
+  fIn.addEventListener('input', recount);
+  for (const b of [caseBox, wordBox, reBox]) b.addEventListener('change', recount);
   fIn.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); fIn.focus(); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+    if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1).then(() => fIn.focus()); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
   });
-  rIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); replaceOne(); rIn.focus(); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); } });
+  rIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); replaceOne().then(() => rIn.focus()); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); } });
   container.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
       if (!container.contains(document.activeElement)) return;

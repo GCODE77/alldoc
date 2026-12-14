@@ -1,9 +1,9 @@
 // 35B/36B: 테마 색 바꾸기와 애니메이션(자체 구현). DOM 없이 Node 시험에서 그대로 쓴다.
 // 테마 색: 프레젠테이션이 쓰는 테마 부품(ppt/theme/themeN.xml)의 a:clrScheme 색만 srgbClr 로 바꾼다(묶음 12색 또는 고른 자리만). 다른 테마 내용(글꼴, 효과)은 그대로.
 // 애니메이션: 슬라이드 p:timing 의 주 순서(mainSeq)를 효과 목록으로 읽고 고친다. 나타내기 3종(나타나기, 페이드, 날아오기 4방향), 끝내기 2종(사라지기, 페이드 아웃),
-//   시작 방식 3가지, 길이, 순서. 모르는 효과(강조, 이동 경로 등)는 XML 을 그대로 옮겨 담는다.
+//   시작 방식 3가지, 길이, 순서. 37B: 강조 3종(펄스, 회전, 채우기 색), 직선 이동 경로 4방향, 지연, 반복. 그 밖의 모르는 효과는 XML 을 그대로 옮겨 담는다.
 // 손대지 않은 슬라이드와 부품은 바이트 그대로 남는다(Part.touch 를 한 부품만 다시 직렬화).
-import { getAttr, setAttr, localName, elChildren, removeChildEl } from '../mindmap/xmlmini.js';
+import { getAttr, setAttr, delAttr, localName, elChildren, removeChildEl } from '../mindmap/xmlmini.js';
 import { frag, child, findDesc, T, resolvePath, relsPathOf } from './deck.js';
 import { N_ } from '../common/i18n.js';
 
@@ -115,7 +115,22 @@ export const EXIT_KINDS = [
   { key: 'disappear', presetID: 1, subtype: 0, cls: 'exit', label: N_('사라지기') },
   { key: 'fadeOut', presetID: 10, subtype: 0, cls: 'exit', label: N_('페이드 아웃') },
 ];
-const ALL_KINDS = [...ANIM_KINDS, ...EXIT_KINDS];
+// 37B: 강조 효과(펄스=크기 키우기 120% 자동 되돌리기, 회전 360도, 채우기 색 바꾸기)와 직선 이동 경로(상하좌우, 사용자 지정 경로)
+export const EMPH_KINDS = [
+  { key: 'pulse', presetID: 6, subtype: 0, cls: 'emph', label: N_('펄스(커졌다 돌아오기)') },
+  { key: 'spin', presetID: 8, subtype: 0, cls: 'emph', label: N_('회전') },
+  { key: 'clr', presetID: 1, subtype: 2, cls: 'emph', label: N_('채우기 색 바꾸기') },
+];
+export const PATH_KINDS = [{ key: 'path', presetID: 0, subtype: 0, cls: 'path', label: N_('직선 이동') }];
+export const PATH_DIRS = [
+  { key: 'down', dx: 0, dy: 0.25, label: N_('아래로') },
+  { key: 'up', dx: 0, dy: -0.25, label: N_('위로') },
+  { key: 'left', dx: -0.25, dy: 0, label: N_('왼쪽으로') },
+  { key: 'right', dx: 0.25, dy: 0, label: N_('오른쪽으로') },
+];
+export const REPEATS = [1, 2, 3, 4, 5, 10];
+const pathStr = (d) => 'M 0 0 L ' + d.dx + ' ' + d.dy + ' E';
+const ALL_KINDS = [...ANIM_KINDS, ...EXIT_KINDS, ...EMPH_KINDS, ...PATH_KINDS];
 export const FLY_DIRS = [
   { key: 'bottom', subtype: 4, label: N_('아래에서') },
   { key: 'top', subtype: 1, label: N_('위에서') },
@@ -129,7 +144,11 @@ export const START_MODES = [
 ];
 export const DURATIONS = [250, 500, 1000, 2000, 3000];
 export const kindLabel = (k) => { const x = ALL_KINDS.find((y) => y.key === k); return x ? x.label : N_('다른 효과'); };
-const hasDur = (kind) => kind === 'fade' || kind === 'fly' || kind === 'fadeOut';
+const hasDur = (kind) => ['fade', 'fly', 'fadeOut', 'pulse', 'spin', 'clr', 'path'].includes(kind);
+const BHV = { fade: 'animEffect', fadeOut: 'animEffect', fly: 'anim', pulse: 'animScale', spin: 'animRot', clr: 'animClr', path: 'animMotion' };
+const repOf = (ctn) => { const r = getAttr(ctn, 'repeatCount'); if (r == null) return 1; if (r === 'indefinite') return 'indefinite'; const n = num(r, 1000) / 1000; return n > 0 ? n : 1; };
+// 한 효과가 차지하는 시간(ms): 지연 + 길이 x 반복(펄스는 되돌아오는 시간까지 2배). 끝없이 반복은 한 번으로 셈한다
+const effLen = (it) => (it.delay || 0) + (it.kind === 'appear' || it.kind === 'disappear' ? 0 : (it.dur || 0) * (it.kind === 'pulse' ? 2 : 1) * (typeof it.repeat === 'number' ? it.repeat : 1));
 
 function* walk(el) {
   for (const c of el.children) {
@@ -163,13 +182,19 @@ function readEffect(par) {
     else if (cls === 'entr' && pid === 2) { const d = FLY_DIRS.find((x) => x.subtype === sub); if (d) { kind = 'fly'; dir = d.key; } }
     else if (cls === 'exit' && pid === 1) kind = 'disappear';
     else if (cls === 'exit' && pid === 10) kind = 'fadeOut';
+    else if (cls === 'emph' && pid === 6) { const a = findDesc(ctn, 'animScale'); const bc = a && child(child(a, 'cBhvr'), 'cTn'); if (bc && getAttr(bc, 'autoRev') === '1') kind = 'pulse'; }
+    else if (cls === 'emph' && pid === 8) { const a = findDesc(ctn, 'animRot'); if (a && getAttr(a, 'by') === '21600000') kind = 'spin'; }
+    else if (cls === 'emph' && pid === 1) { const a = findDesc(ctn, 'animClr'); const c = a && findDesc(child(a, 'to') || a, 'srgbClr'); if (c && /^[0-9A-Fa-f]{6}$/.test(getAttr(c, 'val') || '')) { kind = 'clr'; dir = String(getAttr(c, 'val')).toUpperCase(); } }
+    else if (cls === 'path') { const a = findDesc(ctn, 'animMotion'); const ps = a && String(getAttr(a, 'path') || '').replace(/\s+/g, ' ').trim(); const d = ps && PATH_DIRS.find((x) => pathStr(x) === ps); if (d) { kind = 'path'; dir = d.key; } }
   }
   // 길이: 알려진 효과는 움직임 cTn 의 dur, 모르는 효과는 안쪽 시간의 끝(쇼 미리보기 계산용)
   let dur = 0;
-  if (kind === 'fade' || kind === 'fadeOut') { const a = findDesc(ctn, 'animEffect'); dur = a ? num(getAttr(child(child(a, 'cBhvr'), 'cTn'), 'dur'), 500) : 500; } else if (kind === 'fly') { const a = findDesc(ctn, 'anim'); dur = a ? num(getAttr(child(child(a, 'cBhvr'), 'cTn'), 'dur'), 500) : 500; } else if (!kind) {
+  if (BHV[kind]) { const a = findDesc(ctn, BHV[kind]); dur = a ? num(getAttr(child(child(a, 'cBhvr'), 'cTn'), 'dur'), 500) : 500; } else if (!kind) {
     for (const e of walk(ctn)) if (localName(e.name) === 'cTn') dur = Math.max(dur, condDelay(e) + num(getAttr(e, 'dur'), 0));
   }
-  return { par, ctn, spid, cls, kind, dir, dur, delay: condDelay(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
+  const color = kind === 'clr' ? dir : null;
+  if (kind === 'clr') dir = null;
+  return { par, ctn, spid, cls, kind, dir, color, dur, delay: condDelay(ctn), repeat: repOf(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
 }
 
 // 주 순서를 효과 목록으로. 구조가 예상과 다르면 null
@@ -232,9 +257,20 @@ function effectParXml(it, nextId) {
     const anim = (attr, from, to) => '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>';
     body = visSet(nextId(), spid, 'visible', 0) + anim('ppt_x', fx, '#ppt_x') + anim('ppt_y', fy, '#ppt_y');
   } else if (it.kind === 'disappear') body = visSet(nextId(), spid, 'hidden', 0);
-  else if (it.kind === 'fadeOut') body = '<p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>' + visSet(nextId(), spid, 'hidden', dur - 1);
+  else if (it.kind === 'pulse') body = '<p:animScale><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" autoRev="1" fill="hold"/>' + tgt(spid) + '</p:cBhvr><p:by x="120000" y="120000"/></p:animScale>';
+  else if (it.kind === 'spin') body = '<p:animRot by="21600000"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>';
+  else if (it.kind === 'clr') {
+    const c = /^[0-9A-Fa-f]{6}$/.test(it.color || '') ? it.color.toUpperCase() : 'FF0000';
+    const setS = (attr, val) => '<p:set><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>';
+    body = '<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>fillcolor</p:attrName></p:attrNameLst></p:cBhvr><p:to><a:srgbClr val="' + c + '"/></p:to></p:animClr>' + setS('fill.type', 'solid') + setS('fill.on', 'true');
+  } else if (it.kind === 'path') {
+    const d = PATH_DIRS.find((x) => x.key === it.dir) || PATH_DIRS[0];
+    body = '<p:animMotion origin="layout" path="' + pathStr(d) + '" pathEditMode="relative" ptsTypes="AA"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:rCtr x="' + Math.round(d.dx * 50000) + '" y="' + Math.round(d.dy * 50000) + '"/></p:animMotion>';
+  } else if (it.kind === 'fadeOut') body = '<p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>' + visSet(nextId(), spid, 'hidden', dur - 1);
   const sub = it.kind === 'fly' ? (FLY_DIRS.find((d) => d.key === it.dir) || FLY_DIRS[0]).subtype : k.subtype;
-  return '<p:par xmlns:p="' + NS_P + '"><p:cTn id="' + top + '" presetID="' + k.presetID + '" presetClass="' + k.cls + '" presetSubtype="' + sub + '" fill="hold" grpId="' + (it.grpId || 0) + '" nodeType="' + START_MODES.find((s) => s.key === it.start).node + '"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' + body + '</p:childTnLst></p:cTn></p:par>';
+  const delay = Math.max(0, Math.round(it.delay || 0));
+  const rep = it.repeat === 'indefinite' ? ' repeatCount="indefinite"' : typeof it.repeat === 'number' && it.repeat !== 1 ? ' repeatCount="' + Math.round(it.repeat * 1000) + '"' : '';
+  return '<p:par xmlns:p="' + NS_P + '" xmlns:a="' + NS_A + '"><p:cTn id="' + top + '" presetID="' + k.presetID + '" presetClass="' + k.cls + '" presetSubtype="' + sub + '"' + rep + ' fill="hold" grpId="' + (it.grpId || 0) + '" nodeType="' + START_MODES.find((s) => s.key === it.start).node + '"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst><p:childTnLst>' + body + '</p:childTnLst></p:cTn></p:par>';
 }
 const EMPTY_TIMING = '<p:timing xmlns:p="' + NS_P + '"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst></p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
 
@@ -299,7 +335,7 @@ function rebuild(slidePart, tm, model) {
         if (it.dirty || !it.par) ep = frag(effectParXml(it, nextId));
         else { ep = it.par; setAttr(child(ep, 'cTn'), 'nodeType', START_MODES.find((s) => s.key === start).node); }
         el.children.push(ep);
-        len = Math.max(len, (it.delay || 0) + (it.kind === 'appear' || it.kind === 'disappear' ? 0 : it.dur || 0));
+        len = Math.max(len, effLen(it));
       });
       gl.children.push(gp);
       at += len;
@@ -355,7 +391,7 @@ export function listEffects(slidePart) {
   const tm = timingOf(slidePart.root);
   const m = tm && parseSeq(tm);
   if (!m) return [];
-  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir }));
+  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir, color: x.color, delay: x.delay || 0, repeat: x.repeat }));
 }
 // 35B 호환: 나타내기 효과만 [{ spid, kind }]
 export function listAnims(slidePart) {
@@ -376,17 +412,18 @@ export function exitOf(slidePart, spid) {
 
 function checkSpid(spid) { if (spid == null || !/^\d+$/.test(String(spid))) throw new Error('bad spid'); }
 // 개체 하나의 cls 효과를 kind 로 바꾸거나(null 이면 빼기) 넣는다. 바뀌었으면 true
-function setClassEffect(slidePart, spid, kind, cls, kinds) {
+function setClassEffect(slidePart, spid, kind, cls, kinds, extra = {}) {
   checkSpid(spid);
   if (kind && !kinds.some((k) => k.key === kind)) throw new Error('bad kind');
   const had = !!timingOf(slidePart.root);
   const m = modelOf(slidePart, !!kind);
   if (!m) return false;
   const before = m.items.length;
-  m.items = m.items.filter((x) => !(x.cls === cls && x.spid === String(spid)));
+  // 강조, 이동 경로는 한 개체에 여럿일 수 있으므로 우리가 아는 효과만 바꾸고 모르는 효과는 그대로 둔다
+  m.items = m.items.filter((x) => !(x.cls === cls && x.spid === String(spid) && (x.kind || !extra.keepUnknown)));
   const removed = before - m.items.length;
   if (!kind && !removed) { if (!had) removeChildEl(slidePart.root, m.tm); return false; }
-  if (kind) m.items.push({ spid: String(spid), cls, kind, dir: kind === 'fly' ? 'bottom' : null, dur: 500, delay: 0, start: 'click', dirty: true, par: null, grpId: null });
+  if (kind) m.items.push({ spid: String(spid), cls, kind, dir: kind === 'fly' ? 'bottom' : kind === 'path' ? (extra.dir || 'down') : null, color: kind === 'clr' ? (extra.color || 'FF0000') : null, dur: kind === 'spin' || kind === 'path' ? 2000 : 500, delay: 0, repeat: 1, start: 'click', dirty: true, par: null, grpId: null });
   rebuild(slidePart, m.tm, m);
   return true;
 }
@@ -394,6 +431,37 @@ function setClassEffect(slidePart, spid, kind, cls, kinds) {
 export function setAnim(slidePart, spid, kind) { return setClassEffect(slidePart, spid, kind, 'entr', ANIM_KINDS); }
 // 끝내기 효과: 'disappear' | 'fadeOut' | null
 export function setExit(slidePart, spid, kind) { return setClassEffect(slidePart, spid, kind, 'exit', EXIT_KINDS); }
+// 37B 강조 효과: 'pulse' | 'spin' | 'clr' | null(우리가 아는 강조 빼기). color: 'RRGGBB'(색 바꾸기)
+export function setEmph(slidePart, spid, kind, color) {
+  if (color != null && !/^[0-9A-Fa-f]{6}$/.test(String(color))) throw new Error('bad color');
+  return setClassEffect(slidePart, spid, kind, 'emph', EMPH_KINDS, { keepUnknown: true, color: color && String(color).toUpperCase() });
+}
+// 37B 이동 경로(직선): dir 'up' | 'down' | 'left' | 'right' | null(빼기)
+export function setPath(slidePart, spid, dir) {
+  if (dir != null && !PATH_DIRS.some((d) => d.key === dir)) throw new Error('bad dir');
+  return setClassEffect(slidePart, spid, dir ? 'path' : null, 'path', PATH_KINDS, { keepUnknown: true, dir });
+}
+export function emphOf(slidePart, spid) {
+  const a = listEffects(slidePart).find((x) => x.cls === 'emph' && x.kind && x.spid === String(spid));
+  return a ? a.kind : null;
+}
+export function pathOf(slidePart, spid) {
+  const a = listEffects(slidePart).find((x) => x.kind === 'path' && x.spid === String(spid));
+  return a ? a.dir : null;
+}
+// 효과 cTn 의 지연과 반복을 제자리에서 고친다(다른 내용은 그대로)
+function setTopTiming(ctn, delay, repeat) {
+  if (delay != null) {
+    let sc = child(ctn, 'stCondLst');
+    if (!sc) { sc = frag('<p:stCondLst xmlns:p="' + NS_P + '"><p:cond delay="0"/></p:stCondLst>'); ctn.selfClosing = false; ctn.children.unshift(sc); }
+    let c = child(sc, 'cond');
+    if (!c) { c = frag('<p:cond xmlns:p="' + NS_P + '" delay="0"/>'); sc.selfClosing = false; sc.children.unshift(c); }
+    setAttr(c, 'delay', String(delay));
+  }
+  if (repeat != null) {
+    if (repeat === 1) delAttr(ctn, 'repeatCount'); else setAttr(ctn, 'repeatCount', repeat === 'indefinite' ? 'indefinite' : String(Math.round(repeat * 1000)));
+  }
+}
 
 function editAt(slidePart, i, fn) {
   const m = modelOf(slidePart, false);
@@ -414,16 +482,31 @@ export function moveEffect(slidePart, i, delta) {
   });
 }
 // 시작 방식, 길이(ms), 방향(날아오기). 모르는 효과는 시작 방식만 바꿀 수 있다
-export function setEffectProps(slidePart, i, { start, dur, dir } = {}) {
+// 37B: delay(ms, 0~60000), repeat(1~100 정수 또는 'indefinite'), color(색 바꾸기 RRGGBB). 지연과 반복은 모르는 효과에도 제자리에서 넣는다
+export function setEffectProps(slidePart, i, { start, dur, dir, delay, repeat, color } = {}) {
   if (start != null && !START_MODES.some((s) => s.key === start)) throw new Error('bad start');
   if (dur != null && !(Number.isFinite(dur) && dur >= 50 && dur <= 60000)) throw new Error('bad dur');
-  if (dir != null && !FLY_DIRS.some((d) => d.key === dir)) throw new Error('bad dir');
+  if (dir != null && !FLY_DIRS.some((d) => d.key === dir) && !PATH_DIRS.some((d) => d.key === dir)) throw new Error('bad dir');
+  if (delay != null && !(Number.isFinite(delay) && delay >= 0 && delay <= 60000)) throw new Error('bad delay');
+  if (repeat != null && repeat !== 'indefinite' && !(Number.isInteger(repeat) && repeat >= 1 && repeat <= 100)) throw new Error('bad repeat');
+  if (color != null && !/^[0-9A-Fa-f]{6}$/.test(String(color))) throw new Error('bad color');
   return editAt(slidePart, i, (m, it) => {
     let ch = false;
     if (start != null && start !== it.start) { it.start = start; ch = true; }
     if (dur != null) { if (!hasDur(it.kind)) return false; if (dur !== it.dur) { it.dur = Math.round(dur); it.dirty = true; ch = true; } }
-    if (dir != null) { if (it.kind !== 'fly') return false; if (dir !== it.dir) { it.dir = dir; it.dirty = true; ch = true; } }
-    return ch;
+    if (dir != null) {
+      if (it.kind !== 'fly' && it.kind !== 'path') return false;
+      if (!(it.kind === 'fly' ? FLY_DIRS : PATH_DIRS).some((d) => d.key === dir)) throw new Error('bad dir');
+      if (dir !== it.dir) { it.dir = dir; it.dirty = true; ch = true; }
+    }
+    if (color != null) { if (it.kind !== 'clr') return false; const c = String(color).toUpperCase(); if (c !== it.color) { it.color = c; it.dirty = true; ch = true; } }
+    const d = delay != null ? Math.round(delay) : null;
+    const dCh = d != null && d !== (it.delay || 0);
+    const rCh = repeat != null && repeat !== it.repeat;
+    if (dCh) it.delay = d;
+    if (rCh) it.repeat = repeat;
+    if ((dCh || rCh) && !it.dirty && it.par) setTopTiming(child(it.par, 'cTn'), dCh ? d : null, rCh ? repeat : null);
+    return ch || dCh || rCh;
   });
 }
 export function removeEffect(slidePart, i) {
@@ -448,8 +531,8 @@ export function animTimeline(slidePart) {
       gStart = 0; gLen = 0;
     } else if (it.start === 'after') { gStart += gLen; gLen = 0; }
     const d = it.kind === 'appear' || it.kind === 'disappear' ? 0 : (it.dur || 0);
-    gLen = Math.max(gLen, (it.delay || 0) + d);
-    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, at: gStart + (it.delay || 0), dur: d || 0 });
+    gLen = Math.max(gLen, effLen(it));
+    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, color: it.color || null, repeat: it.repeat == null ? 1 : it.repeat, at: gStart + (it.delay || 0), dur: d || 0 });
   });
   return out;
 }

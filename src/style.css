@@ -717,3 +717,21 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .dx-body .dx-shape[data-ui-multi] { outline: 2px dashed #1f5fd1; outline-offset: 2px; }
 .dx-body .dx-group .dx-gchild { pointer-events: none; }
 .dx-mirror .dx-body { cursor: text; }
+
+/* 37C PDF: 옆으로 누운 글 고치기 미리 보기 */
+.pdf-item.item-replace-side { overflow: visible; }
+.pdf-replace-side-text { position: absolute; color: #000; white-space: pre; font-family: sans-serif; transform-origin: 50% 50%; }
+/* 37B: PPT 강조 효과와 직선 이동 경로 쇼 미리보기(transform 과 겹치지 않게 scale/rotate/translate 속성을 쓴다), 애니메이션 창 지연 입력 */
+.ps-anim-pulse { animation: psAnimPulse 0.5s ease-in-out alternate; }
+.ps-anim-spin { animation: psAnimSpin 2s linear; }
+.ps-anim-path { animation: psAnimPath 2s ease-in-out forwards; }
+@keyframes psAnimPulse { from { scale: 1; } to { scale: 1.2; } }
+@keyframes psAnimSpin { from { rotate: 0deg; } to { rotate: 360deg; } }
+@keyframes psAnimPath { from { translate: 0 0; } to { translate: var(--ps-mx, 0) var(--ps-my, 0); } }
+.ps-ap-lab { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.ps-ap-delay { width: 52px; font-size: 12px; }
+.ps-ap-color { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); }
+
+/* 37A 워드: 별·삼각형·화살표 윤곽선. 바깥(도형 span)은 윤곽선 색, 안쪽(::before)은 채우기 색(--dxf)으로 덮는다 */
+.dx-body [data-shp="star"], .dx-body [data-shp="triangle"], .dx-body [data-shp="arrow"] { isolation: isolate; }
+.dx-body [data-shp="star"]::before, .dx-body [data-shp="triangle"]::before, .dx-body [data-shp="arrow"]::before { content: ''; position: absolute; inset: 1.5px; clip-path: inherit; background: var(--dxf, transparent); z-index: -1; pointer-events: none; }
