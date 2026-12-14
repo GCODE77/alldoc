@@ -17,13 +17,14 @@
 //   (x, yTop) 은 "화면에서 왼쪽 위"에 해당하는 사용자 공간 점이고, 글과 서명, 메모 아이콘은 화면에서 똑바로 보이게 돌려 그린다.
 //   형광펜, 밑줄의 rect 는 사용자 공간 사각형 그대로이며 rot 는 QuadPoints 순서와 밑줄을 그을 가장자리(화면 아래)를 정한다.
 //   replace 의 rot 는 글 방향(edit34.editableRuns 의 run.rot)이다.
+//   38C: replace 에 mat(글 행렬 [a,b,c,d], edit34 의 run.mat)이 있으면 기울어진 글로 보고 그 행렬 그대로 새 글을 쓴다.
 //
 // page 는 0부터 시작한다.
 import { t } from '../common/i18n.js';
-import { PDFDocument, PDFHexString, PDFOperator, PDFNumber, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject, degrees, setTextRenderingMode, TextRenderingMode } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFOperator, PDFNumber, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject, degrees, setTextRenderingMode, TextRenderingMode, beginText, endText, setFontAndSize, setTextMatrix, showText, setFillingColor } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { removeRun } from './textremove.js';
-import { dirs, normRot } from './edit34.js';
+import { dirs, normRot, textFrame } from './edit34.js';
 
 export const MEMO_ICON = 20; // 메모 아이콘 한 변(포인트)
 export const TEXT_LINE_HEIGHT = 1.3;
@@ -151,7 +152,7 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false, r
     if (it.type !== 'replace' || !pages[it.page]) continue;
     let r = { removed: false, why: 'mode' };
     if (it.mode !== 'cover' && it.orig) {
-      try { r = removeRun(doc, it.page, { str: it.orig, x: it.x, y: it.y, size: it.size, rot: normRot(it.rot) }); } catch { r = { removed: false, why: 'error' }; }
+      try { r = removeRun(doc, it.page, { str: it.orig, x: it.x, y: it.y, size: it.size, rot: normRot(it.rot), mat: it.mat }); } catch { r = { removed: false, why: 'error' }; }
     }
     if (r.removed) removed.add(it);
     if (report) report.push({ page: it.page, orig: it.orig, method: r.removed ? 'removed' : 'covered', why: r.why || '' });
@@ -193,6 +194,25 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false, r
     } else if (it.type === 'replace') {
       if (!font) font = await doc.embedFont(fontBytes, { subset });
       const [ax, ay, bx, by] = it.cover;
+      if (Array.isArray(it.mat) && it.mat.length === 4 && it.mat.every(Number.isFinite)) {
+        // 38C 기울어진, 비스듬한 글: 옛 글 행렬 그대로(글자 크기 1, Tm = [a b c d x y]) 새 글을 쓴다.
+        // 덮을 때는 경계 사각형 대신 글 틀 안의 평행사변형만 흰색으로 칠한다(이웃 글을 덜 가리게).
+        const fr = textFrame([...it.mat, it.x, it.y]);
+        if (fr) {
+          if (!removed.has(it)) {
+            const pad = Math.max(0.5, fr.size * 0.06);
+            page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...[fr.U[0], fr.U[1], fr.V[0], fr.V[1], it.x, it.y].map(num)), setFillingColor(rgb(1, 1, 1)),
+              PDFOperator.of('re', [-pad, -fr.size * 0.25 - pad, it.width + 2 * pad, fr.size * 1.2 + 2 * pad].map((v) => PDFNumber.of(num(v)))), PDFOperator.of('f'), popGraphicsState());
+          }
+          const line = String(it.text).replace(/[\r\n]+/g, ' ');
+          if (line) {
+            const key = page.node.newFontDictionary(font.name, font.ref);
+            page.pushOperators(pushGraphicsState(), beginText(), setFillingColor(rgb(0, 0, 0)), setFontAndSize(key, 1),
+              setTextMatrix(...[...it.mat, it.x, it.y].map(num)), showText(font.encodeText(line)), endText(), popGraphicsState());
+          }
+          continue;
+        }
+      }
       if (!removed.has(it)) page.drawRectangle({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), color: rgb(1, 1, 1) });
       const line = String(it.text).replace(/[\r\n]+/g, ' ');
       if (line) page.drawText(line, { x: it.x, y: it.y, size: it.size, font, color: rgb(0, 0, 0), ...(normRot(it.rot) ? { rotate: degrees(normRot(it.rot)) } : {}) });

@@ -5,7 +5,8 @@
 // 좌표는 PDF 사용자 공간(포인트). x, y 는 글 시작 기준점, cover 는 덮을 사각형 [x1,y1,x2,y2](작은 값, 큰 값 순서).
 // 36C: rot(쪽 회전)을 주면 글 방향이 쪽 회전과 같은 글(회전된 쪽에서 똑바로 보이는 글)을 고르고 run.rot 에 그 방향을 담는다.
 // 37C: sideways 를 켜면 쪽 회전과 90, 270 도 어긋난 글(화면에서 옆으로 누운 글)도 고른다. 뒤집힌 글(180 도)은 그대로 제외.
-export function editableRuns(items, { rot = 0, sideways = false } = {}) {
+// 38C: any 를 켜면 뒤집힌 글(180 도, run.flipped)과 기울어진, 비스듬한 글(run.mat = 글 행렬 [a,b,c,d])도 고른다.
+export function editableRuns(items, { rot = 0, sideways = false, any = false } = {}) {
   const want = normRot(rot);
   const out = [];
   (items || []).forEach((it, idx) => {
@@ -13,16 +14,27 @@ export function editableRuns(items, { rot = 0, sideways = false } = {}) {
     if (!it.str.trim()) return;
     const [a, b, c, d, e, f] = it.transform;
     const ang = axisAngle(a, b, c, d);
-    if (ang == null) return;
+    if (ang == null) {
+      if (!any) return;
+      const fr = textFrame(it.transform);
+      if (!fr) return;
+      const size = fr.size;
+      const width = Math.abs(it.width) || fr.sx * it.str.length * 0.5;
+      const desc = size * 0.25;
+      const pad = Math.max(0.5, size * 0.06);
+      out.push({ idx, str: it.str, x: e, y: f, size, width, mat: [a, b, c, d], cover: frameRect(it.transform, -pad, -desc - pad, width + pad, size * 0.95 + pad) });
+      return;
+    }
     const diff = (ang - want + 360) % 360;
-    if (diff !== 0 && !(sideways && diff % 180 === 90)) return;
+    if (diff !== 0 && !(sideways && diff % 180 === 90) && !(any && diff === 180)) return;
     const size = Math.hypot(c, d) || Math.abs(it.height) || 10;
     const width = Math.abs(it.width) || size * it.str.length * 0.5;
     const desc = size * 0.25;
     const pad = Math.max(0.5, size * 0.06);
     const run = { idx, str: it.str, x: e, y: f, size, width, cover: localRect(ang, e, f, -pad, -desc - pad, width + pad, size * 0.95 + pad) };
     if (ang) run.rot = ang;
-    if (diff) run.sideways = true;
+    if (diff % 180) run.sideways = true;
+    else if (diff) run.flipped = true;
     out.push(run);
   });
   return out;
@@ -61,6 +73,7 @@ export function displayRect(view, rot, [ax, ay, bx, by]) {
 export function replaceItem(page, run, text) {
   const it = { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, width: run.width, size: Math.round(run.size * 100) / 100, text: String(text).replace(/[\r\n]+/g, ' '), orig: run.str };
   if (run.rot) it.rot = run.rot;
+  if (run.mat) it.mat = run.mat.slice();
   return it;
 }
 
@@ -169,4 +182,44 @@ export function wordsAsTextItems(words) {
 // 37C: 글 방향 ang 이 쪽 회전 rot 에서 화면에 보이는 각도(CSS rotate 값, 시계 방향 도). 0 이면 똑바로.
 export function screenAngle(ang, rot) {
   return (normRot(rot) - normRot(ang) + 360) % 360;
+}
+
+// 38C: 글 행렬 [a,b,c,d,...] 의 틀. U 는 글 진행 단위 벡터, V 는 글자 위쪽 단위 벡터(기울어지면 U 에 수직이 아님),
+// sx 는 글 진행 배율(|a,b|), size 는 글자 크기(|c,d|). 납작하거나 뒤집힌(거울) 행렬이면 null.
+export function textFrame(tr) {
+  if (!Array.isArray(tr) || tr.length < 4 || !tr.slice(0, 4).every(Number.isFinite)) return null;
+  const [a, b, c, d] = tr;
+  const sx = Math.hypot(a, b), size = Math.hypot(c, d);
+  if (!(sx > 0) || !(size > 0)) return null;
+  const cross = (a * d - b * c) / (sx * size); // 두 벡터 사이 sin. 0 이면 납작, 음수면 거울
+  if (!(cross > 0.2)) return null;
+  return { U: [a / sx, b / sx], V: [c / size, d / size], sx, size };
+}
+// 38C: 글 지역 사각형(u 는 글 진행 길이, v 는 V 방향 길이)을 기준점 (tr[4], tr[5]) 에서 사용자 공간 경계 사각형으로
+export function frameRect(tr, u1, v1, u2, v2) {
+  const fr = textFrame(tr);
+  if (!fr) return null;
+  const xs = [], ys = [];
+  for (const u of [u1, u2]) for (const v of [v1, v2]) { xs.push(tr[4] + u * fr.U[0] + v * fr.V[0]); ys.push(tr[5] + u * fr.U[1] + v * fr.V[1]); }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+// 38C: 사용자 공간 벡터 (vx, vy) 의 화면(표시) 방향 벡터(1배율, y 아래로)
+export function displayVec(view, rot, vx, vy) {
+  const o = toDisplay(view, rot, 0, 0), p = toDisplay(view, rot, vx, vy);
+  return [p.X - o.X, p.Y - o.Y];
+}
+// 38C: 고친 글 미리 보기용 CSS 행렬. 글 기준점을 원점으로, 지역 x 는 글 진행(sx/size 배), 지역 y 는 글자 아래쪽.
+// 반환 { X, Y, m:[a,b,c,d] } (X, Y 는 1배율 화면 좌표, m 은 단위 없는 행렬). 글자 크기 size 의 글을 원점 기준선에 놓으면 저장 결과와 겹친다.
+export function previewMatrix(view, rot, it) {
+  const tr = it.mat ? [...it.mat, it.x, it.y] : (() => {
+    const { r } = dirs(it.rot || 0);
+    return [r[0] * it.size, r[1] * it.size, -r[1] * it.size, r[0] * it.size, it.x, it.y];
+  })();
+  const fr = textFrame(tr);
+  if (!fr) return null;
+  const k = fr.sx / fr.size;
+  const u = displayVec(view, rot, fr.U[0] * k, fr.U[1] * k);
+  const v = displayVec(view, rot, -fr.V[0], -fr.V[1]);
+  const p = toDisplay(view, rot, it.x, it.y);
+  return { X: p.X, Y: p.Y, m: [u[0], u[1], v[0], v[1]] };
 }

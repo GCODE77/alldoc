@@ -65,13 +65,16 @@ export function startShow(deck, start, { onExit } = {}) {
     // 36B: 시작 방식(클릭, 함께, 다음)과 길이, 방향, 끝내기 효과를 시간표대로 재생한다
     steps = [];
     clearTimers();
+    loops = [];
     let auto = null;
     try {
       const tl = animTimeline(s.part);
       const byId = new Map();
       for (const n of node.querySelectorAll('.pp-shapes > *')) { const id = n._sh && shapeId(n._sh); if (id) byId.set(String(id), n); }
-      for (const id of tl.firstEntr) { const n = byId.get(id); if (n) n.classList.add('ps-anim-hide'); }
-      const conv = (step) => step.map((x) => ({ ...x, n: byId.get(x.spid) })).filter((x) => x.n);
+      // 38B: 문단별 효과는 그 문단(.pp-p[data-p])만 숨기고 움직인다
+      const nodeOf = (spid, para) => { const n = byId.get(String(spid)); if (!n || para == null) return n; return n.querySelector('.pp-p[data-p="' + Number(para) + '"]') || null; };
+      for (const key of tl.firstEntr) { const [id, pa] = String(key).split('#'); const n = nodeOf(id, pa == null ? null : pa); if (n) n.classList.add('ps-anim-hide'); }
+      const conv = (step) => step.map((x) => ({ ...x, n: nodeOf(x.spid, x.para) })).filter((x) => x.n);
       for (const step of tl.clicks) { const list = conv(step); if (list.length) steps.push(list); }
       if (tl.auto) auto = conv(tl.auto);
     } catch { steps = []; auto = null; }
@@ -87,32 +90,43 @@ export function startShow(deck, start, { onExit } = {}) {
   let slideW = 0;
   let slideH = 0;
   // 37B: 강조(펄스, 회전, 채우기 색)와 직선 이동 경로. 반복 횟수는 animation-iteration-count 로.
-  const EMPH_CLS = ['ps-anim-pulse', 'ps-anim-spin', 'ps-anim-path'];
+  const EMPH_CLS = ['ps-anim-pulse', 'ps-anim-spin', 'ps-anim-path', 'ps-anim-arc'];
+  // 38B: '다음 클릭까지' 반복은 여기에 멈추는 함수를 모아 두었다가 다음 클릭 때 부른다(슬라이드를 바꾸면 새로 그리므로 저절로 멈춤)
+  let loops = [];
+  const stopLoops = () => { const l = loops; loops = []; for (const f of l) { try { f(); } catch { /* 무시 */ } } };
   function playEmph(x) {
     const n = x.n;
-    const rep = x.repeat === 'indefinite' ? 'infinite' : String(x.repeat || 1);
+    const inf = x.repeat === 'indefinite' || x.repeat === 'untilClick';
+    const rep = inf ? 'infinite' : String(x.repeat || 1);
     const dur = (x.dur || 500) + 'ms';
-    if (x.kind === 'clr') {
+    if (x.kind === 'clr' || x.kind === 'fontClr') {
       const c = '#' + String(x.color || 'FF0000');
-      const times = x.repeat === 'indefinite' ? Infinity : Number(x.repeat) || 1;
-      for (const f of n.querySelectorAll('path, rect, ellipse, polygon, circle')) {
+      const times = inf ? Infinity : Number(x.repeat) || 1;
+      const font = x.kind === 'fontClr';
+      const targets = font ? [n, ...n.querySelectorAll('.pp-r, .pp-bu')] : n.querySelectorAll('path, rect, ellipse, polygon, circle');
+      const anims = [];
+      for (const f of targets) {
         if (!f.animate) continue;
-        const from = getComputedStyle(f).fill;
+        const from = font ? getComputedStyle(f).color : getComputedStyle(f).fill;
         if (!from || from === 'none') continue;
-        try { f.animate([{ fill: from }, { fill: c }], { duration: x.dur || 500, iterations: times, fill: 'forwards' }); } catch { /* 지원하지 않는 환경 */ }
+        try { anims.push(f.animate(font ? [{ color: from }, { color: c }] : [{ fill: from }, { fill: c }], { duration: x.dur || 500, iterations: times, fill: 'forwards' })); } catch { /* 지원하지 않는 환경 */ }
       }
+      if (x.repeat === 'untilClick') loops.push(() => { for (const a of anims) a.cancel(); });
       return;
     }
     n.classList.remove(...EMPH_CLS);
     void n.offsetWidth;
-    if (x.kind === 'pulse') { n.classList.add('ps-anim-pulse'); n.style.animationIterationCount = x.repeat === 'indefinite' ? 'infinite' : String(2 * (x.repeat || 1)); } else if (x.kind === 'spin') { n.classList.add('ps-anim-spin'); n.style.animationIterationCount = rep; } else if (x.kind === 'path') {
-      const k = { up: [0, -0.25], down: [0, 0.25], left: [-0.25, 0], right: [0.25, 0] }[x.dir] || [0, 0.25];
+    if (x.kind === 'pulse') { n.classList.add('ps-anim-pulse'); n.style.animationIterationCount = inf ? 'infinite' : String(2 * (x.repeat || 1)); } else if (x.kind === 'spin') { n.classList.add('ps-anim-spin'); n.style.animationIterationCount = rep; } else if (x.kind === 'path') {
+      const k = { up: [0, -0.25], down: [0, 0.25], left: [-0.25, 0], right: [0.25, 0], arcUp: [0.25, 0, -0.15], arcDown: [0.25, 0, 0.15] }[x.dir] || [0, 0.25];
       n.style.setProperty('--ps-mx', (k[0] * slideW).toFixed(1) + 'px');
       n.style.setProperty('--ps-my', (k[1] * slideH).toFixed(1) + 'px');
-      n.classList.add('ps-anim-path');
+      // 38B: 호 경로는 가운데에서 bend 만큼(3차 곡선 꼭짓점 약 0.75배) 위나 아래로 솟는다
+      n.style.setProperty('--ps-mb', ((k[2] || 0) * 0.75 * slideH).toFixed(1) + 'px');
+      n.classList.add(k[2] != null ? 'ps-anim-arc' : 'ps-anim-path');
       n.style.animationIterationCount = rep;
     }
     n.style.animationDuration = dur;
+    if (x.repeat === 'untilClick') loops.push(() => { n.classList.remove(...EMPH_CLS); n.style.animationIterationCount = ''; });
   }
   const ANIM_CLS = ['ps-anim-appear', 'ps-anim-fade', 'ps-anim-fly', 'ps-anim-fly-top', 'ps-anim-fly-left', 'ps-anim-fly-right', 'ps-anim-fadeOut'];
   function play(x) {
@@ -142,7 +156,7 @@ export function startShow(deck, start, { onExit } = {}) {
     }
   }
   function revealStep() { runStep(steps.shift()); }
-  const next = () => { if (pos >= order.length) { close(); return; } if (steps.length) { revealStep(); return; } pos++; draw(); };
+  const next = () => { stopLoops(); if (pos >= order.length) { close(); return; } if (steps.length) { revealStep(); return; } pos++; draw(); };
   const prev = () => { if (pos > 0) { pos = Math.min(pos, order.length) - 1; draw(); } };
   function close() {
     if (closed) return;

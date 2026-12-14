@@ -8,7 +8,7 @@ import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, add
 import { fillOf, lineOf } from './dml.js';
 import { computeSnap, clampZoom, nextPreset, prevPreset } from './slidesize.js';
 import { t } from '../common/i18n.js';
-import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim, setExit, exitOf, setEmph, emphOf, setPath, pathOf, listEffects, moveEffect, setEffectProps, removeEffect, readThemeColors, setThemeColorSlots } from './themeanim.js';
+import { setThemeColors, paletteOf, setAnim, animOf, canEditAnim, setExit, exitOf, setEmph, emphOf, setPath, pathOf, listEffects, moveEffect, setEffectProps, removeEffect, setByParagraph, paraCount, readThemeColors, setThemeColorSlots } from './themeanim.js';
 import { createAnimPane, askThemeColors } from './animpane.js';
 
 const PT = 96 / 72;
@@ -971,6 +971,8 @@ export function createEditor(host, deck, hooks) {
     moveEffect(i, d) { return exec(() => moveEffect(part(), i, d), { sel }); },
     setEffectProps(i, props) { return exec(() => setEffectProps(part(), i, props), { sel }); },
     removeEffect(i) { return exec(() => removeEffect(part(), i), { sel }); },
+    canByPara: (spid) => paraCount(part(), spid) > 1,
+    setByPara(i, on) { return exec(() => setByParagraph(part(), i, on), { sel }); },
     animPaneOpen: () => !!animPane && !animPane.el.hidden,
     toggleAnimPane(on) { if (!animPane) return; animPane.el.hidden = on === undefined ? !animPane.el.hidden : !on; animPane.render(); layout(); sync(); },
     async pickThemeColors() {

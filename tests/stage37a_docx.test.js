@@ -214,7 +214,8 @@ test('별·삼각형·화살표: 윤곽선이 있으면 바깥은 윤곽선 색,
     const none = shapeCss({ ...newShapeAttrs(k), 'data-line': 'none', 'data-fill': '00FF00' });
     assert.match(none, /background:#00FF00/);
     assert.doesNotMatch(none, /--dxf/);
-    assert.match(shapeCss({ ...newShapeAttrs(k), 'data-line': '000000', 'data-fill': 'none' }), /--dxf:#fff/);
+    // 38A: 채우기 없음은 흰색으로 덮지 않고 고리(--dxr)로 그린다
+    assert.match(shapeCss({ ...newShapeAttrs(k), 'data-line': '000000', 'data-fill': 'none' }), /--dxr:polygon\(evenodd,/);
   }
   // 다른 모양은 그대로(테두리)
   assert.doesNotMatch(shapeCss(newShapeAttrs('rect')), /--dxf/);

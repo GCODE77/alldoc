@@ -10,6 +10,7 @@ import { orderedInsert, findChild } from './fmt.js';
 import { listParagraphs } from './docxmodel.js';
 import { t } from '../common/i18n.js';
 import { findWatermark, removeWatermark, addWatermark } from './watermark.js';
+import { installPkg38 } from './pkg38.js';
 import { installPkg36 } from './pkg36.js';
 
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -380,6 +381,7 @@ export async function openPackage(bytes, opts = {}) {
   };
 
   installPkg36(pkg, { zip, text, rels, addRel, ensureDefault, ensureOverride, settingsXml });
+  installPkg38(pkg, { relsDoc, ctypes, rels });
   return pkg;
 }
 

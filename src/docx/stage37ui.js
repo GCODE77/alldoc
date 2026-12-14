@@ -24,6 +24,8 @@ export function installStage37(ed, C, ctx) {
     const out = target(list[index]);
     out.index = index;
     out.count = list.length;
+    // 38A: 앞 구역들(가까운 것부터). 자기 머리글이 없을 때 이어 쓰는 글을 찾는다
+    out.prev = list.slice(0, index).map((x) => (x.end ? parseXml(x.xml).root : pkg.sect)).filter(Boolean).reverse();
     out.others = list.filter((_, i) => i !== index).map((x) => (x.end ? parseXml(x.xml).root : pkg.sect)).filter(Boolean);
     return out;
   };

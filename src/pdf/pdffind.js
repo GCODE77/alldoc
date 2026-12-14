@@ -2,7 +2,7 @@
 // pdf.js 의 getTextContent() 항목 [{str, transform:[a,b,c,d,e,f], width, height, hasEOL}] 을 받아
 // 쪽 전체 글, 찾은 자리(글 위치), 쪽 크기에 대한 비율 상자(0~1)를 돌려준다. 회전하지 않은 쪽만 상자를 만든다.
 
-import { axisAngle, localRect, displayRect, displaySize, normRot } from './edit34.js';
+import { axisAngle, localRect, displayRect, displaySize, normRot, textFrame, frameRect } from './edit34.js';
 
 export const MAX_HITS = 2000;
 
@@ -57,12 +57,15 @@ export function boxesOf(spans, start, end, view, rot = 0) {
     const it = sp.it;
     const tr = Array.isArray(it.transform) ? it.transform : [1, 0, 0, 1, 0, 0];
     const ang = tr.every(Number.isFinite) ? axisAngle(tr[0], tr[1], tr[2], tr[3]) : null;
-    if (R || ang) {
-      if (ang == null) continue; // 기울어진 글은 회전된 쪽에서 상자를 만들지 않는다
+    // 38C: 기울어진, 비스듬한 글은 글 행렬 틀로 화면 경계 상자를 만든다(회전된 쪽과 회전 없는 쪽 모두)
+    const fr = ang == null && tr.every(Number.isFinite) ? textFrame(tr) : null;
+    if (R || ang || fr) {
+      if (ang == null && !fr) continue; // 납작하거나 거울인 행렬은 상자를 만들지 않는다
       const ds = displaySize(view, R);
-      const sz = Math.hypot(tr[2], tr[3]) || Math.abs(fin(it.height)) || 10;
+      const sz = fr ? fr.size : Math.hypot(tr[2], tr[3]) || Math.abs(fin(it.height)) || 10;
       const wd = fin(it.width);
-      const r = displayRect(view, R, localRect(ang, tr[4], tr[5], (wd * a) / sp.len, -sz * 0.25, (wd * b) / sp.len, sz * 0.85));
+      const u1 = (wd * a) / sp.len, u2 = (wd * b) / sp.len;
+      const r = displayRect(view, R, fr ? frameRect(tr, u1, -sz * 0.25, u2, sz * 0.85) : localRect(ang, tr[4], tr[5], u1, -sz * 0.25, u2, sz * 0.85));
       const l = clamp01(r.X / ds.width), tp = clamp01(r.Y / ds.height);
       out.push({ l, t: tp, w: Math.min(1 - l, Math.max(0.002, r.w / ds.width)), h: Math.min(1 - tp, Math.max(0.002, r.h / ds.height)) });
       continue;

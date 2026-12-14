@@ -63,9 +63,8 @@ function parseWsp(wsp, needXfrm) {
   const isTb = cnv && getAttr(cnv, 'txBox') === '1';
   let kind = KIND_OF[prst];
   if (!kind) return null;
-  // 37A: 뒤집기는 선만 편집한다(다른 모양은 예전처럼 보관 칩)
+  // 38A: 뒤집기(flipH/flipV)는 모든 모양에서 읽고 고친다(37A 는 선만)
   const flip = xfrm ? (isOn(getAttr(xfrm, 'flipH')) ? 'h' : '') + (isOn(getAttr(xfrm, 'flipV')) ? 'v' : '') : '';
-  if (flip && kind !== 'line') return null;
   if (kind === 'rect' && isTb) kind = 'textbox';
   let txt = '';
   const txbx = kid(wsp, 'wps:txbx');
@@ -192,11 +191,51 @@ export function parseGroupRun(run) {
 export const fillOf = (a) => { const f = a['data-fill']; if (a['data-shp'] === 'line') return 'none'; return f === 'none' ? 'none' : hex(f) || (a['data-shp'] === 'textbox' ? DEF.fill.textbox : DEF.fill.other); };
 export const lineOf = (a) => { const f = a['data-line']; return f === 'none' ? 'none' : hex(f) || (a['data-shp'] === 'textbox' ? DEF.line.textbox : DEF.line.other); };
 
-const CLIP = {
-  arrow: 'polygon(0 25%,60% 25%,60% 0,100% 50%,60% 100%,60% 75%,0 75%)',
-  star: 'polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)',
-  triangle: 'polygon(50% 0,100% 100%,0 100%)',
+// 별·삼각형·화살표 꼭짓점(퍼센트)
+const PTS = {
+  arrow: [[0, 25], [60, 25], [60, 0], [100, 50], [60, 100], [60, 75], [0, 75]],
+  star: [[50, 0], [61, 35], [98, 35], [68, 57], [79, 91], [50, 70], [21, 91], [32, 57], [2, 35], [39, 35]],
+  triangle: [[50, 0], [100, 100], [0, 100]],
 };
+// 38A: 뒤집기를 꼭짓점에 반영(글은 뒤집지 않는다, 워드와 같음)
+export function flipPts(pts, flip) {
+  const f = String(flip || '');
+  return pts.map(([x, y]) => [f.includes('h') ? 100 - x : x, f.includes('v') ? 100 - y : y]);
+}
+const pct = (pts) => 'polygon(' + pts.map(([x, y]) => x + '% ' + y + '%').join(',') + ')';
+const rnd = (v) => Math.round(v * 100) / 100;
+// 38A: 다각형(px 꼭짓점)을 안쪽으로 d 만큼 줄인 다각형(꼭짓점마다 이웃 두 변을 안으로 옮겨 만나는 점)
+export function insetPolygon(pts, d) {
+  const n = pts.length;
+  let area = 0;
+  for (let i = 0; i < n; i++) { const [x1, y1] = pts[i]; const [x2, y2] = pts[(i + 1) % n]; area += x1 * y2 - x2 * y1; }
+  const sgn = area >= 0 ? 1 : -1; // 화면 좌표(아래로 y 증가)에서 시계 방향이면 area > 0
+  const edge = (i) => {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % n];
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const nx = (-(y2 - y1) / len) * sgn;
+    const ny = ((x2 - x1) / len) * sgn;
+    return { x: x1 + nx * d, y: y1 + ny * d, dx: x2 - x1, dy: y2 - y1 };
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = edge((i - 1 + n) % n);
+    const b = edge(i);
+    const den = a.dx * b.dy - a.dy * b.dx;
+    if (Math.abs(den) < 1e-9) { out.push([b.x, b.y]); continue; }
+    const tt = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / den;
+    out.push([a.x + a.dx * tt, a.y + a.dy * tt]);
+  }
+  return out;
+}
+// 38A: 채우기 없음일 때 윤곽선만 남기는 고리 모양 clip-path(evenodd: 바깥 다각형 - 안쪽 다각형). 안쪽은 정말로 비어 있다
+export function ringClip(kind, w, h, flip, d = 1.5) {
+  const p = flipPts(PTS[kind], flip).map(([x, y]) => [x * w / 100, y * h / 100]);
+  const q = insetPolygon(p, d);
+  const pt = ([x, y]) => rnd(x) + 'px ' + rnd(y) + 'px';
+  return 'polygon(evenodd,' + [...p, p[0], ...q, q[0]].map(pt).join(',') + ')';
+}
 
 // 화면용 CSS(dom.js cleanStyle 을 통과하는 글자만 쓴다)
 export function shapeCss(a) {
@@ -223,11 +262,17 @@ export function shapeCss(a) {
     const rev = a['data-flip'] === 'h' || a['data-flip'] === 'v';
     s.push('border:none', thin ? 'background:linear-gradient(' + c + ',' + c + ') center/100% 2px no-repeat' : 'background:linear-gradient(' + (rev ? 'to bottom right' : 'to top right') + ',transparent calc(50% - 1px),' + c + ' calc(50% - 1px),' + c + ' calc(50% + 1px),transparent calc(50% + 1px))');
   } else {
-    // 37A: 별·삼각형·화살표는 바깥 모양을 윤곽선 색으로 칠하고, 안쪽(::before, style.css)을 --dxf 채우기 색으로 덮어 윤곽선처럼 보이게 한다
-    if (CLIP[k] && line !== 'none') s.push('background:#' + line, '--dxf:' + (fill === 'none' ? '#fff' : '#' + fill));
-    else s.push('background:' + (fill === 'none' ? 'transparent' : '#' + fill));
-    if (CLIP[k]) s.push('clip-path:' + CLIP[k], 'border:none');
-    else s.push('border:' + (line === 'none' ? '1px dashed rgba(0,0,0,.25)' : '1.5px solid #' + line));
+    // 37A: 별·삼각형·화살표는 바깥 모양을 윤곽선 색으로 칠하고, 안쪽(::before, style.css)을 --dxf 채우기 색으로 덮어 윤곽선처럼 보이게 한다.
+    // 38A: 채우기 없음이면 덮지 않고 고리 모양(evenodd)으로 잘라 안쪽이 투명하다. 뒤집기는 꼭짓점에 반영한다
+    const ring = PTS[k] && line !== 'none' && fill === 'none';
+    // 고리는 도형 span 이 아니라 ::before(style.css 38A)에 그려 안의 글이 잘리지 않는다
+    if (ring) s.push('background:transparent', '--dxl:#' + line, '--dxr:' + ringClip(k, w, Math.max(4, hRaw), a['data-flip']), 'border:none');
+    else {
+      if (PTS[k] && line !== 'none') s.push('background:#' + line, '--dxf:#' + fill);
+      else s.push('background:' + (fill === 'none' ? 'transparent' : '#' + fill));
+      if (PTS[k]) s.push('clip-path:' + pct(flipPts(PTS[k], a['data-flip'])), 'border:none');
+      else s.push('border:' + (line === 'none' ? '1px dashed rgba(0,0,0,.25)' : '1.5px solid #' + line));
+    }
   }
   if (k === 'ellipse') s.push('border-radius:50%');
   if (k === 'roundrect') s.push('border-radius:' + Math.round(Math.min(w, hRaw) * 0.17) + 'px');
@@ -269,7 +314,7 @@ function wspXml(a, xEmu, yEmu, cx, cy, g) {
   }
   const cnv = g ? '<wps:cNvPr id="' + g.id + '" name="' + escapeAttr(NAMES[kind] + ' ' + g.id) + '"/>' : '';
   const cnvSp = kind === 'line' ? '<wps:cNvCnPr/>' : '<wps:cNvSpPr' + (tb ? ' txBox="1"' : '') + '/>';
-  const flip = kind === 'line' ? String(a['data-flip'] || '') : '';
+  const flip = String(a['data-flip'] || '');
   return '<wps:wsp>' + cnv + cnvSp + '<wps:spPr><a:xfrm' + (rot ? ' rot="' + rot * 60000 + '"' : '') + (flip.includes('h') ? ' flipH="1"' : '') + (flip.includes('v') ? ' flipV="1"' : '') + '><a:off x="' + xEmu + '" y="' + yEmu + '"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="' + PRST[kind] + '"><a:avLst/></a:prstGeom>' +
     (kind === 'line' ? '' : colorXml(fill)) + '<a:ln w="' + (kind === 'line' ? 19050 : 12700) + '">' + colorXml(line) + '</a:ln></wps:spPr>' + body +
     '<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="' + (tb ? 't' : 'ctr') + '" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>';

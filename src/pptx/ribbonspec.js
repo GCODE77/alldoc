@@ -166,11 +166,11 @@ export function buildRibbon(E, view) {
       { label: t('끝내기 없음'), icon: '⊘', run: () => E.setExit(null), disabled: () => !E.canAnim() || !E.exitKind(), title: t('고른 개체의 끝내기 효과를 뺍니다') },
     ] },
     { tab: t('애니메이션'), group: t('강조 효과'), items: [
-      ...EMPH_KINDS.map((k) => ({ label: t(k.label), icon: k.key === 'pulse' ? '◎' : k.key === 'spin' ? '⟳' : '🎨', run: () => E.setEmph(k.key), active: () => E.emphKind() === k.key, disabled: () => !E.canAnim(), title: t('고른 개체를 클릭할 때 강조합니다(색은 애니메이션 창에서 바꿉니다)') })),
+      ...EMPH_KINDS.map((k) => ({ label: t(k.label), icon: k.key === 'pulse' ? '◎' : k.key === 'spin' ? '⟳' : k.key === 'fontClr' ? 'A' : '🎨', run: () => E.setEmph(k.key), active: () => E.emphKind() === k.key, disabled: () => !E.canAnim(), title: t('고른 개체를 클릭할 때 강조합니다(색은 애니메이션 창에서 바꿉니다)') })),
       { label: t('강조 없음'), icon: '⊘', run: () => E.setEmph(null), disabled: () => !E.canAnim() || !E.emphKind(), title: t('고른 개체의 강조 효과를 뺍니다') },
     ] },
     { tab: t('애니메이션'), group: t('이동 경로'), items: [
-      { kind: 'menu', label: t('직선 이동'), icon: '↝', disabled: () => !E.canAnim(), title: t('고른 개체를 클릭할 때 위, 아래, 왼쪽, 오른쪽으로 곧게 옮깁니다'), items: () => [...PATH_DIRS.map((d) => ({ label: t(d.label), run: () => E.setPath(d.key), active: () => E.pathDir() === d.key })), { label: t('이동 경로 없음'), run: () => E.setPath(null) }] },
+      { kind: 'menu', label: t('이동 경로'), icon: '↝', disabled: () => !E.canAnim(), title: t('고른 개체를 클릭할 때 곧게 또는 호를 그리며 옮깁니다'), items: () => [...PATH_DIRS.map((d) => ({ label: t(d.label), title: d.bend == null ? t('고른 개체를 클릭할 때 위, 아래, 왼쪽, 오른쪽으로 곧게 옮깁니다') : undefined, run: () => E.setPath(d.key), active: () => E.pathDir() === d.key })), { label: t('이동 경로 없음'), run: () => E.setPath(null) }] },
     ] },
     { tab: t('애니메이션'), group: t('고급 애니메이션'), items: [
       { label: t('애니메이션 창'), icon: '☰', run: () => E.toggleAnimPane(), active: () => E.animPaneOpen(), title: t('이 슬라이드의 효과 순서, 시작 방식, 길이, 방향을 고치는 창을 엽니다') },

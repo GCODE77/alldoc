@@ -128,6 +128,13 @@ const mul = (m, n) => [
 ];
 const ID = [1, 0, 0, 1, 0, 0];
 // 글 행렬이 0, 90, 180, 270 도 회전(뒤집기, 기울임 없음)이면 그 각도, 아니면 null
+const unit = (x, y) => { const h = Math.hypot(x, y) || 1; return [x / h, y / h]; };
+// 38C: 두 글 행렬의 진행 방향과 위쪽 방향이 같은지(크기는 보지 않는다)
+function sameShape(m, w) {
+  if (!m || !w) return false;
+  const a = unit(m[0], m[1]), b = unit(w[0], w[1]), c = unit(m[2], m[3]), d = unit(w[2], w[3]);
+  return a[0] * b[0] + a[1] * b[1] > 0.999 && c[0] * d[0] + c[1] * d[1] > 0.999;
+}
 function axisOf(m) {
   const s = Math.hypot(m[0], m[1]);
   if (!(s > 0) || Math.abs(Math.hypot(m[2], m[3]) - s) > s * 0.02) return null;
@@ -280,7 +287,7 @@ function walk(doc, ops, fonts, si, state, shows) {
     const pt = { x: gs.rise * startM[2] + startM[4], y: gs.rise * startM[3] + startM[5] };
     const parts = op === 'TJ' ? ((args[0] && args[0].k === 'arr') ? args[0].v : []) : [args[args.length - 1]];
     const sx = { si, oi, op, x: pt.x, y: pt.y, text: '', bad: !fi.ok, why: '', posKnown: gs.tmKnown, adv: null,
-      Tr: gs.Tr, size: Math.abs(gs.size * Math.hypot(startM[2], startM[3])), angle: axisOf(startM),
+      Tr: gs.Tr, size: Math.abs(gs.size * Math.hypot(startM[2], startM[3])), angle: axisOf(startM), m: startM.slice(0, 4),
       tfs: gs.size, th: gs.Th, args, parts, glyphs: [] };
     let text = '';
     let adv = 0; // 글 공간 단위 이동량(Tfs*Th 곱하기 전 x)
@@ -373,7 +380,9 @@ export function locateRun(doc, pageIndex, run) {
   const tol = Math.max(1, (run.size || 10) * 0.2);
   const want = ((Math.round((run.rot || 0) / 90) * 90) % 360 + 360) % 360;
   const rad = (want * Math.PI) / 180;
-  const dir = [Math.round(Math.cos(rad)), Math.round(Math.sin(rad))];
+  // 38C: run.mat(글 행렬 [a,b,c,d])이 있으면 기울어진, 비스듬한 글: 방향은 그 행렬로, 맞춤은 sameShape 로 본다
+  const mat = Array.isArray(run.mat) && run.mat.length >= 4 ? run.mat : null;
+  const dir = mat ? unit(mat[0], mat[1]) : [Math.round(Math.cos(rad)), Math.round(Math.sin(rad))];
   // 36C: 글자 단위로 펼친다. 한 조각이 여러 연산자(TJ 배열, 짧게 옮긴 뒤 이어지는 Tj, 흐름 경계)에 걸치거나
   // 한 연산자의 일부만 조각인 경우(pdf.js 가 큰 간격에서 나눔)도 찾는다.
   const glyphs = [];
@@ -404,7 +413,7 @@ export function locateRun(doc, pageIndex, run) {
     if (acc !== target) { nearWhy = nearWhy || why || 'text'; continue; }
     const seqShows = [...new Set(sel.map((g) => g.n))].map((n) => shows[n]);
     if (seqShows.some((x) => x.Tr >= 4)) { nearWhy = 'clip'; continue; }
-    if (seqShows.some((x) => x.angle !== want)) { nearWhy = 'rotated'; continue; }
+    if (mat ? seqShows.some((x) => !sameShape(x.m, mat)) : seqShows.some((x) => x.angle !== want)) { nearWhy = 'rotated'; continue; }
     const keys = sel.map((g) => g.n + ':' + g.gi);
     if (keys.some((key) => used.has(key))) continue; // 같은 글자를 앞 결과가 이미 가졌다
     keys.forEach((key) => used.add(key));

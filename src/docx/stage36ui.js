@@ -3,6 +3,7 @@
 import { sectInfo, setSectType, setSectCols, cloneSect } from './sections.js';
 import { shapeAttrs, shapeCss, normRot, makeGroup, splitGroup } from './shapes.js';
 import { dialog } from './commands.js';
+import { parseXml } from '../mindmap/xmlmini.js';
 import { t } from '../common/i18n.js';
 
 const TWIPS_PX = 15;
@@ -19,10 +20,11 @@ export function installStage36(ed, C, ctx) {
   const isWrap = (n) => n && n.nodeType === 1 && n.tagName === 'DIV' && n.classList.contains('dx-sect');
   const topBlocks = () => {
     const out = [];
-    for (const n of body.children) { if (isWrap(n)) out.push(...n.children); else out.push(n); }
+    const walk = (par) => { for (const n of par.children) { if (isWrap(n)) walk(n); else out.push(n); } };
+    walk(body);
     return out;
   };
-  const isTop = (p) => !!p && (p.parentElement === body || (isWrap(p.parentElement) && p.parentElement.parentElement === body));
+  const isTop = (p) => { if (!p) return false; let e = p.parentElement; while (e && e !== body) { if (!isWrap(e)) return false; e = e.parentElement; } return e === body; };
   const typeLabel = (ty) => (ty === 'continuous' ? t('구역 나누기(이어서)') : ty === 'evenPage' ? t('구역 나누기(짝수 쪽부터)') : ty === 'oddPage' ? t('구역 나누기(홀수 쪽부터)') : ty === 'nextColumn' ? t('구역 나누기(다음 단부터)') : t('구역 나누기(다음 쪽부터)'));
 
   // 문서의 구역 목록: [{ els, end(구역 끝 문단 또는 null = 마지막 구역), xml }]
@@ -58,12 +60,12 @@ export function installStage36(ed, C, ctx) {
   }
 
   let lastKey = '';
-  const keyOf = () => topBlocks().filter((b) => b.hasAttribute && b.hasAttribute('data-sx')).map((b) => b.getAttribute('data-sx')).join(',') + '|' + pkg.sectXml().length + '|' + body.querySelectorAll(':scope > div.dx-sect').length;
+  const keyOf = () => topBlocks().filter((b) => b.hasAttribute && b.hasAttribute('data-sx')).map((b) => b.getAttribute('data-sx')).join(',') + '|' + pkg.sectXml() + '|' + ed.mode + '|' + body.querySelectorAll('div.dx-sect').length;
   // 구역 경계 표시와 구역별 단(여러 구역이면 구역마다 감싸는 div 로 CSS 단을 준다. 저장할 때 감싼 div 는 풀린다)
   function layout() {
     const s = document.getSelection();
     const keepSel = s && s.rangeCount && body.contains(s.anchorNode) && body.contains(s.focusNode) ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] : null;
-    for (const w of [...body.querySelectorAll(':scope > div.dx-sect')]) { while (w.firstChild) body.insertBefore(w.firstChild, w); w.remove(); }
+    for (const w of [...body.querySelectorAll('div.dx-sect')].reverse()) { while (w.firstChild) w.parentNode.insertBefore(w.firstChild, w); w.remove(); }
     for (const p of body.querySelectorAll('p[dxsl]')) if (!p.hasAttribute('data-sx')) { p.removeAttribute('dxsl'); p.removeAttribute('dxsk'); }
     const list = sections();
     const info = list.map((x) => sectInfo(x.xml));
@@ -73,7 +75,46 @@ export function installStage36(ed, C, ctx) {
       x.end.setAttribute('dxsl', typeLabel(ty));
       x.end.setAttribute('dxsk', ty);
     });
-    if (list.length === 1) {
+    const wasMulti = page.classList.contains('dx-multisect');
+    page.classList.remove('dx-multisect');
+    if (list.length > 1 && ed.mode === 'page') {
+      // 38A: 쪽 보기에서 구역이 둘 이상이면 구역마다 자기 용지 크기·방향·여백으로 따로 그린다.
+      // 이어서(continuous)·다음 단부터 구역은 앞 구역과 같은 쪽에 이어 붙인다(쪽 크기는 그 쪽 첫 구역 것)
+      body.style.columnCount = ''; body.style.columnGap = ''; body.style.columnRule = '';
+      sheets = [];
+      let maxW = 0;
+      let grp = null;
+      list.forEach((x, i) => {
+        const pg = pkg.getPage(x.end ? parseXml(x.xml).root : null);
+        const newSheet = i === 0 || !['continuous', 'nextColumn'].includes(info[i].type) || !grp;
+        if (newSheet) { grp = { pg, type: i === 0 ? 'nextPage' : info[i].type, wraps: [] }; sheets.push(grp); }
+        if (!x.els.length) return;
+        const w = document.createElement('div');
+        w.className = 'dx-sect dx-sheet';
+        const css = ['width:' + grp.pg.w / TWIPS_PX + 'px', 'padding-left:' + pg.left / TWIPS_PX + 'px', 'padding-right:' + pg.right / TWIPS_PX + 'px'];
+        if (info[i].cols > 1) css.push('column-count:' + info[i].cols, 'column-gap:' + info[i].space / TWIPS_PX + 'px', 'column-rule:1px dashed rgba(0,0,0,.08)');
+        w.setAttribute('style', css.join(';'));
+        w.dxPg = pg;
+        body.insertBefore(w, x.els[0]);
+        for (const e of x.els) w.appendChild(e);
+        grp.wraps.push(w);
+        maxW = Math.max(maxW, grp.pg.w / TWIPS_PX);
+      });
+      for (const g of sheets) {
+        const n = g.wraps.length;
+        g.wraps.forEach((w, j) => {
+          const first = j === 0;
+          const last = j === n - 1;
+          w.style.paddingTop = (first ? g.pg.top / TWIPS_PX : 0) + 'px';
+          w.style.paddingBottom = (last ? g.pg.bottom / TWIPS_PX : 0) + 'px';
+          if (!last) w.style.marginBottom = '0px';
+          if (n === 1) w.style.minHeight = g.pg.h / TWIPS_PX + 'px';
+          else if (!first || !last) w.style.boxShadow = '-1px 0 0 #c8ccd6, 1px 0 0 #c8ccd6' + (first ? ', 0 -1px 0 #c8ccd6' : '') + (last ? ', 0 1px 0 #c8ccd6' : '');
+        });
+      }
+      page.classList.add('dx-multisect');
+      page.style.width = maxW + 'px';
+    } else if (list.length === 1) {
       const c = info[0];
       if (c.cols > 1) { body.style.columnCount = String(c.cols); body.style.columnGap = c.space / TWIPS_PX + 'px'; body.style.columnRule = '1px dashed rgba(0,0,0,.08)'; }
       else { body.style.columnCount = ''; body.style.columnGap = ''; body.style.columnRule = ''; }
@@ -88,11 +129,43 @@ export function installStage36(ed, C, ctx) {
         for (const e of x.els) w.appendChild(e);
       });
     }
+    if (!page.classList.contains('dx-multisect')) { sheets = []; if (wasMulti) origApply(); }
     if (keepSel) { try { s.setBaseAndExtent(...keepSel); } catch { /* 무시 */ } }
     lastKey = keyOf();
+    markBlanks();
     if (ed.mirrorSoon) ed.mirrorSoon();
   }
   ed.afterSect = layout;
+  // 38A: 짝수/홀수 쪽부터 구역 앞에 워드가 넣는 빈 쪽 표시. 쪽 수는 화면 높이로 어림한다(실제 쪽 나눔은 미확인)
+  let sheets = [];
+  function markBlanks() {
+    let pc = 0;
+    for (const g of sheets) {
+      if (!g.wraps.length) continue;
+      const w0 = g.wraps[0];
+      const scale = w0.offsetWidth > 0 ? w0.offsetWidth / (g.pg.w / TWIPS_PX) : 1;
+      const usable = Math.max(1, (g.pg.h - g.pg.top - g.pg.bottom) / TWIPS_PX);
+      const pads = (g.pg.top + g.pg.bottom) / TWIPS_PX;
+      const hgt = g.wraps.reduce((a, w) => a + w.offsetHeight, 0) / (scale || 1);
+      const pages = Math.max(1, Math.ceil((hgt - pads - 1) / usable));
+      let blank = false;
+      if (pc > 0 && (g.type === 'evenPage' || g.type === 'oddPage')) {
+        const start = pc + 1;
+        blank = g.type === 'evenPage' ? start % 2 === 1 : start % 2 === 0;
+      }
+      if (blank) {
+        pc += 1;
+        w0.setAttribute('dxblank', t('빈 쪽 {n}쪽: 이 구역은 {kind} 시작하므로 워드가 인쇄할 때 빈 쪽을 넣습니다(쪽 수는 화면으로 어림)', { n: pc, kind: g.type === 'evenPage' ? t('짝수 쪽부터') : t('홀수 쪽부터') }));
+      } else w0.removeAttribute('dxblank');
+      pc += pages;
+    }
+  }
+  ed.markBlanks = markBlanks;
+  let bTimer = 0;
+  const blanksSoon = () => { if (!sheets.length) return; clearTimeout(bTimer); bTimer = setTimeout(markBlanks, 500); };
+  on(body, 'input', blanksSoon);
+  const origApply = ed.applyPage;
+  ed.applyPage = () => { origApply(); layout(); };
   let lTimer = 0;
   const layoutSoon = () => { clearTimeout(lTimer); lTimer = setTimeout(() => { if (!ed.composing && keyOf() !== lastKey) layout(); }, 300); };
   const origChanged = ed.changed;
@@ -365,6 +438,7 @@ export function installStage36(ed, C, ctx) {
 
   return () => {
     clearTimeout(lTimer);
+    clearTimeout(bTimer);
     if (wmUrl) { try { URL.revokeObjectURL(wmUrl); } catch { /* 무시 */ } }
     for (const [tg, ty, fn, o] of listeners) tg.removeEventListener(ty, fn, o);
   };

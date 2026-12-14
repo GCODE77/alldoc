@@ -193,7 +193,10 @@ export function buildRibbon(ed, C, view) {
         { label: t('회전 각도...'), run: () => C.shapeRotateDialog() },
         { label: t('회전 없애기'), run: () => C.shapeRotate(0, true) },
       ], disabled: () => !C.canRotate(), title: t('도형 위 동그란 손잡이를 끌어도 돌릴 수 있습니다') },
-      { label: t('선 방향 뒤집기'), icon: '⤢', run: () => C.flipLine(), disabled: () => !C.canFlipLine(), title: t('선을 왼쪽 아래에서 오른쪽 위로 가게(또는 반대로) 뒤집습니다') },
+      { kind: 'menu', label: t('뒤집기'), icon: '⇋', items: [
+        { label: t('좌우 뒤집기'), run: () => C.flipShape('h') },
+        { label: t('상하 뒤집기'), run: () => C.flipShape('v') },
+      ], disabled: () => !C.canFlip(), title: t('고른 도형을 좌우 또는 상하로 뒤집습니다(선은 방향이 바뀝니다)') },
       { label: t('그룹'), icon: '⧉', run: () => C.groupShapes(), disabled: () => !C.canGroup(), title: t('Shift 를 누른 채 도형을 여러 개 고른 뒤 하나로 묶습니다') },
       { label: t('그룹 해제'), icon: '⧈', run: () => C.ungroupShapes(), disabled: () => !C.canUngroup() },
     ] },

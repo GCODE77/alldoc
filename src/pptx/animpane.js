@@ -1,7 +1,7 @@
 // 36B: 애니메이션 창(지금 슬라이드의 효과 목록, 순서 바꾸기, 시작 방식, 길이, 방향, 빼기)과 테마 색 하나씩 고르기 대화상자.
 // 모든 변경은 편집기 명령(E.*)을 거쳐 실행취소가 된다. 파일 내용(개체 이름)은 textContent 로만 넣는다.
 import { t, N_ } from '../common/i18n.js';
-import { START_MODES, DURATIONS, FLY_DIRS, PATH_DIRS, REPEATS, kindLabel, CLR_KEYS, THEME_PALETTES } from './themeanim.js';
+import { START_MODES, DURATIONS, FLY_DIRS, PATH_DIRS, REPEATS, REPEAT_LOOPS, kindLabel, CLR_KEYS, THEME_PALETTES } from './themeanim.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function selectOf(label, options, value, onChange) {
@@ -46,8 +46,8 @@ export function createAnimPane(E) {
       top.type = 'button';
       const tag = f.cls === 'exit' ? t('끝내기') : f.cls === 'entr' ? t('나타내기') : f.cls === 'emph' ? t('강조') : f.cls === 'path' ? t('이동 경로') : t('기타');
       const what = f.kind === 'fly' ? t('날아오기') + ' · ' + t((FLY_DIRS.find((d) => d.key === f.dir) || FLY_DIRS[0]).label)
-        : f.kind === 'path' ? t('직선 이동') + ' · ' + t((PATH_DIRS.find((d) => d.key === f.dir) || PATH_DIRS[0]).label) : t(kindLabel(f.kind));
-      top.textContent = (i + 1) + '. ' + E.shapeLabel(f.spid) + ' · ' + tag + ' ' + what;
+        : f.kind === 'path' ? t((PATH_DIRS.find((d) => d.key === f.dir) || PATH_DIRS[0]).label) : t(kindLabel(f.kind));
+      top.textContent = (i + 1) + '. ' + E.shapeLabel(f.spid) + (f.para != null ? ' · ' + t('문단 {n}', { n: f.para + 1 }) : '') + ' · ' + tag + ' ' + what;
       top.title = t('이 효과의 개체를 고릅니다');
       top.addEventListener('click', () => E.selectShape(f.spid));
       const row = h('div', 'ps-ap-row');
@@ -64,12 +64,12 @@ export function createAnimPane(E) {
       }
       if (f.kind === 'fly') row.append(selectOf(t('방향'), FLY_DIRS.map((d) => ({ value: d.key, label: t(d.label) })), f.dir, (v) => E.setEffectProps(i, { dir: v })));
       if (f.kind === 'path') row.append(selectOf(t('방향'), PATH_DIRS.map((d) => ({ value: d.key, label: t(d.label) })), f.dir, (v) => E.setEffectProps(i, { dir: v })));
-      if (f.kind === 'clr') {
+      if (f.kind === 'clr' || f.kind === 'fontClr') {
         const c = document.createElement('input');
         c.type = 'color';
         c.className = 'ps-ap-color';
         c.value = '#' + String(f.color || 'FF0000').toLowerCase();
-        c.title = t('바꿀 채우기 색');
+        c.title = f.kind === 'fontClr' ? t('바꿀 글꼴 색') : t('바꿀 채우기 색');
         c.setAttribute('aria-label', c.title);
         c.addEventListener('change', () => E.setEffectProps(i, { color: c.value.replace('#', '').toUpperCase() }));
         row.append(c);
@@ -94,9 +94,20 @@ export function createAnimPane(E) {
       row.append(dlLab);
       if (f.kind !== 'appear' && f.kind !== 'disappear') {
         const ro = REPEATS.map((n) => ({ value: n, label: t('{n}번', { n }) }));
-        if (f.repeat === 'indefinite') ro.push({ value: 'indefinite', label: t('끝없이') });
-        else if (!REPEATS.includes(f.repeat)) ro.unshift({ value: f.repeat, label: t('{n}번', { n: f.repeat }) });
-        row.append(selectOf(t('반복'), ro, f.repeat, (v) => E.setEffectProps(i, { repeat: v === 'indefinite' ? 'indefinite' : Number(v) })));
+        if (typeof f.repeat === 'number' && !REPEATS.includes(f.repeat)) ro.unshift({ value: f.repeat, label: t('{n}번', { n: f.repeat }) });
+        for (const l of REPEAT_LOOPS) ro.push({ value: l.key, label: t(l.label) });
+        row.append(selectOf(t('반복'), ro, f.repeat, (v) => E.setEffectProps(i, { repeat: REPEAT_LOOPS.some((l) => l.key === v) ? v : Number(v) })));
+      }
+      // 38B: 글 개체의 문단별 효과
+      if (f.kind && (f.para != null || (E.canByPara && E.canByPara(f.spid)))) {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = f.para != null;
+        cb.addEventListener('change', () => E.setByPara(i, cb.checked));
+        const lab = h('label', 'ps-ap-chk');
+        lab.title = t('글 상자의 문단을 하나씩 차례로 움직입니다');
+        lab.append(cb, document.createTextNode(t('문단별')));
+        row.append(lab);
       }
       row.append(btn('🗑', t('효과 빼기'), () => E.removeEffect(i)));
       li.append(top, row);

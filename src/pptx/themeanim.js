@@ -3,7 +3,7 @@
 // 애니메이션: 슬라이드 p:timing 의 주 순서(mainSeq)를 효과 목록으로 읽고 고친다. 나타내기 3종(나타나기, 페이드, 날아오기 4방향), 끝내기 2종(사라지기, 페이드 아웃),
 //   시작 방식 3가지, 길이, 순서. 37B: 강조 3종(펄스, 회전, 채우기 색), 직선 이동 경로 4방향, 지연, 반복. 그 밖의 모르는 효과는 XML 을 그대로 옮겨 담는다.
 // 손대지 않은 슬라이드와 부품은 바이트 그대로 남는다(Part.touch 를 한 부품만 다시 직렬화).
-import { getAttr, setAttr, delAttr, localName, elChildren, removeChildEl } from '../mindmap/xmlmini.js';
+import { getAttr, setAttr, delAttr, localName, elChildren, removeChildEl, textOf } from '../mindmap/xmlmini.js';
 import { frag, child, findDesc, T, resolvePath, relsPathOf } from './deck.js';
 import { N_ } from '../common/i18n.js';
 
@@ -117,19 +117,26 @@ export const EXIT_KINDS = [
 ];
 // 37B: 강조 효과(펄스=크기 키우기 120% 자동 되돌리기, 회전 360도, 채우기 색 바꾸기)와 직선 이동 경로(상하좌우, 사용자 지정 경로)
 export const EMPH_KINDS = [
-  { key: 'pulse', presetID: 6, subtype: 0, cls: 'emph', label: N_('펄스(커졌다 돌아오기)') },
+  { key: 'pulse', presetID: 26, subtype: 0, cls: 'emph', label: N_('펄스(커졌다 돌아오기)') },
   { key: 'spin', presetID: 8, subtype: 0, cls: 'emph', label: N_('회전') },
   { key: 'clr', presetID: 1, subtype: 2, cls: 'emph', label: N_('채우기 색 바꾸기') },
+  { key: 'fontClr', presetID: 3, subtype: 2, cls: 'emph', label: N_('글꼴 색 바꾸기') },
 ];
 export const PATH_KINDS = [{ key: 'path', presetID: 0, subtype: 0, cls: 'path', label: N_('직선 이동') }];
+// 38B: PowerPoint 기본 경로 프리셋 번호(선 아래 42, 위 64, 왼쪽 35, 오른쪽 63, 위쪽 호 44, 아래쪽 호 37). 읽을 때는 경로 글자로 알아보므로 37B 의 presetID 0 형태도 읽는다
 export const PATH_DIRS = [
-  { key: 'down', dx: 0, dy: 0.25, label: N_('아래로') },
-  { key: 'up', dx: 0, dy: -0.25, label: N_('위로') },
-  { key: 'left', dx: -0.25, dy: 0, label: N_('왼쪽으로') },
-  { key: 'right', dx: 0.25, dy: 0, label: N_('오른쪽으로') },
+  { key: 'down', pid: 42, dx: 0, dy: 0.25, label: N_('아래로') },
+  { key: 'up', pid: 64, dx: 0, dy: -0.25, label: N_('위로') },
+  { key: 'left', pid: 35, dx: -0.25, dy: 0, label: N_('왼쪽으로') },
+  { key: 'right', pid: 63, dx: 0.25, dy: 0, label: N_('오른쪽으로') },
+  { key: 'arcUp', pid: 44, dx: 0.25, dy: 0, bend: -0.15, label: N_('위쪽 호') },
+  { key: 'arcDown', pid: 37, dx: 0.25, dy: 0, bend: 0.15, label: N_('아래쪽 호') },
 ];
 export const REPEATS = [1, 2, 3, 4, 5, 10];
-const pathStr = (d) => 'M 0 0 L ' + d.dx + ' ' + d.dy + ' E';
+// 38B: 'indefinite' = 끝없이(슬라이드 끝까지), 'untilClick' = 다음 클릭까지(repeatCount="indefinite" + endCondLst onNext)
+export const REPEAT_LOOPS = [{ key: 'untilClick', label: N_('다음 클릭까지') }, { key: 'indefinite', label: N_('끝없이') }];
+const pathStr = (d) => d.bend != null ? 'M 0 0 C ' + (d.dx / 6) + ' ' + d.bend + ' ' + (d.dx * 5 / 6) + ' ' + d.bend + ' ' + d.dx + ' ' + d.dy + ' E' : 'M 0 0 L ' + d.dx + ' ' + d.dy + ' E';
+export const pathKey = (dir) => (PATH_DIRS.find((d) => d.key === dir) || PATH_DIRS[0]);
 const ALL_KINDS = [...ANIM_KINDS, ...EXIT_KINDS, ...EMPH_KINDS, ...PATH_KINDS];
 export const FLY_DIRS = [
   { key: 'bottom', subtype: 4, label: N_('아래에서') },
@@ -144,9 +151,10 @@ export const START_MODES = [
 ];
 export const DURATIONS = [250, 500, 1000, 2000, 3000];
 export const kindLabel = (k) => { const x = ALL_KINDS.find((y) => y.key === k); return x ? x.label : N_('다른 효과'); };
-const hasDur = (kind) => ['fade', 'fly', 'fadeOut', 'pulse', 'spin', 'clr', 'path'].includes(kind);
-const BHV = { fade: 'animEffect', fadeOut: 'animEffect', fly: 'anim', pulse: 'animScale', spin: 'animRot', clr: 'animClr', path: 'animMotion' };
-const repOf = (ctn) => { const r = getAttr(ctn, 'repeatCount'); if (r == null) return 1; if (r === 'indefinite') return 'indefinite'; const n = num(r, 1000) / 1000; return n > 0 ? n : 1; };
+const hasDur = (kind) => ['fade', 'fly', 'fadeOut', 'pulse', 'spin', 'clr', 'fontClr', 'path'].includes(kind);
+const BHV = { fade: 'animEffect', fadeOut: 'animEffect', fly: 'anim', pulse: 'animScale', spin: 'animRot', clr: 'animClr', fontClr: 'animClr', path: 'animMotion' };
+const untilNext = (ctn) => !!child(ctn, 'endCondLst') && elChildren(child(ctn, 'endCondLst')).some((c) => getAttr(c, 'evt') === 'onNext');
+const repOf = (ctn) => { const r = getAttr(ctn, 'repeatCount'); if (r == null) return 1; if (r === 'indefinite') return untilNext(ctn) ? 'untilClick' : 'indefinite'; const n = num(r, 1000) / 1000; return n > 0 ? n : 1; };
 // 한 효과가 차지하는 시간(ms): 지연 + 길이 x 반복(펄스는 되돌아오는 시간까지 2배). 끝없이 반복은 한 번으로 셈한다
 const effLen = (it) => (it.delay || 0) + (it.kind === 'appear' || it.kind === 'disappear' ? 0 : (it.dur || 0) * (it.kind === 'pulse' ? 2 : 1) * (typeof it.repeat === 'number' ? it.repeat : 1));
 
@@ -175,15 +183,23 @@ function readEffect(par) {
   const spid = tg ? getAttr(tg, 'spid') : null;
   let kind = null;
   let dir = null;
-  const plainTarget = tg && !elChildren(tg).length; // 문단별(txEl) 효과는 모르는 효과로 둔다
+  // 38B: 문단 하나(txEl/pRg st=end)를 노리는 효과도 읽는다. 다른 txEl(글자 범위 등)은 모르는 효과
+  let para = null;
+  if (tg && elChildren(tg).length === 1) {
+    const te = child(tg, 'txEl');
+    const pr = te && elChildren(te).length === 1 && child(te, 'pRg');
+    if (pr && /^\d+$/.test(getAttr(pr, 'st') || '') && getAttr(pr, 'st') === getAttr(pr, 'end')) para = Number(getAttr(pr, 'st'));
+  }
+  const plainTarget = tg && (!elChildren(tg).length || para != null);
   if (plainTarget) {
     if (cls === 'entr' && pid === 1) kind = 'appear';
     else if (cls === 'entr' && pid === 10) kind = 'fade';
     else if (cls === 'entr' && pid === 2) { const d = FLY_DIRS.find((x) => x.subtype === sub); if (d) { kind = 'fly'; dir = d.key; } }
     else if (cls === 'exit' && pid === 1) kind = 'disappear';
     else if (cls === 'exit' && pid === 10) kind = 'fadeOut';
-    else if (cls === 'emph' && pid === 6) { const a = findDesc(ctn, 'animScale'); const bc = a && child(child(a, 'cBhvr'), 'cTn'); if (bc && getAttr(bc, 'autoRev') === '1') kind = 'pulse'; }
+    else if (cls === 'emph' && (pid === 6 || pid === 26)) { const a = findDesc(ctn, 'animScale'); const bc = a && child(child(a, 'cBhvr'), 'cTn'); if (bc && getAttr(bc, 'autoRev') === '1') kind = 'pulse'; }
     else if (cls === 'emph' && pid === 8) { const a = findDesc(ctn, 'animRot'); if (a && getAttr(a, 'by') === '21600000') kind = 'spin'; }
+    else if (cls === 'emph' && pid === 3) { const a = findDesc(ctn, 'animClr'); const an = a && findDesc(a, 'attrName'); const c = a && findDesc(child(a, 'to') || a, 'srgbClr'); if (an && textOf(an).trim() === 'style.color' && c && /^[0-9A-Fa-f]{6}$/.test(getAttr(c, 'val') || '')) { kind = 'fontClr'; dir = String(getAttr(c, 'val')).toUpperCase(); } }
     else if (cls === 'emph' && pid === 1) { const a = findDesc(ctn, 'animClr'); const c = a && findDesc(child(a, 'to') || a, 'srgbClr'); if (c && /^[0-9A-Fa-f]{6}$/.test(getAttr(c, 'val') || '')) { kind = 'clr'; dir = String(getAttr(c, 'val')).toUpperCase(); } }
     else if (cls === 'path') { const a = findDesc(ctn, 'animMotion'); const ps = a && String(getAttr(a, 'path') || '').replace(/\s+/g, ' ').trim(); const d = ps && PATH_DIRS.find((x) => pathStr(x) === ps); if (d) { kind = 'path'; dir = d.key; } }
   }
@@ -192,9 +208,9 @@ function readEffect(par) {
   if (BHV[kind]) { const a = findDesc(ctn, BHV[kind]); dur = a ? num(getAttr(child(child(a, 'cBhvr'), 'cTn'), 'dur'), 500) : 500; } else if (!kind) {
     for (const e of walk(ctn)) if (localName(e.name) === 'cTn') dur = Math.max(dur, condDelay(e) + num(getAttr(e, 'dur'), 0));
   }
-  const color = kind === 'clr' ? dir : null;
-  if (kind === 'clr') dir = null;
-  return { par, ctn, spid, cls, kind, dir, color, dur, delay: condDelay(ctn), repeat: repOf(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
+  const color = kind === 'clr' || kind === 'fontClr' ? dir : null;
+  if (kind === 'clr' || kind === 'fontClr') dir = null;
+  return { par, ctn, spid, para, pgKey: para != null ? 'f' + getAttr(ctn, 'grpId') : null, cls, kind, dir, color, dur, delay: condDelay(ctn), repeat: repOf(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
 }
 
 // 주 순서를 효과 목록으로. 구조가 예상과 다르면 null
@@ -240,7 +256,8 @@ function maxCTnId(timing) {
   if (timing) for (const e of walk(timing)) if (localName(e.name) === 'cTn') m = Math.max(m, num(getAttr(e, 'id'), 0));
   return m;
 }
-const tgt = (spid) => '<p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl>';
+let curPara = null; // effectParXml 이 짜는 동안의 문단 번호
+const tgt = (spid) => curPara == null ? '<p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl>' : '<p:tgtEl><p:spTgt spid="' + spid + '"><p:txEl><p:pRg st="' + curPara + '" end="' + curPara + '"/></p:txEl></p:spTgt></p:tgtEl>';
 const visSet = (id, spid, val, delay) => '<p:set><p:cBhvr><p:cTn id="' + id + '" dur="1" fill="hold"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst></p:cTn>' + tgt(spid) + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>';
 const FLY_FROM = { bottom: ['#ppt_x', '1+#ppt_h/2'], top: ['#ppt_x', '0-#ppt_h/2'], left: ['0-#ppt_w/2', '#ppt_y'], right: ['1+#ppt_w/2', '#ppt_y'] };
 // 효과 par XML(새로 짜는 것). nextId() 로 cTn id 를 받는다
@@ -248,6 +265,7 @@ function effectParXml(it, nextId) {
   const k = ALL_KINDS.find((x) => x.key === it.kind);
   const dur = Math.max(1, Math.round(it.dur || 500));
   const spid = it.spid;
+  curPara = Number.isInteger(it.para) ? it.para : null;
   const top = nextId();
   let body = '';
   if (it.kind === 'appear') body = visSet(nextId(), spid, 'visible', 0);
@@ -257,21 +275,29 @@ function effectParXml(it, nextId) {
     const anim = (attr, from, to) => '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>';
     body = visSet(nextId(), spid, 'visible', 0) + anim('ppt_x', fx, '#ppt_x') + anim('ppt_y', fy, '#ppt_y');
   } else if (it.kind === 'disappear') body = visSet(nextId(), spid, 'hidden', 0);
-  else if (it.kind === 'pulse') body = '<p:animScale><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" autoRev="1" fill="hold"/>' + tgt(spid) + '</p:cBhvr><p:by x="120000" y="120000"/></p:animScale>';
+  else if (it.kind === 'pulse') body = '<p:animScale><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" autoRev="1" fill="hold"/>' + tgt(spid) + '</p:cBhvr><p:by x="110000" y="110000"/></p:animScale>';
   else if (it.kind === 'spin') body = '<p:animRot by="21600000"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>';
   else if (it.kind === 'clr') {
     const c = /^[0-9A-Fa-f]{6}$/.test(it.color || '') ? it.color.toUpperCase() : 'FF0000';
     const setS = (attr, val) => '<p:set><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>';
     body = '<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>fillcolor</p:attrName></p:attrNameLst></p:cBhvr><p:to><a:srgbClr val="' + c + '"/></p:to></p:animClr>' + setS('fill.type', 'solid') + setS('fill.on', 'true');
+  } else if (it.kind === 'fontClr') {
+    const c = /^[0-9A-Fa-f]{6}$/.test(it.color || '') ? it.color.toUpperCase() : 'FF0000';
+    body = '<p:animClr clrSpc="hsl" dir="cw"><p:cBhvr override="childStyle"><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>style.color</p:attrName></p:attrNameLst></p:cBhvr><p:to><a:srgbClr val="' + c + '"/></p:to></p:animClr>';
   } else if (it.kind === 'path') {
-    const d = PATH_DIRS.find((x) => x.key === it.dir) || PATH_DIRS[0];
-    body = '<p:animMotion origin="layout" path="' + pathStr(d) + '" pathEditMode="relative" ptsTypes="AA"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:rCtr x="' + Math.round(d.dx * 50000) + '" y="' + Math.round(d.dy * 50000) + '"/></p:animMotion>';
+    const d = pathKey(it.dir);
+    body = '<p:animMotion origin="layout" path="' + pathStr(d) + '" pathEditMode="relative" ptsTypes="' + (d.bend != null ? 'AAAA' : 'AA') + '"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:rCtr x="' + Math.round(d.dx * 50000) + '" y="' + Math.round(d.dy * 50000) + '"/></p:animMotion>';
   } else if (it.kind === 'fadeOut') body = '<p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>' + visSet(nextId(), spid, 'hidden', dur - 1);
+  curPara = null;
   const sub = it.kind === 'fly' ? (FLY_DIRS.find((d) => d.key === it.dir) || FLY_DIRS[0]).subtype : k.subtype;
+  const pid = it.kind === 'path' ? pathKey(it.dir).pid : k.presetID;
   const delay = Math.max(0, Math.round(it.delay || 0));
-  const rep = it.repeat === 'indefinite' ? ' repeatCount="indefinite"' : typeof it.repeat === 'number' && it.repeat !== 1 ? ' repeatCount="' + Math.round(it.repeat * 1000) + '"' : '';
-  return '<p:par xmlns:p="' + NS_P + '" xmlns:a="' + NS_A + '"><p:cTn id="' + top + '" presetID="' + k.presetID + '" presetClass="' + k.cls + '" presetSubtype="' + sub + '"' + rep + ' fill="hold" grpId="' + (it.grpId || 0) + '" nodeType="' + START_MODES.find((s) => s.key === it.start).node + '"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst><p:childTnLst>' + body + '</p:childTnLst></p:cTn></p:par>';
+  const loop = it.repeat === 'indefinite' || it.repeat === 'untilClick';
+  const rep = loop ? ' repeatCount="indefinite"' : typeof it.repeat === 'number' && it.repeat !== 1 ? ' repeatCount="' + Math.round(it.repeat * 1000) + '"' : '';
+  const endC = it.repeat === 'untilClick' ? END_NEXT : '';
+  return '<p:par xmlns:p="' + NS_P + '" xmlns:a="' + NS_A + '"><p:cTn id="' + top + '" presetID="' + pid + '" presetClass="' + k.cls + '" presetSubtype="' + sub + '"' + rep + ' fill="hold" grpId="' + (it.grpId || 0) + '" nodeType="' + START_MODES.find((s) => s.key === it.start).node + '"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst>' + endC + '<p:childTnLst>' + body + '</p:childTnLst></p:cTn></p:par>';
 }
+const END_NEXT = '<p:endCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst>';
 const EMPTY_TIMING = '<p:timing xmlns:p="' + NS_P + '"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst></p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
 
 // 개체 종류(p:sp 이면 bldP 를 둔다)
@@ -299,11 +325,15 @@ function rebuild(slidePart, tm, model) {
   const used = new Map();
   const use = (spid, g) => { if (!used.has(spid)) used.set(spid, new Set()); used.get(spid).add(String(g)); };
   for (const it of items) if (!it.kind && it.grpId != null) use(it.spid, it.grpId);
+  const pgGrp = new Map(); // 38B: 문단별 묶음은 grpId 하나를 함께 쓴다
   for (const it of items) {
     if (!it.kind) continue;
     const u = used.get(it.spid) || new Set();
+    const pk = it.para != null && it.pgKey ? it.spid + '|' + it.pgKey : null;
+    if (pk && pgGrp.has(pk)) { it.grpId = pgGrp.get(pk); if (!it.dirty && it.par) setAttr(child(it.par, 'cTn'), 'grpId', it.grpId); continue; }
     if (it.grpId == null || u.has(String(it.grpId))) { let g = 0; while (u.has(String(g))) g++; it.grpId = String(g); if (!it.dirty) setAttr(child(it.par, 'cTn'), 'grpId', it.grpId); }
     use(it.spid, it.grpId);
+    if (pk) pgGrp.set(pk, String(it.grpId));
   }
   const lst = child(model.ms, 'childTnLst') || (() => { const l = frag('<p:childTnLst xmlns:p="' + NS_P + '"/>'); model.ms.selfClosing = false; model.ms.children.push(l); return l; })();
   lst.children = [];
@@ -348,7 +378,14 @@ function rebuild(slidePart, tm, model) {
   let bl = child(tm, 'bldLst');
   if (bl) for (const b of elChildren(bl)) { const s = getAttr(b, 'spid'); if (s && (model.managed.has(s) || ourSp.has(s)) && !keepSp.has(s)) removeChildEl(bl, b); }
   const need = [];
-  for (const it of items) if (it.kind && !keepSp.has(it.spid) && shapeTag(sld, it.spid) === 'sp') need.push('<p:bldP xmlns:p="' + NS_P + '" spid="' + it.spid + '" grpId="' + it.grpId + '" animBg="1"/>');
+  const seenB = new Set();
+  for (const it of items) {
+    if (!it.kind || keepSp.has(it.spid) || shapeTag(sld, it.spid) !== 'sp') continue;
+    const bk = it.spid + '|' + it.grpId;
+    if (seenB.has(bk)) continue;
+    seenB.add(bk);
+    need.push('<p:bldP xmlns:p="' + NS_P + '" spid="' + it.spid + '" grpId="' + it.grpId + '"' + (it.para != null ? ' build="p"' : ' animBg="1"') + '/>');
+  }
   if (need.length) {
     if (!bl) { bl = frag('<p:bldLst xmlns:p="' + NS_P + '"/>'); bl.selfClosing = false; const tl = child(tm, 'tnLst'); tm.children.splice(tl ? tm.children.indexOf(tl) + 1 : tm.children.length, 0, bl); }
     bl.selfClosing = false;
@@ -391,7 +428,7 @@ export function listEffects(slidePart) {
   const tm = timingOf(slidePart.root);
   const m = tm && parseSeq(tm);
   if (!m) return [];
-  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir, color: x.color, delay: x.delay || 0, repeat: x.repeat }));
+  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir, color: x.color, delay: x.delay || 0, repeat: x.repeat, para: x.para == null ? null : x.para }));
 }
 // 35B 호환: 나타내기 효과만 [{ spid, kind }]
 export function listAnims(slidePart) {
@@ -423,7 +460,7 @@ function setClassEffect(slidePart, spid, kind, cls, kinds, extra = {}) {
   m.items = m.items.filter((x) => !(x.cls === cls && x.spid === String(spid) && (x.kind || !extra.keepUnknown)));
   const removed = before - m.items.length;
   if (!kind && !removed) { if (!had) removeChildEl(slidePart.root, m.tm); return false; }
-  if (kind) m.items.push({ spid: String(spid), cls, kind, dir: kind === 'fly' ? 'bottom' : kind === 'path' ? (extra.dir || 'down') : null, color: kind === 'clr' ? (extra.color || 'FF0000') : null, dur: kind === 'spin' || kind === 'path' ? 2000 : 500, delay: 0, repeat: 1, start: 'click', dirty: true, par: null, grpId: null });
+  if (kind) m.items.push({ spid: String(spid), cls, kind, para: null, pgKey: null, dir: kind === 'fly' ? 'bottom' : kind === 'path' ? (extra.dir || 'down') : null, color: kind === 'clr' || kind === 'fontClr' ? (extra.color || 'FF0000') : null, dur: kind === 'spin' || kind === 'path' ? 2000 : 500, delay: 0, repeat: 1, start: 'click', dirty: true, par: null, grpId: null });
   rebuild(slidePart, m.tm, m);
   return true;
 }
@@ -431,7 +468,7 @@ function setClassEffect(slidePart, spid, kind, cls, kinds, extra = {}) {
 export function setAnim(slidePart, spid, kind) { return setClassEffect(slidePart, spid, kind, 'entr', ANIM_KINDS); }
 // 끝내기 효과: 'disappear' | 'fadeOut' | null
 export function setExit(slidePart, spid, kind) { return setClassEffect(slidePart, spid, kind, 'exit', EXIT_KINDS); }
-// 37B 강조 효과: 'pulse' | 'spin' | 'clr' | null(우리가 아는 강조 빼기). color: 'RRGGBB'(색 바꾸기)
+// 37B 강조 효과: 'pulse' | 'spin' | 'clr' | 'fontClr'(38B) | null(우리가 아는 강조 빼기). color: 'RRGGBB'(색 바꾸기)
 export function setEmph(slidePart, spid, kind, color) {
   if (color != null && !/^[0-9A-Fa-f]{6}$/.test(String(color))) throw new Error('bad color');
   return setClassEffect(slidePart, spid, kind, 'emph', EMPH_KINDS, { keepUnknown: true, color: color && String(color).toUpperCase() });
@@ -459,7 +496,21 @@ function setTopTiming(ctn, delay, repeat) {
     setAttr(c, 'delay', String(delay));
   }
   if (repeat != null) {
-    if (repeat === 1) delAttr(ctn, 'repeatCount'); else setAttr(ctn, 'repeatCount', repeat === 'indefinite' ? 'indefinite' : String(Math.round(repeat * 1000)));
+    if (repeat === 1) delAttr(ctn, 'repeatCount'); else setAttr(ctn, 'repeatCount', repeat === 'indefinite' || repeat === 'untilClick' ? 'indefinite' : String(Math.round(repeat * 1000)));
+    // 38B: 다음 클릭까지는 endCondLst(onNext). 다른 값으로 바꾸면 우리가 넣는 그 조건만 뺀다
+    const ec = child(ctn, 'endCondLst');
+    if (repeat === 'untilClick') {
+      if (!untilNext(ctn)) {
+        if (ec) { ec.selfClosing = false; ec.children.push(child(frag(END_NEXT.replace('<p:endCondLst>', '<p:endCondLst xmlns:p="' + NS_P + '">')), 'cond')); } else {
+          const sc = child(ctn, 'stCondLst');
+          ctn.selfClosing = false;
+          ctn.children.splice(sc ? ctn.children.indexOf(sc) + 1 : 0, 0, frag(END_NEXT.replace('<p:endCondLst>', '<p:endCondLst xmlns:p="' + NS_P + '">')));
+        }
+      }
+    } else if (ec) {
+      for (const c of elChildren(ec)) if (getAttr(c, 'evt') === 'onNext') removeChildEl(ec, c);
+      if (!elChildren(ec).length) removeChildEl(ctn, ec);
+    }
   }
 }
 
@@ -488,7 +539,7 @@ export function setEffectProps(slidePart, i, { start, dur, dir, delay, repeat, c
   if (dur != null && !(Number.isFinite(dur) && dur >= 50 && dur <= 60000)) throw new Error('bad dur');
   if (dir != null && !FLY_DIRS.some((d) => d.key === dir) && !PATH_DIRS.some((d) => d.key === dir)) throw new Error('bad dir');
   if (delay != null && !(Number.isFinite(delay) && delay >= 0 && delay <= 60000)) throw new Error('bad delay');
-  if (repeat != null && repeat !== 'indefinite' && !(Number.isInteger(repeat) && repeat >= 1 && repeat <= 100)) throw new Error('bad repeat');
+  if (repeat != null && repeat !== 'indefinite' && repeat !== 'untilClick' && !(Number.isInteger(repeat) && repeat >= 1 && repeat <= 100)) throw new Error('bad repeat');
   if (color != null && !/^[0-9A-Fa-f]{6}$/.test(String(color))) throw new Error('bad color');
   return editAt(slidePart, i, (m, it) => {
     let ch = false;
@@ -498,8 +549,9 @@ export function setEffectProps(slidePart, i, { start, dur, dir, delay, repeat, c
       if (it.kind !== 'fly' && it.kind !== 'path') return false;
       if (!(it.kind === 'fly' ? FLY_DIRS : PATH_DIRS).some((d) => d.key === dir)) throw new Error('bad dir');
       if (dir !== it.dir) { it.dir = dir; it.dirty = true; ch = true; }
+      if (ch && it.para != null) for (const o of m.items) if (o !== it && o.spid === it.spid && o.pgKey === it.pgKey && o.kind === it.kind) { o.dir = dir; o.dirty = true; }
     }
-    if (color != null) { if (it.kind !== 'clr') return false; const c = String(color).toUpperCase(); if (c !== it.color) { it.color = c; it.dirty = true; ch = true; } }
+    if (color != null) { if (it.kind !== 'clr' && it.kind !== 'fontClr') return false; const c = String(color).toUpperCase(); if (c !== it.color) { it.color = c; it.dirty = true; ch = true; } }
     const d = delay != null ? Math.round(delay) : null;
     const dCh = d != null && d !== (it.delay || 0);
     const rCh = repeat != null && repeat !== it.repeat;
@@ -507,6 +559,40 @@ export function setEffectProps(slidePart, i, { start, dur, dir, delay, repeat, c
     if (rCh) it.repeat = repeat;
     if ((dCh || rCh) && !it.dirty && it.par) setTopTiming(child(it.par, 'cTn'), dCh ? d : null, rCh ? repeat : null);
     return ch || dCh || rCh;
+  });
+}
+// 38B: 글 개체의 문단 수(txBody 의 a:p)
+export function paraCount(slidePart, spid) {
+  for (const e of walk(slidePart.root)) if (localName(e.name) === 'cNvPr' && getAttr(e, 'id') === String(spid)) {
+    const sp = parentOf(slidePart.root, parentOf(slidePart.root, e));
+    if (!sp || localName(sp.name) !== 'sp') return 0;
+    const tb = child(sp, 'txBody');
+    return tb ? elChildren(tb).filter((x) => localName(x.name) === 'p').length : 0;
+  }
+  return 0;
+}
+let pgSeq = 0;
+// 38B: 문단별 효과 켜기/끄기. 켜면 효과 i 를 문단 수만큼 나누고(첫 문단은 원래 시작 방식, 나머지는 클릭할 때), 끄면 같은 묶음을 하나로 합친다
+export function setByParagraph(slidePart, i, on) {
+  return editAt(slidePart, i, (m, it) => {
+    if (!it.kind) return false;
+    if (on) {
+      if (it.para != null) return false;
+      const n = paraCount(slidePart, it.spid);
+      if (n < 2) return false;
+      const key = 'n' + (++pgSeq);
+      const copies = [];
+      for (let p = 0; p < n; p++) copies.push({ ...it, par: null, ctn: null, para: p, pgKey: key, start: p === 0 ? it.start : 'click', grpId: null, dirty: true });
+      m.items.splice(i, 1, ...copies);
+      return true;
+    }
+    if (it.para == null) return false;
+    const same = (o) => o.spid === it.spid && o.pgKey === it.pgKey && o.kind === it.kind;
+    const first = m.items.findIndex(same);
+    const one = { ...m.items[first], par: null, ctn: null, para: null, pgKey: null, grpId: null, dirty: true };
+    m.items = m.items.filter((o, j) => j === first || !same(o));
+    m.items[first] = one;
+    return true;
   });
 }
 export function removeEffect(slidePart, i) {
@@ -520,7 +606,8 @@ export function animTimeline(slidePart) {
   const out = { auto: null, clicks: [], firstEntr: new Set() };
   if (!m) return out;
   const seen = new Set();
-  for (const it of m.items) { if (!seen.has(it.spid)) { seen.add(it.spid); if (it.cls === 'entr') out.firstEntr.add(it.spid); } }
+  // 38B: 문단별 효과는 'spid#문단' 열쇠로 처음 숨길 것을 따로 센다
+  for (const it of m.items) { const key = it.para != null ? it.spid + '#' + it.para : it.spid; if (!seen.has(key)) { seen.add(key); if (it.cls === 'entr') out.firstEntr.add(key); } }
   let step = null;
   let gStart = 0;
   let gLen = 0;
@@ -532,7 +619,7 @@ export function animTimeline(slidePart) {
     } else if (it.start === 'after') { gStart += gLen; gLen = 0; }
     const d = it.kind === 'appear' || it.kind === 'disappear' ? 0 : (it.dur || 0);
     gLen = Math.max(gLen, effLen(it));
-    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, color: it.color || null, repeat: it.repeat == null ? 1 : it.repeat, at: gStart + (it.delay || 0), dur: d || 0 });
+    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, color: it.color || null, repeat: it.repeat == null ? 1 : it.repeat, para: it.para == null ? null : it.para, at: gStart + (it.delay || 0), dur: d || 0 });
   });
   return out;
 }

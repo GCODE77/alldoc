@@ -184,8 +184,8 @@ test('도형: 별·선·둥근 사각형·삼각형과 회전이 저장 후 그�
   // 회전만 바꿔도 다시 쓴다
   const a = { ...sh[0].a, 'data-rot': '90' };
   assert.match(shapeRunXml(a, 'RAW', 5), /rot="5400000"/);
-  // 뒤집힌 도형은 여전히 편집하지 않는다
-  assert.equal(parseShapeRun(parseXml(d.replace(/^[\s\S]*?(<w:r><mc:AlternateContent[\s\S]*?<\/w:r>)[\s\S]*$/, '$1').replace('<a:xfrm rot="2700000">', '<a:xfrm rot="2700000" flipH="1">')).root), null);
+  // 38A: 뒤집힌 도형도 이제 편집한다(뒤집기 값을 읽는다)
+  assert.equal(parseShapeRun(parseXml(d.replace(/^[\s\S]*?(<w:r><mc:AlternateContent[\s\S]*?<\/w:r>)[\s\S]*$/, '$1').replace('<a:xfrm rot="2700000">', '<a:xfrm rot="2700000" flipH="1">')).root)['data-flip'], 'h');
 });
 
 test('그룹: 도형 둘을 묶으면 wpg 그룹으로 저장되고, 다시 열면 그룹 안 위치가 같다. 풀기는 원래 좌표로 돌린다', async () => {

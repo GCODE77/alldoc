@@ -4,13 +4,15 @@ import { t, N_ } from '../common/i18n.js';
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
+const PREVIEW_FONT = 'AllDocPdfSaveFont';
+const PREVIEW_FAMILY = `'${PREVIEW_FONT}', sans-serif`;
 import { applyEdits, MEMO_ICON, TEXT_LINE_HEIGHT, HL_COLORS, UL_COLORS, UNDERLINE_COLOR, cssColor } from './save.js';
 import { openSignaturePad } from './signpad.js';
 import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
 import { askText as askLine } from '../common/ui.js';
-import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect, screenAngle } from './edit34.js';
+import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect, screenAngle, previewMatrix } from './edit34.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -468,16 +470,29 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         node = el('div', { class: 'pdf-item item-replace', title: it.planned === 'covered' ? t('고친 글(흰 상자로 덮음)') : t('고친 글(옛 글을 지움)') });
         const d = displayRect(pageInfos[i].view, pageInfos[i].rotate, it.cover);
         const sa = screenAngle(it.rot || 0, pageInfos[i].rotate);
-        if (sa % 180) {
+        const pm = it.mat || sa === 180 ? previewMatrix(pageInfos[i].view, pageInfos[i].rotate, it) : null;
+        if (pm) {
+          // 38C 뒤집힌 글, 기울어진 글: 흰 바탕은 옛 글 경계 상자, 새 글은 저장과 같은 행렬로 기준점에 놓는다
+          node.classList.add('item-replace-mat');
+          node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;width:${d.w * s}px;height:${d.h * s}px;background:#fff;outline:1px dashed #2563eb`;
+          const span = el('span', { class: 'pdf-replace-mat-text' }, it.text);
+          const [a, b, c, dd] = pm.m;
+          const lh = it.size * 1.2 * s;
+          span.style.cssText = `left:${(pm.X - d.X) * s}px;top:${(pm.Y - d.Y) * s}px;font-size:${it.size * s}px;line-height:${lh}px;margin-top:${-it.size * 0.95 * s}px;transform-origin:0 ${it.size * 0.95 * s}px;transform:matrix(${a},${b},${c},${dd},0,0)`;
+          node.appendChild(span);
+          ensurePreviewFont();
+        } else if (sa % 180) {
           // 37C 옆으로 누운 글: 상자는 세로로 길고, 안의 글을 화면 각도만큼 돌려 보인다
           node.classList.add('item-replace-side');
           node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;width:${d.w * s}px;height:${d.h * s}px;background:#fff;outline:1px dashed #2563eb`;
           const span = el('span', { class: 'pdf-replace-side-text' }, it.text);
           span.style.cssText = `left:${((d.w - d.h) / 2) * s}px;top:${((d.h - d.w) / 2) * s}px;width:${d.h * s}px;height:${d.w * s}px;line-height:${d.w * s}px;font-size:${it.size * s}px;transform:rotate(${sa}deg)`;
           node.appendChild(span);
+          ensurePreviewFont();
         } else {
+          ensurePreviewFont();
           node.textContent = it.text;
-          node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;min-width:${d.w * s}px;height:${d.h * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${d.h * s}px;outline:1px dashed #2563eb;font-family:sans-serif${sa ? `;transform:rotate(${sa}deg)` : ''}`;
+          node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;min-width:${d.w * s}px;height:${d.h * s}px;background:#fff;color:#000;white-space:pre;font-size:${it.size * s}px;line-height:${d.h * s}px;outline:1px dashed #2563eb;font-family:${PREVIEW_FAMILY}${sa ? `;transform:rotate(${sa}deg)` : ''}`;
         }
       } else if (it.type === 'image') {
         node = el('img', { class: 'pdf-item item-image', alt: t('그림') });
@@ -622,7 +637,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     try {
       if (!probeDoc) probeDoc = import('pdf-lib').then(({ PDFDocument }) => PDFDocument.load(bytes));
       const { locateRun } = await import('./textremove.js');
-      return locateRun(await probeDoc, i, { str: run.str, x: run.x, y: run.y, size: run.size, rot: run.rot || 0 }).ok ? 'removed' : 'covered';
+      return locateRun(await probeDoc, i, { str: run.str, x: run.x, y: run.y, size: run.size, rot: run.rot || 0, mat: run.mat }).ok ? 'removed' : 'covered';
     } catch {
       return 'covered';
     }
@@ -632,7 +647,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     if (!runCache.has(i)) {
       let list = [];
       try {
-        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate, sideways: true });
+        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate, sideways: true, any: true });
       } catch {
         list = [];
       }
@@ -1100,6 +1115,15 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     ribbonRefresh();
   }
 
+  // 38C: 고친 글 미리 보기를 저장할 때 쓰는 글꼴(나눔고딕)로 그려 글 폭을 저장 결과와 맞춘다
+  let previewFontState = null;
+  function ensurePreviewFont() {
+    if (previewFontState || typeof FontFace === 'undefined' || !document.fonts) return;
+    previewFontState = getFontBytes()
+      .then((b) => new FontFace(PREVIEW_FONT, b.slice().buffer).load())
+      .then((ff) => { document.fonts.add(ff); return true; })
+      .catch(() => false);
+  }
   let fontBytesCache = null;
   async function getFontBytes() {
     if (!fontBytesCache) {

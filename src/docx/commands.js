@@ -597,7 +597,7 @@ export function createCommands(ed, ctx) {
       pkg.setPage(p, s.el);
       s.commit(s.el);
       ed.changed();
-      toast(t('{n}번째 구역의 쪽 설정을 바꿨습니다. 화면의 용지 모양은 마지막 구역 기준입니다.', { n: s.index + 1 }));
+      toast(t('{n}번째 구역의 쪽 설정을 바꿨습니다.', { n: s.index + 1 }));
     } else pkg.setPage(p);
     ed.applyPage();
     ctx.dirty();
@@ -660,7 +660,15 @@ export function createCommands(ed, ctx) {
     const s = sectNow();
     const el = s ? s.el : null;
     const shared = (kind) => { const part = pkg.hfPartOf(kind, el); return !!part && !!s && (s.others || []).some((o) => pkg.hfPartOf(kind, o) === part); };
-    try { hd = await pkg.getHeaderFooter('header', el); ft = await pkg.getHeaderFooter('footer', el); } catch { toast(t('머리글/바닥글을 읽지 못했습니다.'), true); return; }
+    // 38A: 자기 머리글/바닥글이 없는 구역은 앞 구역에서 이어 쓰는 글을 대화상자에 미리 채운다
+    let hdIn = null;
+    let ftIn = null;
+    const inherited = async (kind) => { for (const o of (s && s.prev) || []) { const x = await pkg.getHeaderFooter(kind, o); if (x.exists) return x.simple ? x : null; } return null; };
+    try {
+      hd = await pkg.getHeaderFooter('header', el); ft = await pkg.getHeaderFooter('footer', el);
+      if (!hd.exists) hdIn = await inherited('header');
+      if (!ft.exists) ftIn = await inherited('footer');
+    } catch { toast(t('머리글/바닥글을 읽지 못했습니다.'), true); return; }
     if ((hd.exists && !hd.simple) || (ft.exists && !ft.simple)) {
       toast(t('이 문서의 머리글/바닥글에는 필드·그림·표가 있어 이 편집기에서 바꿀 수 없습니다. 원본 그대로 보존됩니다.'), true);
       return;
@@ -668,9 +676,9 @@ export function createCommands(ed, ctx) {
     const many = !!s && s.count > 1;
     if (!s && pkg.sectCount() > 1) toast(t('구역이 여러 개인 문서입니다. 마지막 구역의 머리글/바닥글만 바꿉니다.'));
     const v = await dialog(many ? t('머리글/바닥글({n}번째 구역)', { n: s.index + 1 }) : t('머리글/바닥글'), [
-      { id: 'header', label: t('머리글(줄마다 한 문단)'), type: 'textarea', value: hd.lines.join('\n') },
-      { id: 'footer', label: t('바닥글(줄마다 한 문단)'), type: 'textarea', value: ft.lines.join('\n') },
-      { id: 'page', label: t('바닥글 끝에 쪽 번호 넣기'), type: 'checkbox', value: !!ft.hasPage },
+      { id: 'header', label: hdIn ? t('머리글(줄마다 한 문단, 앞 구역 것을 이어 쓰는 중)') : t('머리글(줄마다 한 문단)'), type: 'textarea', value: (hdIn || hd).lines.join('\n') },
+      { id: 'footer', label: ftIn ? t('바닥글(줄마다 한 문단, 앞 구역 것을 이어 쓰는 중)') : t('바닥글(줄마다 한 문단)'), type: 'textarea', value: (ftIn || ft).lines.join('\n') },
+      { id: 'page', label: t('바닥글 끝에 쪽 번호 넣기'), type: 'checkbox', value: !!(ftIn || ft).hasPage },
     ], { note: many ? t('커서가 있는 구역의 머리글/바닥글만 바꿉니다. 자기 머리글이 없는 구역은 앞 구역 것을 이어 씁니다. 기본 쪽의 머리글/바닥글만 바꿉니다.') : t('머리글/바닥글의 글자 모양은 기존 것을 따릅니다. 기본 쪽의 머리글/바닥글만 바꿉니다.') });
     if (!v) return;
     try {
@@ -679,9 +687,14 @@ export function createCommands(ed, ctx) {
       const clean = (a) => (a.length === 1 && a[0] === '' ? [] : a);
       const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
       const before = s && s.commit ? pkg.sectXmlOf(el) : '';
-      if ((hd.exists && !same(clean(hl), hd.lines)) || (!hd.exists && clean(hl).length)) await pkg.setHeaderFooter('header', clean(hl), { detach: shared('header') }, el);
-      if ((ft.exists && (!same(clean(fl), ft.lines) || !!v.page !== !!ft.hasPage)) || (!ft.exists && (clean(fl).length || v.page))) await pkg.setHeaderFooter('footer', clean(fl), { pageNumber: v.page, detach: shared('footer') }, el);
-      if (s && s.commit && pkg.sectXmlOf(el) !== before) { ed.checkpoint(); s.commit(el); ed.changed(); }
+      // 38A: 바꾸기 전 상태를 되돌리기 목록에 찍고(꾸러미 파트 포함), 바꾼 뒤 다시 찍는다
+      ed.checkpoint();
+      const hb = hd.exists ? hd : hdIn;
+      const fb = ft.exists ? ft : ftIn;
+      if (hb ? !same(clean(hl), hb.lines) : clean(hl).length) await pkg.setHeaderFooter('header', clean(hl), { detach: shared('header') }, el);
+      if (fb ? (!same(clean(fl), fb.lines) || !!v.page !== !!fb.hasPage) : (clean(fl).length || v.page)) await pkg.setHeaderFooter('footer', clean(fl), { pageNumber: v.page, detach: shared('footer') }, el);
+      if (s && s.commit && pkg.sectXmlOf(el) !== before) s.commit(el);
+      ed.changed();
       ctx.dirty();
       toast(t('머리글/바닥글을 바꿨습니다(저장할 때 반영됩니다).'));
     } catch (e) {

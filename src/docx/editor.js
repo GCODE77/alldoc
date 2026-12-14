@@ -203,9 +203,11 @@ export function createEditor(host, pkg, opts) {
   const hist = { stack: [], idx: -1, bytes: 0 };
   function pushSnap(force) {
     const html = body.innerHTML;
-    if (!force && hist.idx >= 0 && hist.stack[hist.idx].html === html) { hist.stack[hist.idx].sel = saveSel() || hist.stack[hist.idx].sel; return false; }
+    // 38A: 꾸러미 상태(머리글/바닥글 파트, 마지막 구역, 관계 파일)도 함께 찍는다
+    const pk = pkg.snapState ? pkg.snapState() : null;
+    if (!force && hist.idx >= 0 && hist.stack[hist.idx].html === html && hist.stack[hist.idx].pk === pk) { hist.stack[hist.idx].sel = saveSel() || hist.stack[hist.idx].sel; return false; }
     for (const e of hist.stack.splice(hist.idx + 1)) hist.bytes -= e.html.length;
-    hist.stack.push({ html, sel: saveSel() });
+    hist.stack.push({ html, sel: saveSel(), pk });
     hist.bytes += html.length;
     while (hist.stack.length > 100 || (hist.bytes > 60e6 && hist.stack.length > 2)) { hist.bytes -= hist.stack.shift().html.length; }
     hist.idx = hist.stack.length - 1;
@@ -220,6 +222,7 @@ export function createEditor(host, pkg, opts) {
     if (!e) return;
     hist.idx = i;
     body.innerHTML = e.html; // 우리가 만든 DOM 을 직렬화해 둔 것(스크립트가 들어갈 수 없는 태그 목록만 썼다)
+    if (e.pk && pkg.restoreState && pkg.restoreState(e.pk)) applyPage();
     renumber();
     restoreSel(e.sel);
     onDirty && onDirty();

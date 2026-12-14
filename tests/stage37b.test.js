@@ -40,9 +40,9 @@ test('PPT 강조 효과 3종과 직선 이동 경로: 프리셋 XML, 저장 후 
   assert.equal(pathOf(p, a), 'left');
   let xml = p.xml();
   parseXml(xml);
-  assert.match(xml, /presetID="6" presetClass="emph"[\s\S]*<p:animScale><p:cBhvr><p:cTn id="\d+" dur="500" autoRev="1"/);
+  assert.match(xml, /presetID="26" presetClass="emph"[\s\S]*<p:animScale><p:cBhvr><p:cTn id="\d+" dur="500" autoRev="1"/);
   assert.match(xml, /presetID="8" presetClass="emph"[\s\S]*<p:animRot by="21600000">/);
-  assert.match(xml, /presetID="0" presetClass="path"[\s\S]*path="M 0 0 L -0.25 0 E"/);
+  assert.match(xml, /presetID="35" presetClass="path"[\s\S]*path="M 0 0 L -0.25 0 E"/);
   // 펄스를 색 바꾸기로 바꾸면 같은 개체의 강조는 하나만 남는다
   setEmph(p, a, 'clr', '00ff00');
   assert.equal(emphOf(p, a), 'clr');
@@ -68,7 +68,7 @@ test('PPT 강조 효과 3종과 직선 이동 경로: 프리셋 XML, 저장 후 
   });
   const groups = buildRibbon(E, { startShow: () => {} });
   const em = groups.find((g) => g.group === '강조 효과');
-  assert.deepEqual(em.items.map((x) => x.label), ['펄스(커졌다 돌아오기)', '회전', '채우기 색 바꾸기', '강조 없음']);
+  assert.deepEqual(em.items.map((x) => x.label), ['펄스(커졌다 돌아오기)', '회전', '채우기 색 바꾸기', '글꼴 색 바꾸기', '강조 없음']);
   em.items[1].run();
   const mp = groups.find((g) => g.group === '이동 경로').items[0];
   mp.items()[2].run();
