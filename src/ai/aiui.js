@@ -39,7 +39,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
 
   // ---- 보내기 전 확인 ----
   function askSend(chars, info = {}) {
-    if (sessionSkip) return Promise.resolve(true);
+    if (sessionSkip && !info.skipped) return Promise.resolve(true);
     return new Promise((resolve) => {
       document.getElementById('ai-confirm')?.remove();
       const ov = el('div', { id: 'ai-confirm', class: 'overlay', role: 'alertdialog', 'aria-label': t('AI 전송 확인') });
@@ -49,6 +49,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       const extra = [];
       if (info.refs && info.refs.length) extra.push(el('p', { id: 'ai-confirm-refs' }, t('참고 문서도 함께 보냅니다: {names}', { names: info.refs.join(', ') })));
       if (info.hidden) extra.push(el('p', { id: 'ai-confirm-hidden' }, t('전화번호, 이메일 같은 개인정보 {n}개는 가려서 보내고, 결과에서 원래대로 되돌립니다.', { n: info.hidden })));
+      if (info.skipped) extra.push(el('p', { id: 'ai-confirm-skipped' }, t('주의: 문서에 개인정보 표시와 같은 모양의 글이 있어 이번에는 개인정보를 가리지 못하고 그대로 보냅니다.')));
       const lab = el('label', { class: 'ai-check' });
       const cb = el('input', { type: 'checkbox', id: 'ai-confirm-skip' });
       lab.append(cb, el('span', {}, t('이번 세션 동안 묻지 않기')));
