@@ -241,7 +241,7 @@ export async function runAi({ store, fetchImpl, confirm, text, instruction, mode
   if (total > MAX_DOC_CHARS) throw new AiError('toobig', t('문서가 너무 깁니다({len}자). 한 번에 {max}자까지 보낼 수 있습니다.', { len: total, max: MAX_DOC_CHARS }));
   const usePseudo = pseudo === undefined ? (typeof store.isPseudo === 'function' ? store.isPseudo() : false) : !!pseudo;
   const ps = usePseudo ? pseudonymize([text, ...rs.map((r) => r.text)]) : { texts: [text, ...rs.map((r) => r.text)], map: {}, count: 0 };
-  const ok = await confirm(total, { refs: rs.map((r) => r.name), hidden: ps.count });
+  const ok = await confirm(total, { refs: rs.map((r) => r.name), hidden: ps.count, skipped: !!ps.skipped });
   if (!ok) return { status: 'cancelled' };
   if (!isOnline()) throw new AiError('offline', t('인터넷에 연결되어 있지 않습니다. 연결을 확인한 뒤 다시 시도해 주세요.'));
   const key = store.getKey();

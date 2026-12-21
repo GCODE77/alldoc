@@ -31,7 +31,7 @@ test('runAi: 가린 글만 보내고 결과는 되돌리며, @ 참고 문서를 
   const body = sent.messages[0].content;
   assert.ok(!body.includes('x@y.com') && !body.includes('010-9999-8888'), '원래 값은 보내지 않는다');
   assert.ok(body.includes('<reference name="참고.md">'));
-  assert.deepEqual(asked, { refs: ['참고.md'], hidden: 2 });
+  assert.deepEqual(asked, { refs: ['참고.md'], hidden: 2, skipped: false });
   assert.equal(r.text, 'MAIL ME: x@y.com 끝');
   assert.equal(r.hidden, 2);
   // 끄면 그대로 보낸다
