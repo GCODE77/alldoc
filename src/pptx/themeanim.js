@@ -173,6 +173,15 @@ function mainSeqCTn(timing) {
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const condDelay = (ctn) => { const c = child(child(ctn, 'stCondLst'), 'cond'); return c ? num(getAttr(c, 'delay'), 0) : 0; };
 
+// 39B: 펄스 크기(p:by x,y 천분의 백분율, 110000 = 110%). 없거나 이상하면 null
+function scaleOf(a) {
+  const by = child(a, 'by');
+  if (!by) return null;
+  const x = num(getAttr(by, 'x'), NaN);
+  const y = num(getAttr(by, 'y'), NaN);
+  if (!(x > 0 && x <= 1000000) || !(y > 0 && y <= 1000000)) return null;
+  return { x: x / 100000, y: y / 100000 };
+}
 // 효과 cTn 하나를 읽는다
 function readEffect(par) {
   const ctn = child(par, 'cTn');
@@ -185,19 +194,24 @@ function readEffect(par) {
   let dir = null;
   // 38B: 문단 하나(txEl/pRg st=end)를 노리는 효과도 읽는다. 다른 txEl(글자 범위 등)은 모르는 효과
   let para = null;
+  let chars = null;
+  let scale = null;
   if (tg && elChildren(tg).length === 1) {
     const te = child(tg, 'txEl');
     const pr = te && elChildren(te).length === 1 && child(te, 'pRg');
     if (pr && /^\d+$/.test(getAttr(pr, 'st') || '') && getAttr(pr, 'st') === getAttr(pr, 'end')) para = Number(getAttr(pr, 'st'));
+    // 39B: 글자 범위(charRg st~end, 둘 다 포함)
+    const cr = te && elChildren(te).length === 1 && child(te, 'charRg');
+    if (cr && /^\d+$/.test(getAttr(cr, 'st') || '') && /^\d+$/.test(getAttr(cr, 'end') || '') && Number(getAttr(cr, 'st')) <= Number(getAttr(cr, 'end'))) chars = { st: Number(getAttr(cr, 'st')), end: Number(getAttr(cr, 'end')) };
   }
-  const plainTarget = tg && (!elChildren(tg).length || para != null);
+  const plainTarget = tg && (!elChildren(tg).length || para != null || chars != null);
   if (plainTarget) {
     if (cls === 'entr' && pid === 1) kind = 'appear';
     else if (cls === 'entr' && pid === 10) kind = 'fade';
     else if (cls === 'entr' && pid === 2) { const d = FLY_DIRS.find((x) => x.subtype === sub); if (d) { kind = 'fly'; dir = d.key; } }
     else if (cls === 'exit' && pid === 1) kind = 'disappear';
     else if (cls === 'exit' && pid === 10) kind = 'fadeOut';
-    else if (cls === 'emph' && (pid === 6 || pid === 26)) { const a = findDesc(ctn, 'animScale'); const bc = a && child(child(a, 'cBhvr'), 'cTn'); if (bc && getAttr(bc, 'autoRev') === '1') kind = 'pulse'; }
+    else if (cls === 'emph' && (pid === 6 || pid === 26)) { const a = findDesc(ctn, 'animScale'); const bc = a && child(child(a, 'cBhvr'), 'cTn'); if (bc && getAttr(bc, 'autoRev') === '1') { kind = 'pulse'; scale = scaleOf(a); } }
     else if (cls === 'emph' && pid === 8) { const a = findDesc(ctn, 'animRot'); if (a && getAttr(a, 'by') === '21600000') kind = 'spin'; }
     else if (cls === 'emph' && pid === 3) { const a = findDesc(ctn, 'animClr'); const an = a && findDesc(a, 'attrName'); const c = a && findDesc(child(a, 'to') || a, 'srgbClr'); if (an && textOf(an).trim() === 'style.color' && c && /^[0-9A-Fa-f]{6}$/.test(getAttr(c, 'val') || '')) { kind = 'fontClr'; dir = String(getAttr(c, 'val')).toUpperCase(); } }
     else if (cls === 'emph' && pid === 1) { const a = findDesc(ctn, 'animClr'); const c = a && findDesc(child(a, 'to') || a, 'srgbClr'); if (c && /^[0-9A-Fa-f]{6}$/.test(getAttr(c, 'val') || '')) { kind = 'clr'; dir = String(getAttr(c, 'val')).toUpperCase(); } }
@@ -210,7 +224,7 @@ function readEffect(par) {
   }
   const color = kind === 'clr' || kind === 'fontClr' ? dir : null;
   if (kind === 'clr' || kind === 'fontClr') dir = null;
-  return { par, ctn, spid, para, pgKey: para != null ? 'f' + getAttr(ctn, 'grpId') : null, cls, kind, dir, color, dur, delay: condDelay(ctn), repeat: repOf(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
+  return { par, ctn, spid, para, chars, scale, pgKey: para != null ? 'f' + getAttr(ctn, 'grpId') : null, cls, kind, dir, color, dur, delay: condDelay(ctn), repeat: repOf(ctn), grpId: getAttr(ctn, 'grpId'), nodeType: getAttr(ctn, 'nodeType'), dirty: false };
 }
 
 // 주 순서를 효과 목록으로. 구조가 예상과 다르면 null
@@ -257,15 +271,18 @@ function maxCTnId(timing) {
   return m;
 }
 let curPara = null; // effectParXml 이 짜는 동안의 문단 번호
-const tgt = (spid) => curPara == null ? '<p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl>' : '<p:tgtEl><p:spTgt spid="' + spid + '"><p:txEl><p:pRg st="' + curPara + '" end="' + curPara + '"/></p:txEl></p:spTgt></p:tgtEl>';
+let curChars = null; // 39B: 글자 범위
+const tgt = (spid) => curChars ? '<p:tgtEl><p:spTgt spid="' + spid + '"><p:txEl><p:charRg st="' + curChars.st + '" end="' + curChars.end + '"/></p:txEl></p:spTgt></p:tgtEl>' : curPara == null ? '<p:tgtEl><p:spTgt spid="' + spid + '"/></p:tgtEl>' : '<p:tgtEl><p:spTgt spid="' + spid + '"><p:txEl><p:pRg st="' + curPara + '" end="' + curPara + '"/></p:txEl></p:spTgt></p:tgtEl>';
 const visSet = (id, spid, val, delay) => '<p:set><p:cBhvr><p:cTn id="' + id + '" dur="1" fill="hold"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst></p:cTn>' + tgt(spid) + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>';
 const FLY_FROM = { bottom: ['#ppt_x', '1+#ppt_h/2'], top: ['#ppt_x', '0-#ppt_h/2'], left: ['0-#ppt_w/2', '#ppt_y'], right: ['1+#ppt_w/2', '#ppt_y'] };
+const pct = (v) => (v > 0 && v <= 10 ? Math.round(v * 100000) : 110000);
 // 효과 par XML(새로 짜는 것). nextId() 로 cTn id 를 받는다
 function effectParXml(it, nextId) {
   const k = ALL_KINDS.find((x) => x.key === it.kind);
   const dur = Math.max(1, Math.round(it.dur || 500));
   const spid = it.spid;
   curPara = Number.isInteger(it.para) ? it.para : null;
+  curChars = it.chars && Number.isInteger(it.chars.st) && Number.isInteger(it.chars.end) ? it.chars : null;
   const top = nextId();
   let body = '';
   if (it.kind === 'appear') body = visSet(nextId(), spid, 'visible', 0);
@@ -275,7 +292,7 @@ function effectParXml(it, nextId) {
     const anim = (attr, from, to) => '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>';
     body = visSet(nextId(), spid, 'visible', 0) + anim('ppt_x', fx, '#ppt_x') + anim('ppt_y', fy, '#ppt_y');
   } else if (it.kind === 'disappear') body = visSet(nextId(), spid, 'hidden', 0);
-  else if (it.kind === 'pulse') body = '<p:animScale><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" autoRev="1" fill="hold"/>' + tgt(spid) + '</p:cBhvr><p:by x="110000" y="110000"/></p:animScale>';
+  else if (it.kind === 'pulse') body = '<p:animScale><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" autoRev="1" fill="hold"/>' + tgt(spid) + '</p:cBhvr><p:by x="' + pct(it.scale && it.scale.x) + '" y="' + pct(it.scale && it.scale.y) + '"/></p:animScale>';
   else if (it.kind === 'spin') body = '<p:animRot by="21600000"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>';
   else if (it.kind === 'clr') {
     const c = /^[0-9A-Fa-f]{6}$/.test(it.color || '') ? it.color.toUpperCase() : 'FF0000';
@@ -289,6 +306,7 @@ function effectParXml(it, nextId) {
     body = '<p:animMotion origin="layout" path="' + pathStr(d) + '" pathEditMode="relative" ptsTypes="' + (d.bend != null ? 'AAAA' : 'AA') + '"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '" fill="hold"/>' + tgt(spid) + '<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:rCtr x="' + Math.round(d.dx * 50000) + '" y="' + Math.round(d.dy * 50000) + '"/></p:animMotion>';
   } else if (it.kind === 'fadeOut') body = '<p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn id="' + nextId() + '" dur="' + dur + '"/>' + tgt(spid) + '</p:cBhvr></p:animEffect>' + visSet(nextId(), spid, 'hidden', dur - 1);
   curPara = null;
+  curChars = null;
   const sub = it.kind === 'fly' ? (FLY_DIRS.find((d) => d.key === it.dir) || FLY_DIRS[0]).subtype : k.subtype;
   const pid = it.kind === 'path' ? pathKey(it.dir).pid : k.presetID;
   const delay = Math.max(0, Math.round(it.delay || 0));
@@ -324,10 +342,11 @@ function rebuild(slidePart, tm, model) {
   // grpId: 같은 개체 안에서 겹치지 않게(모르는 효과는 원래 값 유지)
   const used = new Map();
   const use = (spid, g) => { if (!used.has(spid)) used.set(spid, new Set()); used.get(spid).add(String(g)); };
-  for (const it of items) if (!it.kind && it.grpId != null) use(it.spid, it.grpId);
+  const fixed = (it) => !it.kind || (it.chars && !it.dirty && it.par); // 39B: 고치지 않은 글자 범위 효과는 grpId·bldP 를 그대로 둔다
+  for (const it of items) if (fixed(it) && it.grpId != null) use(it.spid, it.grpId);
   const pgGrp = new Map(); // 38B: 문단별 묶음은 grpId 하나를 함께 쓴다
   for (const it of items) {
-    if (!it.kind) continue;
+    if (fixed(it)) continue;
     const u = used.get(it.spid) || new Set();
     const pk = it.para != null && it.pgKey ? it.spid + '|' + it.pgKey : null;
     if (pk && pgGrp.has(pk)) { it.grpId = pgGrp.get(pk); if (!it.dirty && it.par) setAttr(child(it.par, 'cTn'), 'grpId', it.grpId); continue; }
@@ -373,7 +392,7 @@ function rebuild(slidePart, tm, model) {
     lst.children.push(cp);
   }
   // bldLst: 우리가 다루는 개체의 bldP 는 다시 만들고, 모르는 효과용 항목은 남긴다
-  const keepSp = new Set(items.filter((x) => !x.kind).map((x) => x.spid));
+  const keepSp = new Set(items.filter(fixed).map((x) => x.spid));
   const ourSp = new Set(items.filter((x) => x.kind).map((x) => x.spid));
   let bl = child(tm, 'bldLst');
   if (bl) for (const b of elChildren(bl)) { const s = getAttr(b, 'spid'); if (s && (model.managed.has(s) || ourSp.has(s)) && !keepSp.has(s)) removeChildEl(bl, b); }
@@ -428,7 +447,7 @@ export function listEffects(slidePart) {
   const tm = timingOf(slidePart.root);
   const m = tm && parseSeq(tm);
   if (!m) return [];
-  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir, color: x.color, delay: x.delay || 0, repeat: x.repeat, para: x.para == null ? null : x.para }));
+  return m.items.map((x, i) => ({ i, spid: x.spid, cls: x.cls, kind: x.kind, start: x.start, dur: hasDur(x.kind) ? x.dur : null, dir: x.dir, color: x.color, delay: x.delay || 0, repeat: x.repeat, para: x.para == null ? null : x.para, chars: x.chars || null, scale: x.scale || null }));
 }
 // 35B 호환: 나타내기 효과만 [{ spid, kind }]
 export function listAnims(slidePart) {
@@ -575,7 +594,7 @@ let pgSeq = 0;
 // 38B: 문단별 효과 켜기/끄기. 켜면 효과 i 를 문단 수만큼 나누고(첫 문단은 원래 시작 방식, 나머지는 클릭할 때), 끄면 같은 묶음을 하나로 합친다
 export function setByParagraph(slidePart, i, on) {
   return editAt(slidePart, i, (m, it) => {
-    if (!it.kind) return false;
+    if (!it.kind || it.chars) return false;
     if (on) {
       if (it.para != null) return false;
       const n = paraCount(slidePart, it.spid);
@@ -607,7 +626,7 @@ export function animTimeline(slidePart) {
   if (!m) return out;
   const seen = new Set();
   // 38B: 문단별 효과는 'spid#문단' 열쇠로 처음 숨길 것을 따로 센다
-  for (const it of m.items) { const key = it.para != null ? it.spid + '#' + it.para : it.spid; if (!seen.has(key)) { seen.add(key); if (it.cls === 'entr') out.firstEntr.add(key); } }
+  for (const it of m.items) { const key = it.chars ? it.spid + '@' + it.chars.st + '-' + it.chars.end : it.para != null ? it.spid + '#' + it.para : it.spid; if (!seen.has(key)) { seen.add(key); if (it.cls === 'entr') out.firstEntr.add(key); } }
   let step = null;
   let gStart = 0;
   let gLen = 0;
@@ -619,7 +638,7 @@ export function animTimeline(slidePart) {
     } else if (it.start === 'after') { gStart += gLen; gLen = 0; }
     const d = it.kind === 'appear' || it.kind === 'disappear' ? 0 : (it.dur || 0);
     gLen = Math.max(gLen, effLen(it));
-    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, color: it.color || null, repeat: it.repeat == null ? 1 : it.repeat, para: it.para == null ? null : it.para, at: gStart + (it.delay || 0), dur: d || 0 });
+    step.push({ spid: it.spid, cls: it.cls, kind: it.kind || (it.cls === 'exit' ? 'disappear' : it.cls === 'entr' ? 'appear' : null), dir: it.dir, color: it.color || null, repeat: it.repeat == null ? 1 : it.repeat, para: it.para == null ? null : it.para, chars: it.chars || null, scale: it.kind === 'pulse' ? (it.scale || { x: 1.1, y: 1.1 }) : null, at: gStart + (it.delay || 0), dur: d || 0 });
   });
   return out;
 }

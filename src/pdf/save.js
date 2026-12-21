@@ -24,7 +24,7 @@ import { t } from '../common/i18n.js';
 import { PDFDocument, PDFHexString, PDFOperator, PDFNumber, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject, degrees, setTextRenderingMode, TextRenderingMode, beginText, endText, setFontAndSize, setTextMatrix, showText, setFillingColor } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { removeRun } from './textremove.js';
-import { dirs, normRot, textFrame } from './edit34.js';
+import { dirs, normRot, textFrame, REPLACE_LINE_HEIGHT } from './edit34.js';
 
 export const MEMO_ICON = 20; // 메모 아이콘 한 변(포인트)
 export const TEXT_LINE_HEIGHT = 1.3;
@@ -197,18 +197,24 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false, r
       if (Array.isArray(it.mat) && it.mat.length === 4 && it.mat.every(Number.isFinite)) {
         // 38C 기울어진, 비스듬한 글: 옛 글 행렬 그대로(글자 크기 1, Tm = [a b c d x y]) 새 글을 쓴다.
         // 덮을 때는 경계 사각형 대신 글 틀 안의 평행사변형만 흰색으로 칠한다(이웃 글을 덜 가리게).
-        const fr = textFrame([...it.mat, it.x, it.y]);
+        // 39C: 거울 행렬(행렬식 음수)도 같은 길로 쓴다. 여러 줄이면 줄마다 글자 아래 방향(-V)으로 REPLACE_LINE_HEIGHT 줄 간격만큼 내린다.
+        const fr = textFrame([...it.mat, it.x, it.y], { mirror: true });
         if (fr) {
           if (!removed.has(it)) {
             const pad = Math.max(0.5, fr.size * 0.06);
             page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...[fr.U[0], fr.U[1], fr.V[0], fr.V[1], it.x, it.y].map(num)), setFillingColor(rgb(1, 1, 1)),
               PDFOperator.of('re', [-pad, -fr.size * 0.25 - pad, it.width + 2 * pad, fr.size * 1.2 + 2 * pad].map((v) => PDFNumber.of(num(v)))), PDFOperator.of('f'), popGraphicsState());
           }
-          const line = String(it.text).replace(/[\r\n]+/g, ' ');
-          if (line) {
+          const lines = String(it.text).split(/\r\n?|\n/);
+          if (lines.some((x) => x)) {
             const key = page.node.newFontDictionary(font.name, font.ref);
-            page.pushOperators(pushGraphicsState(), beginText(), setFillingColor(rgb(0, 0, 0)), setFontAndSize(key, 1),
-              setTextMatrix(...[...it.mat, it.x, it.y].map(num)), showText(font.encodeText(line)), endText(), popGraphicsState());
+            const [, , c, d] = it.mat;
+            lines.forEach((line, i) => {
+              if (!line) return;
+              const k = i * REPLACE_LINE_HEIGHT;
+              page.pushOperators(pushGraphicsState(), beginText(), setFillingColor(rgb(0, 0, 0)), setFontAndSize(key, 1),
+                setTextMatrix(...[...it.mat, it.x - k * c, it.y - k * d].map(num)), showText(font.encodeText(line)), endText(), popGraphicsState());
+            });
           }
           continue;
         }

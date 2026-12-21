@@ -15,6 +15,37 @@ export function showOrder(count, isHidden, start) {
   return out;
 }
 
+// 39B: 글 개체 안 글자 범위(st~end, 둘 다 포함)를 span 으로 감싼다. 글자 번호는 문단 끝과 줄바꿈을 한 글자로 센다(PowerPoint 와 같은지 미확인)
+export function wrapChars(shapeNode, st, end) {
+  const out = [];
+  let pos = 0;
+  const doc = shapeNode.ownerDocument;
+  for (const p of shapeNode.querySelectorAll('.pp-p')) {
+    for (const c of [...p.childNodes]) {
+      if (c.nodeType === 1 && c.tagName === 'BR') { pos++; continue; }
+      if (c.nodeType !== 1 || !c.classList.contains('pp-r') || c.classList.contains('pp-end')) continue;
+      for (const tn of [...c.childNodes]) {
+        if (tn.nodeType !== 3) continue;
+        const len = tn.data.length;
+        const a = Math.max(st, pos) - pos;
+        const b = Math.min(end + 1, pos + len) - pos;
+        pos += len;
+        if (a >= b) continue;
+        let mid = tn;
+        if (a > 0) mid = mid.splitText(a);
+        if (b - a < mid.data.length) mid.splitText(b - a);
+        const sp = doc.createElement('span');
+        sp.className = 'ps-chr';
+        mid.parentNode.insertBefore(sp, mid);
+        sp.appendChild(mid);
+        out.push(sp);
+      }
+    }
+    pos++; // 문단 끝
+  }
+  return out;
+}
+
 export function startShow(deck, start, { onExit } = {}) {
   const order = showOrder(deck.count, (i) => deck.isHidden(i), start);
   let pos = Math.max(0, order.indexOf(start));
@@ -72,9 +103,22 @@ export function startShow(deck, start, { onExit } = {}) {
       const byId = new Map();
       for (const n of node.querySelectorAll('.pp-shapes > *')) { const id = n._sh && shapeId(n._sh); if (id) byId.set(String(id), n); }
       // 38B: 문단별 효과는 그 문단(.pp-p[data-p])만 숨기고 움직인다
-      const nodeOf = (spid, para) => { const n = byId.get(String(spid)); if (!n || para == null) return n; return n.querySelector('.pp-p[data-p="' + Number(para) + '"]') || null; };
-      for (const key of tl.firstEntr) { const [id, pa] = String(key).split('#'); const n = nodeOf(id, pa == null ? null : pa); if (n) n.classList.add('ps-anim-hide'); }
-      const conv = (step) => step.map((x) => ({ ...x, n: nodeOf(x.spid, x.para) })).filter((x) => x.n);
+      // 39B: 글자 범위 효과는 그 글자들을 span 으로 감싸서 움직인다(같은 범위는 한 번만 감싼다)
+      const chrCache = new Map();
+      const nodesOf = (spid, para, chars) => {
+        const n = byId.get(String(spid));
+        if (!n) return [];
+        if (chars) { const k = spid + '@' + chars.st + '-' + chars.end; if (!chrCache.has(k)) chrCache.set(k, wrapChars(n, chars.st, chars.end)); return chrCache.get(k); }
+        if (para == null) return [n];
+        const p = n.querySelector('.pp-p[data-p="' + Number(para) + '"]');
+        return p ? [p] : [];
+      };
+      for (const key of tl.firstEntr) {
+        const m = /^(\d+)(?:#(\d+)|@(\d+)-(\d+))?$/.exec(String(key));
+        if (!m) continue;
+        for (const n of nodesOf(m[1], m[2] == null ? null : m[2], m[3] != null ? { st: Number(m[3]), end: Number(m[4]) } : null)) n.classList.add('ps-anim-hide');
+      }
+      const conv = (step) => step.flatMap((x) => nodesOf(x.spid, x.para, x.chars).map((n) => ({ ...x, n })));
       for (const step of tl.clicks) { const list = conv(step); if (list.length) steps.push(list); }
       if (tl.auto) auto = conv(tl.auto);
     } catch { steps = []; auto = null; }
@@ -90,15 +134,12 @@ export function startShow(deck, start, { onExit } = {}) {
   let slideW = 0;
   let slideH = 0;
   // 37B: 강조(펄스, 회전, 채우기 색)와 직선 이동 경로. 반복 횟수는 animation-iteration-count 로.
-  const EMPH_CLS = ['ps-anim-pulse', 'ps-anim-spin', 'ps-anim-path', 'ps-anim-arc'];
   // 38B: '다음 클릭까지' 반복은 여기에 멈추는 함수를 모아 두었다가 다음 클릭 때 부른다(슬라이드를 바꾸면 새로 그리므로 저절로 멈춤)
   let loops = [];
   const stopLoops = () => { const l = loops; loops = []; for (const f of l) { try { f(); } catch { /* 무시 */ } } };
   function playEmph(x) {
     const n = x.n;
     const inf = x.repeat === 'indefinite' || x.repeat === 'untilClick';
-    const rep = inf ? 'infinite' : String(x.repeat || 1);
-    const dur = (x.dur || 500) + 'ms';
     if (x.kind === 'clr' || x.kind === 'fontClr') {
       const c = '#' + String(x.color || 'FF0000');
       const times = inf ? Infinity : Number(x.repeat) || 1;
@@ -114,19 +155,30 @@ export function startShow(deck, start, { onExit } = {}) {
       if (x.repeat === 'untilClick') loops.push(() => { for (const a of anims) a.cancel(); });
       return;
     }
-    n.classList.remove(...EMPH_CLS);
-    void n.offsetWidth;
-    if (x.kind === 'pulse') { n.classList.add('ps-anim-pulse'); n.style.animationIterationCount = inf ? 'infinite' : String(2 * (x.repeat || 1)); } else if (x.kind === 'spin') { n.classList.add('ps-anim-spin'); n.style.animationIterationCount = rep; } else if (x.kind === 'path') {
-      const k = { up: [0, -0.25], down: [0, 0.25], left: [-0.25, 0], right: [0.25, 0], arcUp: [0.25, 0, -0.15], arcDown: [0.25, 0, 0.15] }[x.dir] || [0, 0.25];
-      n.style.setProperty('--ps-mx', (k[0] * slideW).toFixed(1) + 'px');
-      n.style.setProperty('--ps-my', (k[1] * slideH).toFixed(1) + 'px');
-      // 38B: 호 경로는 가운데에서 bend 만큼(3차 곡선 꼭짓점 약 0.75배) 위나 아래로 솟는다
-      n.style.setProperty('--ps-mb', ((k[2] || 0) * 0.75 * slideH).toFixed(1) + 'px');
-      n.classList.add(k[2] != null ? 'ps-anim-arc' : 'ps-anim-path');
-      n.style.animationIterationCount = rep;
-    }
-    n.style.animationDuration = dur;
-    if (x.repeat === 'untilClick') loops.push(() => { n.classList.remove(...EMPH_CLS); n.style.animationIterationCount = ''; });
+    // 39B: 펄스, 회전, 이동은 Web Animations 로 따로 돌린다(translate, scale, rotate 속성을 composite add 로 겹침).
+    // 그래서 같은 개체에서 펄스가 도는 중에 이동 경로가 시작돼도 둘 다 계속된다
+    const iters = inf ? Infinity : Number(x.repeat) || 1;
+    const opt = (o) => ({ duration: x.dur || 500, composite: 'add', ...o });
+    let a = null;
+    try {
+      if (x.kind === 'pulse') {
+        const sc = x.scale || { x: 1.1, y: 1.1 };
+        a = n.animate([{ scale: '1 1' }, { scale: sc.x + ' ' + sc.y }], opt({ iterations: inf ? Infinity : 2 * iters, direction: 'alternate', easing: 'ease-in-out' }));
+      } else if (x.kind === 'spin') a = n.animate([{ rotate: '0deg' }, { rotate: '360deg' }], opt({ iterations: iters, easing: 'linear' }));
+      else if (x.kind === 'path') {
+        const k = { up: [0, -0.25], down: [0, 0.25], left: [-0.25, 0], right: [0.25, 0], arcUp: [0.25, 0, -0.15], arcDown: [0.25, 0, 0.15] }[x.dir] || [0, 0.25];
+        const mx = k[0] * slideW;
+        const my = k[1] * slideH;
+        // 38B: 호 경로는 가운데에서 bend 만큼(3차 곡선 꼭짓점 약 0.75배) 위나 아래로 솟는다
+        const mb = (k[2] || 0) * 0.75 * slideH;
+        const tr = (fx, fy) => (fx).toFixed(1) + 'px ' + (fy).toFixed(1) + 'px';
+        const kf = k[2] != null
+          ? [{ translate: tr(0, 0) }, { translate: tr(mx * 0.16, mb * 0.75) }, { translate: tr(mx * 0.5, mb) }, { translate: tr(mx * 0.84, mb * 0.75) }, { translate: tr(mx, my) }]
+          : [{ translate: tr(0, 0) }, { translate: tr(mx, my) }];
+        a = n.animate(kf, opt({ iterations: iters, fill: 'forwards', easing: k[2] != null ? 'linear' : 'ease-in-out' }));
+      }
+    } catch { a = null; /* Web Animations 를 못 쓰는 환경 */ }
+    if (a) { (n._psAnims || (n._psAnims = [])).push(a); if (x.repeat === 'untilClick') loops.push(() => a.cancel()); }
   }
   const ANIM_CLS = ['ps-anim-appear', 'ps-anim-fade', 'ps-anim-fly', 'ps-anim-fly-top', 'ps-anim-fly-left', 'ps-anim-fly-right', 'ps-anim-fadeOut'];
   function play(x) {

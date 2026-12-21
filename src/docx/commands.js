@@ -414,7 +414,9 @@ export function createCommands(ed, ctx) {
 
   function topBlock(node) {
     let e = node && node.nodeType === 1 ? node : node && node.parentElement;
-    while (e && e.parentElement !== body) e = e.parentElement;
+    // 39A: 쪽 보기의 구역 감싸개(div.dx-sect)는 건너뛰고 그 안의 블록을 돌려준다
+    const isTopPar = (p) => p === body || (p && p.tagName === 'DIV' && p.classList.contains('dx-sect'));
+    while (e && !isTopPar(e.parentElement)) e = e.parentElement;
     return e || null;
   }
   C.insertTable = (rows, cols) => {

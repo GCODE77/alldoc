@@ -12,7 +12,7 @@ import { formatSize } from '../common/fileio.js';
 import { convertPdfToHwpx, NOTICE_MESSAGE } from './pdf2hwpx.js';
 import { pageText, findAll, boxesOf, parsePageNo, MAX_HITS } from './pdffind.js';
 import { askText as askLine } from '../common/ui.js';
-import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect, screenAngle, previewMatrix } from './edit34.js';
+import { editableRuns, replaceItem, sniffImage, fitImage, wordsAsTextItems, IMAGE_ACCEPT, MAX_IMAGE_BYTES, displaySize, imageMatrix, toDisplay, fromDisplay, displayRect, screenAngle, previewMatrix, replaceText, inQuad, quadBox, REPLACE_LINE_HEIGHT } from './edit34.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -477,8 +477,11 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           node.style.cssText = `left:${d.X * s}px;top:${d.Y * s}px;width:${d.w * s}px;height:${d.h * s}px;background:#fff;outline:1px dashed #2563eb`;
           const span = el('span', { class: 'pdf-replace-mat-text' }, it.text);
           const [a, b, c, dd] = pm.m;
-          const lh = it.size * 1.2 * s;
-          span.style.cssText = `left:${(pm.X - d.X) * s}px;top:${(pm.Y - d.Y) * s}px;font-size:${it.size * s}px;line-height:${lh}px;margin-top:${-it.size * 0.95 * s}px;transform-origin:0 ${it.size * 0.95 * s}px;transform:matrix(${a},${b},${c},${dd},0,0)`;
+          // 39C: 여러 줄(기울어진, 거울 글)은 저장과 같은 줄 간격(REPLACE_LINE_HEIGHT)으로 글자 아래 방향에 쌓는다.
+          // 첫 줄 기준선은 38C 와 같은 자리(줄 높이 1.2 일 때 위에서 0.95)가 되게 늘어난 반 줄 간격만큼 더 올린다.
+          const lh = it.size * REPLACE_LINE_HEIGHT * s;
+          const base = it.size * (0.95 + (REPLACE_LINE_HEIGHT - 1.2) / 2) * s;
+          span.style.cssText = `left:${(pm.X - d.X) * s}px;top:${(pm.Y - d.Y) * s}px;font-size:${it.size * s}px;line-height:${lh}px;margin-top:${-base}px;transform-origin:0 ${base}px;transform:matrix(${a},${b},${c},${dd},0,0)`;
           node.appendChild(span);
           ensurePreviewFont();
         } else if (sa % 180) {
@@ -582,7 +585,8 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       if (tool === 'edittext') {
         const runs = await runsOf(i);
         const y = at.yTop;
-        const run = runs.find((r) => at.x >= r.cover[0] && at.x <= r.cover[2] && y >= r.cover[1] && y <= r.cover[3]);
+        // 39C: 기울어진, 거울 글은 경계 사각형이 아니라 실제 글 틀(평행사변형) 안을 눌렀는지 본다
+        const run = runs.find((r) => (r.quad ? inQuad(r.quad, at.x, y) : at.x >= r.cover[0] && at.x <= r.cover[2] && y >= r.cover[1] && y <= r.cover[3]));
         if (!run) {
           hint.textContent = t('그 자리에 고칠 수 있는 글이 없습니다. 파란 상자 안을 터치하세요.');
           return;
@@ -595,7 +599,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           ? t('저장할 때 옛 글을 PDF에서 지우고 새 글을 씁니다.')
           : t('이 글은 PDF 안에서 안전하게 지울 수 없어(글꼴, 묶음 그림 안 글 등) 흰 상자로 덮고 새 글을 씁니다. 옛 글은 PDF 안에 남습니다.');
         if (prev) {
-          prev.text = r.replace(/[\r\n]+/g, ' ');
+          prev.text = replaceText(run, r);
           prev.planned = planned;
           renderItems(i);
           changed();
@@ -647,7 +651,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     if (!runCache.has(i)) {
       let list = [];
       try {
-        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate, sideways: true, any: true });
+        list = editableRuns((await pageInfos[i].page.getTextContent()).items, { rot: pageInfos[i].rotate, sideways: true, any: true, mirror: true });
       } catch {
         list = [];
       }
@@ -665,7 +669,11 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     ov.querySelectorAll('.pdf-run-box').forEach((n) => n.remove());
     for (const r of runs) {
       const b = el('div', { class: 'pdf-run-box', 'aria-hidden': 'true' });
-      b.style.cssText = `position:absolute;${boxCss(i, r.cover)};border:1px solid rgba(37,99,235,.7);background:rgba(37,99,235,.08);pointer-events:none`;
+      // 39C: 기울어진, 거울 글은 글 기울기대로 돌리고 기울인 상자
+      const qb = r.quad ? quadBox(pageInfos[i].view, pageInfos[i].rotate, r.quad) : null;
+      const pos = qb ? `left:${qb.X * s}px;top:${qb.Y * s}px;width:${qb.w * s}px;height:${qb.h * s}px;transform-origin:0 0;transform:matrix(${qb.m.join(',')},0,0)` : boxCss(i, r.cover);
+      if (qb) b.classList.add('pdf-run-quad');
+      b.style.cssText = `position:absolute;${pos};border:1px solid rgba(37,99,235,.7);background:rgba(37,99,235,.08);pointer-events:none`;
       ov.insertBefore(b, ov.firstChild);
     }
   }
@@ -972,11 +980,13 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
       const layer = el('div', { class: 'pdf-find-layer', 'aria-hidden': 'true' });
       for (const [h, k] of list) {
         for (const b of h.boxes) {
-          const d = el('div', { class: 'pdf-find-box' + (k === hitPos ? ' on' : ''), 'data-hit': String(k) });
-          d.style.left = (b.l * 100).toFixed(3) + '%';
-          d.style.top = (b.t * 100).toFixed(3) + '%';
-          d.style.width = (b.w * 100).toFixed(3) + '%';
-          d.style.height = (b.h * 100).toFixed(3) + '%';
+          const d = el('div', { class: 'pdf-find-box' + (k === hitPos ? ' on' : '') + (b.q ? ' pdf-find-quad' : ''), 'data-hit': String(k) });
+          const g = b.q || b; // 39C: 기울어진, 거울 글은 글 기울기대로 돌린 상자
+          d.style.left = (g.l * 100).toFixed(3) + '%';
+          d.style.top = (g.t * 100).toFixed(3) + '%';
+          d.style.width = (g.w * 100).toFixed(3) + '%';
+          d.style.height = (g.h * 100).toFixed(3) + '%';
+          if (b.q) d.style.transform = `matrix(${b.q.m.map((v) => +v.toFixed(5)).join(',')},0,0)`;
           layer.appendChild(d);
         }
       }

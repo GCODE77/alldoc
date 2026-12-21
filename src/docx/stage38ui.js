@@ -43,14 +43,16 @@ export function installStage38(ed, C, ctx) {
     ctx.sync();
   };
 
-  // 좌우·상하 뒤집기(그룹 말고 모든 도형). 글은 뒤집지 않는다(워드와 같음)
-  C.canFlip = () => { const sp = sel(); return !!sp && !isGroup(sp); };
+  // 좌우·상하 뒤집기(모든 도형과 39A 부터 그룹). 글은 뒤집지 않는다(워드와 같음)
+  C.canFlip = () => !!sel();
   C.flipShape = (dir) => {
     const sp = sel();
-    if (!sp || isGroup(sp)) { ctx.toast(t('뒤집을 도형을 먼저 눌러 고르세요(그룹은 풀고 뒤집습니다).'), true); return; }
+    if (!sp) { ctx.toast(t('뒤집을 도형을 먼저 눌러 고르세요.'), true); return; }
     ed.checkpoint();
     const f = toggleFlip(sp.getAttribute('data-flip'), dir);
     setAttrs(sp, { 'data-flip': f || null });
+    // 39A: 그룹이면 안 도형을 거울 위치에 다시 그린다(안 도형의 저장 값은 그대로, 그룹 xfrm 에 flipH/flipV)
+    if (isGroup(sp)) for (const c of sp.children) if (c.hasAttribute('data-shp')) setAttrs(c, { 'data-gf': f || null });
     ed.changed();
     ctx.sync();
   };

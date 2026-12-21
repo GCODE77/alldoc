@@ -47,7 +47,7 @@ export function createAnimPane(E) {
       const tag = f.cls === 'exit' ? t('끝내기') : f.cls === 'entr' ? t('나타내기') : f.cls === 'emph' ? t('강조') : f.cls === 'path' ? t('이동 경로') : t('기타');
       const what = f.kind === 'fly' ? t('날아오기') + ' · ' + t((FLY_DIRS.find((d) => d.key === f.dir) || FLY_DIRS[0]).label)
         : f.kind === 'path' ? t((PATH_DIRS.find((d) => d.key === f.dir) || PATH_DIRS[0]).label) : t(kindLabel(f.kind));
-      top.textContent = (i + 1) + '. ' + E.shapeLabel(f.spid) + (f.para != null ? ' · ' + t('문단 {n}', { n: f.para + 1 }) : '') + ' · ' + tag + ' ' + what;
+      top.textContent = (i + 1) + '. ' + E.shapeLabel(f.spid) + (f.para != null ? ' · ' + t('문단 {n}', { n: f.para + 1 }) : '') + (f.chars ? ' · ' + t('글자 {a}~{b}', { a: f.chars.st + 1, b: f.chars.end + 1 }) : '') + (f.kind === 'pulse' && f.scale ? ' ' + Math.round(f.scale.x * 100) + '%' : '') + ' · ' + tag + ' ' + what;
       top.title = t('이 효과의 개체를 고릅니다');
       top.addEventListener('click', () => E.selectShape(f.spid));
       const row = h('div', 'ps-ap-row');
@@ -99,7 +99,7 @@ export function createAnimPane(E) {
         row.append(selectOf(t('반복'), ro, f.repeat, (v) => E.setEffectProps(i, { repeat: REPEAT_LOOPS.some((l) => l.key === v) ? v : Number(v) })));
       }
       // 38B: 글 개체의 문단별 효과
-      if (f.kind && (f.para != null || (E.canByPara && E.canByPara(f.spid)))) {
+      if (f.kind && !f.chars && (f.para != null || (E.canByPara && E.canByPara(f.spid)))) {
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.checked = f.para != null;

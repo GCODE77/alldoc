@@ -5,6 +5,7 @@ import { shapeAttrs, shapeCss, normRot, makeGroup, splitGroup } from './shapes.j
 import { dialog } from './commands.js';
 import { parseXml } from '../mindmap/xmlmini.js';
 import { t } from '../common/i18n.js';
+import { planPages } from './paginate.js';
 
 const TWIPS_PX = 15;
 
@@ -77,7 +78,8 @@ export function installStage36(ed, C, ctx) {
     });
     const wasMulti = page.classList.contains('dx-multisect');
     page.classList.remove('dx-multisect');
-    if (list.length > 1 && ed.mode === 'page') {
+    if (ed.mode === 'page') {
+      // 39A: 구역이 하나여도 쪽 보기에서는 감싸서 실제 쪽 높이로 나눠 그린다(paginate)
       // 38A: 쪽 보기에서 구역이 둘 이상이면 구역마다 자기 용지 크기·방향·여백으로 따로 그린다.
       // 이어서(continuous)·다음 단부터 구역은 앞 구역과 같은 쪽에 이어 붙인다(쪽 크기는 그 쪽 첫 구역 것)
       body.style.columnCount = ''; body.style.columnGap = ''; body.style.columnRule = '';
@@ -132,11 +134,80 @@ export function installStage36(ed, C, ctx) {
     if (!page.classList.contains('dx-multisect')) { sheets = []; if (wasMulti) origApply(); }
     if (keepSel) { try { s.setBaseAndExtent(...keepSel); } catch { /* 무시 */ } }
     lastKey = keyOf();
+    paginate();
     markBlanks();
     if (ed.mirrorSoon) ed.mirrorSoon();
   }
   ed.afterSect = layout;
-  // 38A: 짝수/홀수 쪽부터 구역 앞에 워드가 넣는 빈 쪽 표시. 쪽 수는 화면 높이로 어림한다(실제 쪽 나눔은 미확인)
+  // 39A: 쪽 묶음마다 블록을 실제 쪽 높이로 나눠, 쪽 경계에 걸친 블록을 다음 쪽 글 영역으로 밀고(화면 전용 CSS 규칙),
+  // 흰 쪽을 쪽 높이마다 끊어 그린다. 저장 내용은 바뀌지 않는다(dxpi/dxpw 는 data- 가 아니라 저장되지 않음)
+  const GAP = 18;
+  const pgCss = document.createElement('style');
+  ed.host.appendChild(pgCss);
+  const px = (v) => Math.round(v * 100) / 100;
+  function paginate() {
+    for (const e of body.querySelectorAll('[dxpi]')) e.removeAttribute('dxpi');
+    for (const e of body.querySelectorAll('[dxpw]')) e.removeAttribute('dxpw');
+    pgCss.textContent = '';
+    if (ed.mode !== 'page' || !page.classList.contains('dx-multisect')) return;
+    const rules = [];
+    let bi = 0;
+    let wi = 0;
+    for (const g of sheets) {
+      g.pages = null;
+      if (!g.wraps.length) continue;
+      // 다단 구역이 든 쪽 묶음은 블록 위치로 쪽을 나눌 수 없어 높이로 어림한다
+      if (g.wraps.some((w) => w.style.columnCount)) continue;
+      const H = g.pg.h / TWIPS_PX;
+      const T = g.pg.top / TWIPS_PX;
+      const B = g.pg.bottom / TWIPS_PX;
+      const w0 = g.wraps[0];
+      const ww = w0.getBoundingClientRect().width;
+      if (!(ww > 0)) continue; // 숨은 탭: 잴 수 없다
+      const scale = ww / (g.pg.w / TWIPS_PX);
+      const els = [];
+      for (const w of g.wraps) for (const e of w.children) els.push(e);
+      const base = [];
+      for (const e of els) {
+        const cs = getComputedStyle(e);
+        base.push(e.tagName === 'P' ? ['padding-top', parseFloat(cs.paddingTop) || 0] : ['margin-top', parseFloat(cs.marginTop) || 0]);
+      }
+      const total = els.map(() => 0);
+      const mine = () => els.map((e, i) => {
+        if (!(total[i] > 0)) return null;
+        if (!e.hasAttribute('dxpi')) e.setAttribute('dxpi', String(bi++));
+        return '.dx-body [dxpi="' + e.getAttribute('dxpi') + '"]{' + base[i][0] + ':' + px(base[i][1] + total[i]) + 'px !important}';
+      }).filter(Boolean);
+      // 밀면 여백 겹침(margin collapse) 때문에 조금 어긋날 수 있어 다시 재고 고친다(최대 3번)
+      for (let pass = 0; pass < 3; pass++) {
+        pgCss.textContent = rules.concat(mine()).join('\n');
+        const top0 = w0.getBoundingClientRect().top;
+        const pos = els.map((e) => { const r = e.getBoundingClientRect(); return { top: (r.top - top0) / scale, bottom: (r.bottom - top0) / scale }; });
+        const plan = planPages(pos, { H, T, B, gap: GAP });
+        if (!plan.push.some((d) => d > 0.5)) break;
+        plan.push.forEach((d, k) => { total[k] += d; });
+      }
+      rules.push(...mine());
+      pgCss.textContent = rules.join('\n');
+      const pitch = H + GAP;
+      const top0 = w0.getBoundingClientRect().top;
+      let end = 0;
+      for (const e of els) end = Math.max(end, (e.getBoundingClientRect().bottom - top0) / scale);
+      g.pages = Math.max(1, Math.floor(Math.max(0, end + B - 1) / pitch) + 1);
+      const height = g.pages * pitch - GAP;
+      g.wraps.forEach((w) => {
+        const off = (w.getBoundingClientRect().top - top0) / scale;
+        const id = String(wi++);
+        w.setAttribute('dxpw', id);
+        const last = w === g.wraps[g.wraps.length - 1];
+        rules.push('.dx-page.dx-multisect .dx-body > [dxpw="' + id + '"]{background:linear-gradient(to bottom,#fff ' + px(H) + 'px,#c3c8d2 ' + px(H) + 'px) 0 ' + px(-off) + 'px / 100% ' + px(pitch) + 'px repeat-y !important' + (g.pages > 1 ? ';box-shadow:none !important' : '') + (last ? ';min-height:' + px(Math.max(0, height - off)) + 'px !important' : '') + '}');
+      });
+      pgCss.textContent = rules.join('\n');
+    }
+    pgCss.textContent = rules.join('\n');
+  }
+  ed.paginate = () => { paginate(); markBlanks(); };
+  // 38A: 짝수/홀수 쪽부터 구역 앞에 워드가 넣는 빈 쪽 표시. 39A: 쪽 수는 paginate 가 나눈 실제 쪽 수(다단 묶음만 높이로 어림)
   let sheets = [];
   function markBlanks() {
     let pc = 0;
@@ -147,7 +218,7 @@ export function installStage36(ed, C, ctx) {
       const usable = Math.max(1, (g.pg.h - g.pg.top - g.pg.bottom) / TWIPS_PX);
       const pads = (g.pg.top + g.pg.bottom) / TWIPS_PX;
       const hgt = g.wraps.reduce((a, w) => a + w.offsetHeight, 0) / (scale || 1);
-      const pages = Math.max(1, Math.ceil((hgt - pads - 1) / usable));
+      const pages = g.pages || Math.max(1, Math.ceil((hgt - pads - 1) / usable));
       let blank = false;
       if (pc > 0 && (g.type === 'evenPage' || g.type === 'oddPage')) {
         const start = pc + 1;
@@ -155,15 +226,17 @@ export function installStage36(ed, C, ctx) {
       }
       if (blank) {
         pc += 1;
-        w0.setAttribute('dxblank', t('빈 쪽 {n}쪽: 이 구역은 {kind} 시작하므로 워드가 인쇄할 때 빈 쪽을 넣습니다(쪽 수는 화면으로 어림)', { n: pc, kind: g.type === 'evenPage' ? t('짝수 쪽부터') : t('홀수 쪽부터') }));
+        w0.setAttribute('dxblank', t('빈 쪽 {n}쪽: 이 구역은 {kind} 시작하므로 워드가 인쇄할 때 빈 쪽을 넣습니다(쪽 수는 화면 쪽 나눔 기준)', { n: pc, kind: g.type === 'evenPage' ? t('짝수 쪽부터') : t('홀수 쪽부터') }));
       } else w0.removeAttribute('dxblank');
       pc += pages;
     }
+    ed.pageCount = sheets.length ? pc : 0; // 39A: 쪽 보기 화면의 쪽 수(빈 쪽 포함), 상태 막대에 쓴다
   }
   ed.markBlanks = markBlanks;
   let bTimer = 0;
-  const blanksSoon = () => { if (!sheets.length) return; clearTimeout(bTimer); bTimer = setTimeout(markBlanks, 500); };
+  const blanksSoon = () => { if (!sheets.length) return; clearTimeout(bTimer); bTimer = setTimeout(() => { if (!ed.disposed) { paginate(); markBlanks(); } }, 500); };
   on(body, 'input', blanksSoon);
+  on(body, 'load', blanksSoon, true); // 그림이 늦게 읽혀 높이가 바뀌면 다시 나눈다
   const origApply = ed.applyPage;
   ed.applyPage = () => { origApply(); layout(); };
   let lTimer = 0;

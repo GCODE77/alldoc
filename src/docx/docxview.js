@@ -8,6 +8,7 @@ import { installStage35 } from './stage35ui.js';
 import { installStage36 } from './stage36ui.js';
 import { installStage37 } from './stage37ui.js';
 import { installStage38 } from './stage38ui.js';
+import { installStage39 } from './stage39ui.js';
 import { textStats } from './wordcount.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm } from '../common/ui.js';
@@ -78,7 +79,7 @@ export async function mountDocx(container, hooks) {
     if (!ed) return;
     const s = ed.stats;
     const bits = [];
-    if (s) bits.push(t('단어 {n}', { n: s.words }), t('글자 {n}', { n: s.charsWithSpaces }), t('약 {n}쪽', { n: s.pages }));
+    if (s) bits.push(t('단어 {n}', { n: s.words }), t('글자 {n}', { n: s.charsWithSpaces }), t('약 {n}쪽', { n: ed.mode === 'page' && ed.pageCount ? ed.pageCount : s.pages }));
     bits.push(Math.round(ed.zoom * 100) + '%', ed.mode === 'page' ? t('쪽 보기') : t('웹 보기'));
     status.textContent = bits.join(' | ');
   }
@@ -97,6 +98,8 @@ export async function mountDocx(container, hooks) {
   const undo36 = installStage36(ed, C, { toast: (m, isErr) => (toast ? toast(m, isErr) : undefined), sync, dirty });
   const undo37 = installStage37(ed, C, { toast: (m, isErr) => (toast ? toast(m, isErr) : undefined), sync, dirty });
   const undo38 = installStage38(ed, C, { toast: (m, isErr) => (toast ? toast(m, isErr) : undefined), sync, dirty });
+  const undo39 = installStage39(ed);
+  requestAnimationFrame(() => { if (!ed.disposed && ed.paginate) ed.paginate(); });
   // 좁은 화면은 웹 보기로 시작한다(쪽 폭이 화면보다 넓어 가로로 밀리는 것을 막는다)
   if (window.innerWidth < 700) ed.setMode('web');
   ed.fit();
@@ -172,7 +175,7 @@ export async function mountDocx(container, hooks) {
     getState() {
       return { paras: ed.body.querySelectorAll('p').length, openMs, dirty: ed.canUndo() };
     },
-    onShow() { ed.fit(); updateStatus(); },
+    onShow() { ed.fit(); if (ed.paginate) ed.paginate(); updateStatus(); },
     onHide() { ed.checkpoint(); },
     dispose() {
       disposed = true;
@@ -180,6 +183,7 @@ export async function mountDocx(container, hooks) {
       undo36();
       undo37();
       undo38();
+      undo39();
       undo35();
       ed.dispose();
       pkg.dispose();

@@ -752,3 +752,9 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .ps-anim-arc { animation: psAnimArc 2s linear forwards; }
 @keyframes psAnimArc { 0% { translate: 0 0; } 25% { translate: calc(var(--ps-mx, 0px) * 0.16) calc(var(--ps-mb, 0px) * 0.75); } 50% { translate: calc(var(--ps-mx, 0px) * 0.5) var(--ps-mb, 0px); } 75% { translate: calc(var(--ps-mx, 0px) * 0.84) calc(var(--ps-mb, 0px) * 0.75); } 100% { translate: var(--ps-mx, 0px) var(--ps-my, 0px); } }
 .ps-ap-chk { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+
+/* 39B: PPT 글자 범위 효과 쇼 미리보기(감싼 글자만 움직이도록 inline-block) */
+.ps-chr { display: inline-block; white-space: pre-wrap; }
+
+/* 39C PDF: 기울어진, 거울 글의 찾기 상자는 왼쪽 위 모서리를 축으로 돌리고 기울인다 */
+.pdf-find-box.pdf-find-quad { transform-origin: 0 0; border-radius: 0; }

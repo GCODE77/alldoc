@@ -89,17 +89,19 @@ export function createEditor(host, pkg, opts) {
   function applyZoom() {
     let z = ed.zoom;
     if (ed.fitWidth && ed.mode === 'page') {
-      const pw = pkg.getPage().w / TWIPS_PX + 24;
+      const pw = rulerPage().w / TWIPS_PX + 24;
       z = Math.max(0.3, Math.min(2, (scroller.clientWidth || pw) / pw));
       ed.zoom = z;
     }
     zoomBox.style.zoom = String(z);
     onState && onState();
   }
+  // 39A: 자 막대와 너비 맞춤은 커서가 있는 구역의 쪽 크기를 쓴다(ed.curPage 는 stage39ui 가 단다)
+  const rulerPage = () => { try { return (ed.curPage && ed.curPage()) || pkg.getPage(); } catch { return pkg.getPage(); } };
   function renderRuler() {
     ruler.replaceChildren();
     if (ed.mode !== 'page') return;
-    const p = pkg.getPage();
+    const p = rulerPage();
     const wpx = p.w / TWIPS_PX;
     ruler.style.width = wpx + 'px';
     const mL = el('div', 'dx-rl-margin');
@@ -116,6 +118,8 @@ export function createEditor(host, pkg, opts) {
     }
   }
   ed.applyPage = applyPage;
+  ed.renderRuler = renderRuler;
+  ed.applyZoom = applyZoom;
   ed.setZoom = (z) => { ed.fitWidth = false; ed.zoom = Math.min(4, Math.max(0.25, z)); applyZoom(); };
   ed.setFitWidth = () => { ed.fitWidth = true; applyZoom(); };
   ed.setMode = (m) => { ed.mode = m === 'web' ? 'web' : 'page'; applyPage(); };

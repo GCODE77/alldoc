@@ -156,7 +156,9 @@ export function parseGroupRun(run) {
   const gp = kid(g, 'wpg:grpSpPr');
   const gx = gp && kid(gp, 'a:xfrm');
   const grot = gx ? Number(getAttr(gx, 'rot') || 0) : NaN;
-  if (!gx || !Number.isFinite(grot) || isOn(getAttr(gx, 'flipH')) || isOn(getAttr(gx, 'flipV'))) return null;
+  if (!gx || !Number.isFinite(grot)) return null;
+  // 39A: 그룹 자체 뒤집기(flipH/flipV)도 읽는다. 화면에서는 안 도형에 data-gf 로 알려 거울 위치에 그린다
+  const gflip = (isOn(getAttr(gx, 'flipH')) ? 'h' : '') + (isOn(getAttr(gx, 'flipV')) ? 'v' : '');
   const ext = kid(gx, 'a:ext');
   const chOff = kid(gx, 'a:chOff');
   const chExt = kid(gx, 'a:chExt');
@@ -184,6 +186,7 @@ export function parseGroupRun(run) {
   const a = ordered({ ...box, 'data-shp': 'group', 'data-fill': '', 'data-line': '', 'data-txt': '' });
   const gr = normRot(grot / 60000);
   if (gr) a['data-rot'] = String(gr);
+  if (gflip) { a['data-flip'] = gflip; for (const k of kids) k['data-gf'] = gflip; }
   a['data-sh0'] = groupSig(a, kids);
   return { a, kids };
 }
@@ -239,6 +242,19 @@ export function ringClip(kind, w, h, flip, d = 1.5) {
 
 // 화면용 CSS(dom.js cleanStyle 을 통과하는 글자만 쓴다)
 export function shapeCss(a) {
+  // 39A: 뒤집힌 그룹 안 도형은 거울 위치(right/bottom 기준)에 뒤집기를 합쳐 그린다(저장 값은 그대로)
+  if (a['data-mode'] === 'g' && /^[hv]+$/.test(a['data-gf'] || '')) {
+    const gf = a['data-gf'];
+    const b = { ...a, 'data-gf': '' };
+    let f = String(a['data-flip'] || '');
+    for (const d of ['h', 'v']) if (gf.includes(d)) f = (f.includes('h') !== (d === 'h') ? 'h' : '') + (f.includes('v') !== (d === 'v') ? 'v' : '');
+    b['data-flip'] = f;
+    if ((gf === 'h' || gf === 'v') && normRot(a['data-rot'])) b['data-rot'] = String(normRot(-normRot(a['data-rot'])));
+    let css = shapeCss(b);
+    if (gf.includes('h')) css = css.replace(/(^|;)left:/, '$1right:');
+    if (gf.includes('v')) css = css.replace(/(^|;)top:/, '$1bottom:');
+    return css;
+  }
   const k = a['data-shp'];
   const s = [];
   const rot = normRot(a['data-rot']);
@@ -356,7 +372,7 @@ export function groupRunXml(a, kids, raw, nextId) {
     const [kx, ky] = extOf(k, isLine);
     inner += wspXml(k, Math.round(num(k['data-x'], 0) * EMU_PX), Math.round(num(k['data-y'], 0) * EMU_PX), kx, ky, { id: nextId() });
   }
-  const graphic = '<a:graphic xmlns:a="' + NS_A + '"><a:graphicData uri="' + NS_WPG + '"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm' + (normRot(a['data-rot']) ? ' rot="' + normRot(a['data-rot']) * 60000 + '"' : '') + '><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/><a:chOff x="0" y="0"/><a:chExt cx="' + cx + '" cy="' + cy + '"/></a:xfrm></wpg:grpSpPr>' + inner + '</wpg:wgp></a:graphicData></a:graphic>';
+  const graphic = '<a:graphic xmlns:a="' + NS_A + '"><a:graphicData uri="' + NS_WPG + '"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm' + (normRot(a['data-rot']) ? ' rot="' + normRot(a['data-rot']) * 60000 + '"' : '') + (String(a['data-flip'] || '').includes('h') ? ' flipH="1"' : '') + (String(a['data-flip'] || '').includes('v') ? ' flipV="1"' : '') + '><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/><a:chOff x="0" y="0"/><a:chExt cx="' + cx + '" cy="' + cy + '"/></a:xfrm></wpg:grpSpPr>' + inner + '</wpg:wgp></a:graphicData></a:graphic>';
   return '<w:r><mc:AlternateContent xmlns:mc="' + NS_MC + '" xmlns:wps="' + NS_WPS + '" xmlns:wpg="' + NS_WPG + '">' +
     '<mc:Choice Requires="wpg"><w:drawing xmlns:wp="' + NS_WP + '">' + anchorXml({ ...a, 'data-mode': 'a' }, id, NAMES.group + ' ' + id, cx, cy, graphic) + '</w:drawing></mc:Choice></mc:AlternateContent></w:r>';
 }
@@ -394,6 +410,7 @@ export function scaleKids(kids, sx, sy) {
 
 // 그룹 풀기: 그룹 안 도형 -> 그룹과 같은 기준의 낱 도형 속성. 회전한 그룹이면 도형 가운데를 그룹 가운데 기준으로 돌리고 각도를 더한다
 export function splitGroup(g, kids) {
+  kids = bakeGroupFlip(g, kids);
   const gr = normRot(g['data-rot']);
   const rad = gr * Math.PI / 180;
   const gcx = num(g['data-w'], 0) / 2;
@@ -418,6 +435,26 @@ export function splitGroup(g, kids) {
     a['data-mode'] = 'a';
     if (g['data-rh']) { a['data-rh'] = g['data-rh']; a['data-rv'] = g['data-rv']; }
     return a;
+  });
+}
+
+// 39A: 그룹 뒤집기를 안 도형에 녹인다(그룹 풀기 전에): 위치는 거울, 뒤집기는 합치고, 한 방향만 뒤집으면 회전 방향도 바뀐다
+export function bakeGroupFlip(g, kids) {
+  const gf = String(g['data-flip'] || '');
+  if (!/^[hv]+$/.test(gf)) return kids.map((k) => { const o = { ...k }; delete o['data-gf']; return o; });
+  const gw = num(g['data-w'], 0);
+  const gh = num(g['data-h'], 0);
+  return kids.map((k) => {
+    const o = { ...k };
+    delete o['data-gf'];
+    const kw = num(k['data-w'], 0);
+    const kh = num(k['data-h'], 0);
+    let f = String(k['data-flip'] || '');
+    if (gf.includes('h')) { o['data-x'] = String(Math.round(gw - num(k['data-x'], 0) - kw)); f = (f.includes('h') ? '' : 'h') + (f.includes('v') ? 'v' : ''); }
+    if (gf.includes('v')) { o['data-y'] = String(Math.round(gh - num(k['data-y'], 0) - kh)); f = (f.includes('h') ? 'h' : '') + (f.includes('v') ? '' : 'v'); }
+    if (f) o['data-flip'] = f; else delete o['data-flip'];
+    if ((gf === 'h' || gf === 'v') && normRot(k['data-rot'])) o['data-rot'] = String(normRot(-normRot(k['data-rot'])));
+    return o;
   });
 }
 
