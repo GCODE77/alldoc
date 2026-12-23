@@ -346,11 +346,9 @@ test('lossy 문구와 병합, 날짜 서식 판별', () => {
 });
 
 // ---------- 번들/라이선스 보호 ----------
-test('가져온 Univer 구성 도우미에는 출처와 Apache-2.0 머리말이 있다', () => {
-  const src = fs.readFileSync('src/xlsx/univer/createuniver.js', 'utf8');
-  assert.match(src, /Mainfunc, Inc\./);
-  assert.match(src, /Apache License, Version 2\.0/);
-  assert.match(src, /ieumoffice/);
+test('다른 프로젝트에서 옮긴 코드는 씽크와이즈 읽기 하나이고, 그 파일에는 출처 머리말이 있다', () => {
+  const files = fs.readdirSync('src', { recursive: true }).map((f) => 'src/' + String(f).replace(/\\/g, '/')).filter((f) => f.endsWith('.js') && !f.includes('/locales/') && !f.includes('/licenses/'));
+  assert.deepEqual(files.filter((f) => /Mainfunc/.test(fs.readFileSync(f, 'utf8'))), ['src/mindmap/thinkwise.js']);
 });
 test('presets 메타 패키지와 독점 패키지가 설치/의존성에 없다', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));

@@ -8,7 +8,7 @@ import { parseXml, getAttr, localName, elChildren } from '../src/mindmap/xmlmini
 import { parseTxBody, rebuild, commit, applyRunProps, setParaProp, paraText, allRange, readRPr, modelText, newTxBody } from '../src/pptx/text.js';
 import { topShapes, effectiveXfrm, setXfrm, addTextBox, addShape, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, exportShape, importShape, phOf, shapeKind, treeOf, nextShapeId, shapeId } from '../src/pptx/shapes.js';
 import { presetPath, colorOf, parseTheme, INSERT_SHAPES } from '../src/pptx/dml.js';
-import { matchSlideSizePreset, presetSize, computeSnap, lengthToEmu } from '../src/pptx/slidesize.js';
+import { matchSlideSizePreset, presetSize, computeSnap } from '../src/pptx/slidesize.js';
 import { showOrder } from '../src/pptx/show.js';
 import { buildRibbon } from '../src/pptx/ribbonspec.js';
 import { resolveRibbon, validItem } from '../src/ribbon/ribboncore.js';
@@ -256,7 +256,6 @@ test('슬라이드 크기: 4:3 으로 바꾸면 크기 속성과 개체가 비�
   const r = await openDeck(await d.save());
   assert.deepEqual(r.size, s);
   assert.equal(matchSlideSizePreset(r.size), '4:3');
-  assert.equal(lengthToEmu('25.4', 'mm'), 914400);
 });
 
 test('배경 색과 레이아웃 바꾸기', async () => {

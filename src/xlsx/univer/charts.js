@@ -3,16 +3,19 @@
 import { ICommandService } from '@univerjs/core';
 import { createElement, useEffect, useRef } from 'react';
 import { IDrawingManagerService, ISheetDrawingService, InsertSheetDrawingCommand, RemoveSheetDrawingCommand } from '@univerjs/preset-sheets-drawing';
+import { drawShape } from '../chart/shapedraw.js';
 import { drawChart } from '../chart/chartdraw.js';
 import { readData, shiftRef } from '../chart/chartxml.js';
 
 export const CHART_KEY = 'AllDocChart';
+export const SHAPE_KEY = 'AllDocShape';
 const MOVES = {
   'sheet.mutation.insert-row': ['r', 1], 'sheet.mutation.remove-rows': ['r', -1],
   'sheet.mutation.insert-col': ['c', 1], 'sheet.mutation.remove-col': ['c', -1],
 };
 
 export function attachCharts({ univer, univerAPI, workbook }) {
+  const onShape = { fn: null }; // 도형을 두 번 누르면 부른다
   const onEdit = { fn: null }; // 차트를 두 번 누르면 부른다
   const inj = univer.__getInjector();
   const stores = [inj.get(IDrawingManagerService), inj.get(ISheetDrawingService)];
@@ -31,9 +34,17 @@ export function attachCharts({ univer, univerAPI, workbook }) {
     const all = stores[1].getDrawingDataForUnit(unitId) || {};
     return Object.entries(all).flatMap(([sid, s]) => ((s && s.order) || Object.keys((s && s.data) || {})).map((id) => s.data[id]).filter((d) => d && d.drawingType === 0).map((d) => ({ sid, drawing: d })));
   }
+  // 도형과 글상자(49단계)
+  function shapes() {
+    const all = stores[1].getDrawingDataForUnit(unitId) || {};
+    return Object.entries(all).flatMap(([sid, s]) => ((s && s.order) || Object.keys((s && s.data) || {})).map((id) => s.data[id]).filter((d) => d && d.componentKey === SHAPE_KEY && d.data && d.data.shape).map((d) => ({ sid, drawing: d })));
+  }
   function specs() {
     const out = new Set();
-    for (const st of stores) for (const s of Object.values(st.getDrawingDataForUnit(unitId) || {})) for (const d of Object.values((s && s.data) || {})) if (d && d.data && d.data.spec) out.add(d.data.spec);
+    for (const st of stores) for (const s of Object.values(st.getDrawingDataForUnit(unitId) || {})) for (const d of Object.values((s && s.data) || {})) {
+      if (d && d.data && d.data.spec) out.add(d.data.spec);
+      else if (d && d.data && d.data.shape && d.data.shape.cell) out.add(d.data.shape.cell); // 칸에 이어진 글상자(55단계)
+    }
     return out;
   }
   const cellOf = (sid, r, c) => {
@@ -64,8 +75,39 @@ export function attachCharts({ univer, univerAPI, workbook }) {
     }, [floatDomId]);
     return createElement('div', { ref: box, className: 'sv-chart', onDoubleClick: () => { if (onEdit.fn) onEdit.fn(floatDomId); } });
   }
+  function Shape({ floatDomId }) {
+    const box = useRef(null);
+    useEffect(() => {
+      let tries = 0;
+      const paint = () => {
+        const it = shapes().find((x) => x.drawing.drawingId === floatDomId);
+        const host = box.current;
+        const outer = host && host.parentElement && host.parentElement.parentElement;
+        if (!it || !outer) return;
+        if (!outer.clientWidth && !outer.clientHeight) { if (tries++ < 20) setTimeout(paint, 100); return; }
+        // 돌린 도형과 선은 자리 밖으로 나가므로 자르지 않는다. 스크롤로 머리글에 걸린 동안만 자른다
+        const cut = outer.clientWidth < host.clientWidth || outer.clientHeight < host.clientHeight;
+        for (const e of [outer, host.parentElement]) e.style.overflow = cut ? 'hidden' : 'visible';
+        const { width, height } = it.drawing.transform;
+        const pic = drawShape(it.drawing.data.shape, width, height);
+        const layer = document.createElement('div');
+        Object.assign(layer.style, { position: 'absolute', left: '0', top: '0', width: '0', height: '0', transformOrigin: '0 0', transform: 'scale(' + workbook.getActiveSheet().getZoom() + ')' });
+        layer.append(pic);
+        host.replaceChildren(layer);
+      };
+      paint();
+      const ro = new ResizeObserver(paint);
+      ro.observe(box.current);
+      if (box.current.parentElement?.parentElement) ro.observe(box.current.parentElement.parentElement);
+      return () => ro.disconnect();
+    }, [floatDomId]);
+    return createElement('div', { ref: box, className: 'sv-shape', onDoubleClick: () => { if (onShape.fn) onShape.fn(floatDomId); }, style: { position: 'relative', width: '100%', height: '100%' } });
+  }
+  univerAPI.registerComponent(SHAPE_KEY, Shape);
   univerAPI.registerComponent(CHART_KEY, Chart);
   univerAPI.registerComponent('AllDocChartIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }, createElement('path', { d: 'M2 2v12h12M5 11V8M8.5 11V4M12 11V6.5' })));
+
+  univerAPI.registerComponent('AllDocShapeIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round' }, createElement('path', { d: 'M2 2h7v7H2zM14 10.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0' })));
 
   // 지운 줄에 걸쳐 있던 주소는 되돌릴 때 그대로 살아나야 하므로 지우기 전 주소를 적어 둔다
   const log = [];
@@ -101,8 +143,27 @@ export function attachCharts({ univer, univerAPI, workbook }) {
   return {
     list,
     images,
+    shapes,
     onEdit,
+    onShape,
+    // 도형을 같은 자리에서 바꾼다(50단계). 부르는 쪽이 batch 로 묶는다
+    async replaceShape({ sid, drawing }, shape, step) {
+      const { transform, sheetTransform, axisAlignSheetTransform, drawingId } = drawing;
+      if (!(await this.remove({ sid, id: drawingId }))) return false;
+      step();
+      const id = 'shape' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      return univerAPI.executeCommand(InsertSheetDrawingCommand.id, { unitId, drawings: [{ unitId, subUnitId: sid, drawingId: id, drawingType: 8, componentKey: SHAPE_KEY, allowTransform: true, data: { shape }, transform, sheetTransform, axisAlignSheetTransform }] });
+    },
     cellOf,
+    // 52단계: 새 도형. rest: shapeDrawing 이 준 자리와 data
+    insertShape(sid, rest) {
+      const drawingId = 'shape' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      return univerAPI.executeCommand(InsertSheetDrawingCommand.id, { unitId, drawings: [{ unitId, subUnitId: sid, drawingId, drawingType: 8, componentKey: SHAPE_KEY, allowTransform: true, ...rest }] });
+    },
+    focusedShape() {
+      const ids = new Set(stores[0].getFocusDrawings().map((d) => d.drawingId));
+      return shapes().find((x) => ids.has(x.drawing.drawingId)) || null;
+    },
     // place: placeOf / placeAt 이 준 자리
     insert(sid, spec, place) {
       const drawingId = 'chart' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -113,10 +174,11 @@ export function attachCharts({ univer, univerAPI, workbook }) {
       const ids = new Set(stores[0].getFocusDrawings().map((d) => d.drawingId));
       return list().find((x) => ids.has(x.id)) || null;
     },
+    remove: (it) => univerAPI.executeCommand(RemoveSheetDrawingCommand.id, { unitId, drawings: [{ unitId, subUnitId: it.sid, drawingId: it.id, drawingType: 8 }] }),
     // 같은 자리에 새 spec 으로 바꿔 넣는다. 부르는 쪽이 batch 로 묶는다
     async replace(it, spec, step) {
       const { transform, sheetTransform, axisAlignSheetTransform } = it.drawing;
-      if (!(await univerAPI.executeCommand(RemoveSheetDrawingCommand.id, { unitId, drawings: [{ unitId, subUnitId: it.sid, drawingId: it.id, drawingType: 8 }] }))) return false;
+      if (!(await this.remove(it))) return false;
       step();
       return this.insert(it.sid, spec, { transform, sheetTransform, axisAlignSheetTransform });
     },

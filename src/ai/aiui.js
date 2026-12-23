@@ -2,7 +2,7 @@
 // 문서 글은 사용자가 확인을 눌러야만 Anthropic 으로 간다. 키는 화면에 다시 보여 주지 않고 로그에도 남기지 않는다.
 import { AiError, MODELS, MAX_TOKENS, MAX_REFS, PROVIDERS, providerOf, buildCopyPrompt, createAiStore, createEditSession, diffLines, isTextEditable, listModels, runAi, scrub } from './aicore.js';
 import { mountCopyBox, mountWrite } from './aiwrite.js';
-import { CELL_SYSTEM, SHEET_SYSTEM, cellLines, fromRef, parseCellAnswer, toRef } from './celledit.js';
+import { CELL_SYSTEM, SHEET_SYSTEM, cellLines, chartLines, fromRef, parseCellAnswer, toRef } from './celledit.js';
 import { typeName } from '../xlsx/chart/chartdialog.js';
 import { FRONT_SYSTEM, PARA_SYSTEM, SLIDE_SYSTEM, numberParas, parseParaAnswer, slideLines } from './paraedit.js';
 import { finishLogin, readCallback, startLogin } from './orlogin.js';
@@ -45,7 +45,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       const snap = v.aiCells();
       const old = (ref) => { const x = snap.cells.get(ref); return x ? x.text : ''; };
       return {
-        text: snap.cells.size ? (snap.name ? '(시트 이름: ' + snap.name + ')\n' : '') + cellLines(snap) : '',
+        text: snap.cells.size ? (snap.name ? '(시트 이름: ' + snap.name + ')\n' : '') + cellLines(snap) + chartLines(snap.charts) : '',
         system: CELL_SYSTEM + (snap.names ? SHEET_SYSTEM : ''),
         cells: true,
         parse: (a) => {
@@ -60,6 +60,15 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
             const nm = toRef(0, Math.max(0, c)).slice(0, -1);
             if (r.colDels.has(c)) { n++; ops.push({ t: 'del', s: t('{n}열 지우기', { n: nm }) + '  ' + [...snap.cells].filter(([k]) => fromRef(k).c === c).slice(0, 50).map(([, x]) => x.text).join(' | ') }); }
             for (const x of r.colAdds.get(c) || []) { n++; ops.push({ t: 'add', s: (c < 0 ? t('맨 왼쪽에 새 열') : t('{n}열 오른쪽에 새 열', { n: nm })) + '  ' + x.slice(0, 50).join(' | ') }); }
+          }
+          const chartName = (c) => t('차트 {n}: {type} {range}', { n: c.n, type: ['col', 'bar', 'line', 'pie'].includes(c.type) ? typeName(c.type) : t('다른 종류'), range: c.ref }) + (c.title ? '  ' + c.title : '');
+          for (const i of [...new Set([...r.chartDels, ...r.chartEdits.keys()])].sort((x, y) => x - y)) {
+            const was = { ...snap.charts[i], n: i + 1 };
+            const e = r.chartEdits.get(i);
+            n++;
+            ops.push({ t: 'del', s: chartName(was) });
+            if (e) ops.push({ t: 'add', s: chartName({ n: i + 1, type: e.type, ref: e.ref || was.ref, title: e.title || was.title }) });
+            if (e && was.own) ops.push({ t: 'same', s: t('파일에 있던 차트입니다. 고치면 색과 글꼴 같은 꾸밈이 이 앱의 기본 모양으로 바뀝니다.') });
           }
           for (const c of r.charts) { n++; ops.push({ t: 'add', s: t('새 차트: {type}, {range}', { type: typeName(c.type), range: (c.sheet ? c.sheet + '!' : '') + c.ref }) + (c.title ? '  ' + c.title : '') }); }
           for (const [nm, cells] of r.sheets) { n++; ops.push({ t: 'add', s: t('새 시트: {name}', { name: nm }) }); for (const [ref, e] of cells) ops.push({ t: 'add', s: '  ' + ref + '  ' + e.text }); }

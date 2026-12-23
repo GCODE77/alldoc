@@ -44,10 +44,10 @@ export async function scanLossy(bytes) {
         let xml = '';
         try { xml = await f.async('string'); } catch { continue; }
         if (n.startsWith('xl/drawings/')) shapes += (xml.match(/<xdr:(sp|cxnSp)[ >/]/g) || []).length;
-        else if (n === 'xl/workbook.xml') wbProt = /<workbookProtection[ >\/]/.test(xml);
+        else if (n === 'xl/workbook.xml') wbProt = /<workbookProtection\s[^>]*\block\w+="(?:1|true)"/.test(xml); // openpyxl 은 보호가 없어도 빈 요소를 적는다
         else {
           spark += (xml.match(/<x14:sparklineGroup[ >]/g) || []).length;
-          if (/<sheetProtection[ >\/]/.test(xml)) prot++;
+          if (/<sheetProtection\s[^>]*\bsheet="(?:1|true)"/.test(xml)) prot++;
         }
       }
       if (shapes) add('shapes', shapes);

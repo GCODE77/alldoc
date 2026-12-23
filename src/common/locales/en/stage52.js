@@ -1,0 +1,23 @@
+// 52단계: 도형 넣기와 고치기
+export default {
+  "도형 넣기": "Insert shape",
+  "도형 고치기": "Edit shape",
+  "모양": "Shape",
+  "네모": "Rectangle",
+  "둥근 네모": "Rounded rectangle",
+  "동그라미": "Oval",
+  "세모": "Triangle",
+  "마름모": "Diamond",
+  "오른쪽 화살표": "Right arrow",
+  "왼쪽 화살표": "Left arrow",
+  "위쪽 화살표": "Up arrow",
+  "아래쪽 화살표": "Down arrow",
+  "별": "Star",
+  "글상자": "Text box",
+  "선": "Line",
+  "화살표 선": "Arrow line",
+  "채우기 색": "Fill color",
+  "선 색": "Line color",
+  "선 굵기": "Line width",
+  "색 없음": "No color",
+};

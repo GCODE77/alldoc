@@ -41,7 +41,7 @@ export default {
   '셀 안 일부 글자 서식': 'formatting of parts of the text inside a cell',
   '배열 수식(동적 배열 수식으로 바뀜)': 'array formulas (converted to dynamic array formulas)',
   '행/열 묶기(윤곽)': 'row and column grouping (outline)',
-  '일부 조건부 서식(아이콘 집합, 데이터 막대 등)': 'some conditional formatting (icon sets, data bars, etc.)',
+  '일부 조건부 서식': 'some conditional formatting',
   '일부 데이터 유효성 검사': 'some data validation rules',
   '창 나누기': 'split panes',
   '1904 날짜 체계(1900 체계로 바뀜)': '1904 date system (converted to the 1900 system)',

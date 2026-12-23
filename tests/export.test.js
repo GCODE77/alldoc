@@ -252,7 +252,7 @@ test('내보내기 리본 그룹: 형식마다 실제로 되는 것만, 뷰어 �
   assert.deepEqual(exportKinds('md'), ['print', 'pdf', 'html']);
   assert.deepEqual(exportKinds('docx'), ['print', 'pdf', 'html', 'md']);
   assert.deepEqual(exportKinds('html'), ['print', 'pdf', 'md']);
-  assert.deepEqual(exportKinds('xlsx'), ['print', 'csv']);
+  assert.deepEqual(exportKinds('xlsx'), ['print', 'pdf', 'csv']);
   assert.deepEqual(exportKinds('pdf'), ['print']);
   assert.deepEqual(exportKinds('unknown'), []);
   assert.deepEqual(exportGroups(null, {}), []);

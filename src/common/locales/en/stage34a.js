@@ -45,7 +45,7 @@ export default {
   '이 문서는 비지오(.vsdx)에서 바꾼 것이라 {name} (drawio 형식)으로 저장됩니다. 원본 .vsdx 파일은 바뀌지 않습니다. 계속할까요?': 'This document was converted from Visio (.vsdx), so it will be saved as {name} (drawio format). The original .vsdx file is not changed. Continue?',
   '이 문서는 씽크와이즈(.twd)에서 바꾼 것이라 {name} (xmind 형식)으로 저장됩니다. 원본 .twd 파일은 바뀌지 않습니다. 계속할까요?': 'This document was converted from ThinkWise (.twd), so it will be saved as {name} (xmind format). The original .twd file is not changed. Continue?',
   '이 파일에서 drawio 도형 정보를 찾지 못했습니다.': 'No drawio diagram data was found in this file.',
-  '이음오피스 thinkwise.ts 를 옮긴 src/mindmap/thinkwise.js (씽크와이즈 .twd 읽기)': 'src/mindmap/thinkwise.js, ported from IeumOffice thinkwise.ts (ThinkWise .twd reader)',
+  '씽크와이즈(.twd) 파일 읽기 (src/mindmap/thinkwise.js)': 'ThinkWise (.twd) file reader (src/mindmap/thinkwise.js)',
   '일부 도형 모양(사각형으로)': 'some shape kinds (as rectangles)',
   '읽지 못한 그림': 'unreadable pictures',
   '저장하면 .drawio 파일로 저장됩니다.': 'Saving creates a .drawio file.',

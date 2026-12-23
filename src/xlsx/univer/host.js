@@ -5,7 +5,7 @@ import { CommandType, IUndoRedoService, LocaleType, mergeLocales } from '@univer
 import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter';
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort';
-import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting';
+import { iconGroup, iconMap, UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting';
 import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-validation';
 import { UniverSheetsFindReplacePreset } from '@univerjs/preset-sheets-find-replace';
 import { UniverSheetsNotePreset } from '@univerjs/preset-sheets-note';
@@ -24,6 +24,15 @@ import '@univerjs/preset-sheets-table/lib/index.css';
 import '@univerjs/preset-sheets-hyper-link/lib/index.css';
 import { createUniver } from './createuniver.js';
 import { attachCharts } from './charts.js';
+import { NO_STAR, QUARTERS } from './iconset.js';
+
+iconMap['5Quarters'] = QUARTERS;
+iconMap['3Stars'] = [...iconMap['3Stars'].slice(0, 2), NO_STAR];
+// 54단계: 고르기 창의 그림도 같은 것으로. 묶음 제목은 Univer 0.25.1 이 옛 번역 이름을 쓰고 있어 바로잡는다
+for (const g of iconGroup) {
+  g.title = g.title.replace(/^sheet\.cf\./, 'sheets-conditional-formatting-ui.');
+  for (const x of g.group) if (x.name === '5Quarters' || x.name === '3Stars') x.list = iconMap[x.name];
+}
 
 // 언어 팩은 쓰는 언어 것만 받는다(각 preset 이 19개 언어를 싣고 있지만 청크는 따로 나뉜다).
 async function loadLocale(lang) {
@@ -100,6 +109,8 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
     univerAPI,
     workbook,
     charts,
+    // 52단계: 조건부 서식 아이콘의 그림(data 주소). 인쇄와 PDF 에 쓴다
+    cfIcon: (type, id) => (iconMap[type] || [])[Number(id)] || '',
     // 44단계: 여러 명령을 실행취소 한 번으로 묶는다. Univer 의 묶기는 되돌리는 목록을 실행한 순서대로 이어 붙여서
     // 행을 넣고 지운 것이 섞이면 어긋난다. 명령 하나를 마칠 때마다 step() 을 불러 구간을 적고, 끝에 구간 순서를 뒤집는다.
     async batch(fn) {

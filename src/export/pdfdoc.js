@@ -1,6 +1,6 @@
 // 23단계: 글자 문서(트리)를 쪽 나눈 PDF 로 만든다(pdf-lib + 나눔고딕 포함. 한글이 그대로 나온다. 글자는 선택·검색할 수 있는 진짜 글자다).
 // DOM 에 의존하지 않아 Node 에서 시험한다. 그림(data:image png/jpeg)은 쪽 너비에 맞춰 넣고, 그 밖의 형식은 건너뛴다.
-import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode, setLineWidth, setStrokingRgbColor } from 'pdf-lib';
+import { PDFDocument, PDFNumber, PDFOperator, rgb, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode, setLineWidth, setStrokingRgbColor } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { textOf } from './core.js';
 
@@ -294,4 +294,32 @@ export async function imagesToPdf(pages, { title = '' } = {}) {
     page.drawImage(img, { x: (pw - w) / 2, y: ph - m - h, width: w, height: h });
   }
   return { bytes: await doc.save(), pages: doc.getPageCount() };
+}
+// 쪽 전체를 채우는 그림들 -> PDF. pages: [{ svg, w, h }](px, 96dpi). 한 쪽씩 그려 메모리를 아낀다
+// 53단계: 쪽에 texts [{ t, x, y, w, h }](px) 가 있으면 그림 위에 보이지 않는 글자를 얹어 선택하고 검색할 수 있게 한다
+export async function fullPagesToPdf(pages, draw, { title = '', fontBytes = null } = {}) {
+  const doc = await PDFDocument.create();
+  if (title) doc.setTitle(cleanForPdf(title).slice(0, 200));
+  doc.setProducer('AllDoc');
+  let font = null;
+  for (const p of pages) {
+    if (!font && fontBytes && p.texts && p.texts.length) { doc.registerFontkit(fontkit); font = await doc.embedFont(fontBytes, { subset: true }); } // 보이지 않는 글자라 글자 모양이 빠져도 된다
+    const size = [p.w * 0.75, p.h * 0.75];
+    const pic = await draw(p);
+    const img = pic[0] === 0xff ? await doc.embedJpg(pic) : await doc.embedPng(pic);
+    const page = doc.addPage(size);
+    page.drawImage(img, { x: 0, y: 0, width: size[0], height: size[1] });
+    if (font) for (const { t, x, y, w, h } of p.texts || []) {
+      const text = cleanForPdf(t).replace(/[\r\n]+/g, ' ');
+      if (!text.trim() || !(h > 0) || !(w > 0)) continue;
+      const pt = h * 0.75 * 0.83; // 줄 높이 1.2 배 기준의 글자 크기
+      const natural = font.widthOfTextAtSize(text, pt);
+      const hs = natural > 0 ? Math.max(5, Math.min(1000, (75 * w) / natural)) : 100;
+      page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible), PDFOperator.of('Tz', [PDFNumber.of(Math.round(hs * 100) / 100)]));
+      page.drawText(text, { x: x * 0.75, y: size[1] - (y + h * 0.8) * 0.75, size: pt, font });
+      page.pushOperators(popGraphicsState());
+    }
+    await img.embed();
+  }
+  return { bytes: await doc.save(), pages: pages.length };
 }

@@ -6,9 +6,13 @@ export const CELL_SYSTEM = '당신은 표 편집 도우미입니다. 사용자�
   // 45단계: 열
   + ' 열을 넣으라는 지시가 있을 때만 "[C열+] 1행 값 | 2행 값 | 3행 값" 을 쓰세요. C열 바로 오른쪽에 새 열이 들어가고, 값은 1행부터 | 로 나누며 비울 칸은 비워 둡니다. 맨 왼쪽에 넣으려면 "[0열+]" 를 씁니다. 수식에서 그 행 번호는 {행} 으로 쓰고, 마지막 값이 {행} 이 든 수식이면 내용이 있는 마지막 행까지 저절로 채워집니다(예: [C열+] 금액 | =B{행}*C{행}). 열을 지우라는 지시가 있을 때만 "[C열-]" 를 쓰세요.';
 export const SHEET_SYSTEM = ' 새 시트를 만들라는 지시가 있을 때만 "[새 시트 이름!A1] 내용" 형식으로 새 시트의 칸을 한 줄에 하나씩 쓰세요. 새 시트의 수식에서 지금 시트의 칸은 \'시트 이름\'!B2 처럼 씁니다.'
-  + ' 차트나 그래프를 만들라는 지시가 있을 때만 "[차트 세로막대 A1:C5] 차트 제목" 을 쓰세요. 종류는 세로막대, 가로막대, 꺾은선, 원 가운데 하나입니다. 범위의 첫 줄은 계열 이름, 첫 열은 항목 이름이고 합계 줄은 빼세요. 새 시트의 칸으로 만들 때는 "[차트 원 새 시트 이름!A1:B5] 제목" 처럼 씁니다.';
+  + ' 차트나 그래프를 만들라는 지시가 있을 때만 "[차트 세로막대 A1:C5] 차트 제목" 을 쓰세요. 종류는 세로막대, 가로막대, 꺾은선, 원 가운데 하나입니다. 범위의 첫 줄은 계열 이름, 첫 열은 항목 이름이고 합계 줄은 빼세요. 새 시트의 칸으로 만들 때는 "[차트 원 새 시트 이름!A1:B5] 제목" 처럼 씁니다.'
+  // 48단계: 있는 차트
+  + ' 문서 끝의 "[차트1] 종류 범위 | 제목" 줄은 이미 있는 차트입니다. 그 차트를 바꾸라는 지시가 있을 때만 "[차트1 꺾은선 A1:C5] 제목" 을 쓰세요. 종류는 꼭 쓰고, 범위와 제목은 바꿀 때만 씁니다(예: [차트1 원]). 지우라는 지시가 있을 때만 "[차트1-]" 를 쓰세요.';
 
 const CHART_TYPES = { 세로막대: 'col', 가로막대: 'bar', 꺾은선: 'line', 원: 'pie' };
+const TYPE_NAMES = Object.fromEntries(Object.entries(CHART_TYPES).map(([k, v]) => [v, k]));
+export const chartLines = (charts) => (charts || []).map((c, i) => '\n[차트' + (i + 1) + '] ' + (TYPE_NAMES[c.type] || '다른 종류') + ' ' + (c.ref || '(범위 여러 곳)') + ' | ' + enc(c.title)).join('');
 export function toRef(r, c) {
   let s = '';
   for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
@@ -137,7 +141,9 @@ export function parseCellAnswer(answer, snap) {
   const colAdds = new Map();
   const colDels = new Set();
   const charts = [];
-  const extra = { colAdds, colDels, charts };
+  const chartEdits = new Map();
+  const chartDels = new Set();
+  const extra = { colAdds, colDels, charts, chartEdits, chartDels };
   let newRows = 0;
   let newCols = 0;
   const s = String(answer == null ? '' : answer).trim();
@@ -177,6 +183,19 @@ export function parseCellAnswer(answer, snap) {
       }
       if (!colAdds.has(c)) colAdds.set(c, []);
       colAdds.get(c).push(vals);
+      continue;
+    }
+    // 있는 차트: 번호는 1부터, 안에서는 0부터
+    const ce = /^\s*\[차트\s?(\d{1,3})(?:(-)|\s+(세로막대|가로막대|꺾은선|원)(?:\s+([A-Za-z]{1,3}\d{1,7}:[A-Za-z]{1,3}\d{1,7}))?)\]\s?(.*)$/.exec(line);
+    if (ce) {
+      const i = Number(ce[1]) - 1;
+      const c = (snap.charts || [])[i];
+      if (!c || chartEdits.has(i) || chartDels.has(i) || (ce[2] && ce[5].trim())) { bad++; continue; }
+      if (ce[2]) { chartDels.add(i); continue; }
+      const ref = (ce[4] || '').toUpperCase();
+      const [a, b] = ref && ref !== c.ref ? ref.split(':').map(fromRef) : [];
+      const e = { type: CHART_TYPES[ce[3]], ref: a && b ? ref : '', title: ce[5].replace(/^\s*\|\s*/, '').trim().slice(0, 200), block: a && b ? { r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r), c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c) } : null };
+      if (e.type !== c.type || e.block || (e.title && e.title !== c.title)) chartEdits.set(i, e);
       continue;
     }
     const ch = snap.names && /^\s*\[차트\s+(세로막대|가로막대|꺾은선|원)\s+(?:(.+)!)?([A-Za-z]{1,3}\d{1,7}:[A-Za-z]{1,3}\d{1,7})\]\s?(.*)$/.exec(line);

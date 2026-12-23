@@ -1,56 +1,27 @@
-// 용지 크기 표와 여백 미리 정함.
-//
-// 이 파일은 IeumOffice(https://github.com/pblsketch/ieumoffice)의
-// packages/print-layout/src/paper.ts (Apache License 2.0)의 용지 크기 표와,
-// apps/docs/src/renderer/components/ribbon-layout-tab.tsx 의 여백 목록 순서를 JavaScript 로 옮기고 고친 것이다.
-// 원본: Copyright 2026 Mainfunc, Inc. (GenOffice) 및 IeumOffice 기여자, Apache-2.0.
-// 변경: TypeScript·React 제거, 밀리미터 -> twips(1/20 포인트) 환산 추가, 여백은 이 앱 문서 기준으로 새로 정함.
-// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
-// compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
-// 라이선스 전문과 NOTICE 는 THIRD_PARTY_NOTICES.md 와 앱 안 "오픈소스 라이선스" 화면에 있다.
+// 용지 크기와 여백. 문서 단위는 twips(1/1440 인치)
+const TWIPS_PER_MM = 1440 / 25.4;
+export const mmToTwips = (mm) => Math.round(mm * TWIPS_PER_MM);
+export const cmToTwips = (cm) => mmToTwips(cm * 10);
+export const twipsToCm = (tw) => Number((tw / TWIPS_PER_MM / 10).toFixed(2));
 
-// 세로 방향 크기(mm). B4, B5 는 한국 사무실에서 쓰는 JIS 크기.
-export const PAPER_SIZES_MM = {
-  A3: { w: 297, h: 420 },
-  A4: { w: 210, h: 297 },
-  A5: { w: 148, h: 210 },
-  B4: { w: 257, h: 364 },
-  B5: { w: 182, h: 257 },
-  Letter: { w: 215.9, h: 279.4 },
-  Legal: { w: 215.9, h: 355.6 },
-};
-export const PAPER_NAMES = Object.keys(PAPER_SIZES_MM);
+// 세로로 놓았을 때 [너비, 높이](mm). A 는 ISO 216, B 는 국내에서 쓰는 JIS, Letter 와 Legal 은 미국 규격
+const SHEETS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], B4: [257, 364], B5: [182, 257], Letter: [215.9, 279.4], Legal: [215.9, 355.6] };
+export const PAPER_NAMES = Object.keys(SHEETS);
+export const PAPER_SIZES_MM = Object.fromEntries(PAPER_NAMES.map((n) => [n, { w: SHEETS[n][0], h: SHEETS[n][1] }]));
+export const paperTwips = (name) => (SHEETS[name] ? { w: mmToTwips(SHEETS[name][0]), h: mmToTwips(SHEETS[name][1]) } : null);
 
-export const mmToTwips = (mm) => Math.round((mm * 1440) / 25.4);
-export const cmToTwips = (cm) => Math.round((cm * 1440) / 2.54);
-export const twipsToCm = (tw) => Math.round((tw / 1440) * 2.54 * 100) / 100;
-
-export function paperTwips(name) {
-  const p = PAPER_SIZES_MM[name];
-  return p ? { w: mmToTwips(p.w), h: mmToTwips(p.h) } : null;
-}
-
-// 지금 크기와 가장 가까운 용지 이름(1mm 안). 없으면 null
+// 가로세로 방향과 관계없이 1mm 안으로 맞는 용지 이름. 없으면 null
 export function matchPaper(wTw, hTw) {
-  const a = Math.min(wTw, hTw);
-  const b = Math.max(wTw, hTw);
-  for (const n of PAPER_NAMES) {
-    const p = paperTwips(n);
-    if (Math.abs(p.w - a) <= 57 && Math.abs(p.h - b) <= 57) return n;
-  }
-  return null;
+  const mm = [wTw, hTw].map((v) => v / TWIPS_PER_MM).sort((a, b) => a - b);
+  return PAPER_NAMES.find((n) => SHEETS[n].every((v, i) => Math.abs(v - mm[i]) <= 1)) || null;
 }
 
-// 여백 목록(cm). 위, 아래, 왼쪽, 오른쪽
-export const MARGIN_PRESETS = [
-  { id: 'normal', top: 2.54, bottom: 2.54, left: 2.54, right: 2.54 },
-  { id: 'narrow', top: 1.27, bottom: 1.27, left: 1.27, right: 1.27 },
-  { id: 'moderate', top: 2.54, bottom: 2.54, left: 1.91, right: 1.91 },
-  { id: 'wide', top: 2.54, bottom: 2.54, left: 5.08, right: 5.08 },
-];
+const margins = (id, topBottom, leftRight) => ({ id, top: topBottom, bottom: topBottom, left: leftRight, right: leftRight });
+// 여백 목록(cm)
+export const MARGIN_PRESETS = [margins('normal', 2.54, 2.54), margins('narrow', 1.27, 1.27), margins('moderate', 2.54, 1.91), margins('wide', 2.54, 5.08)];
 
-// 여백이 쪽 안에 들어가고 글 영역이 최소 2cm 남는지
+// 여백을 빼고 글 자리가 가로세로 2cm 이상 남는지
 export function marginsFit(m, pageW, pageH) {
-  const min = cmToTwips(2);
-  return m.top >= 0 && m.bottom >= 0 && m.left >= 0 && m.right >= 0 && pageW - m.left - m.right >= min && pageH - m.top - m.bottom >= min;
+  const least = cmToTwips(2);
+  return [m.top, m.bottom, m.left, m.right].every((v) => v >= 0) && pageW - (m.left + m.right) >= least && pageH - (m.top + m.bottom) >= least;
 }

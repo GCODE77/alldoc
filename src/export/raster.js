@@ -44,3 +44,21 @@ export async function svgToPng(svgString, { scale = 2, background = '#ffffff' } 
     URL.revokeObjectURL(url);
   }
 }
+// 51단계: HTML 을 품은 쪽 SVG -> PNG. blob 주소로 읽으면 캔버스가 잠기므로 data 주소를 쓴다
+// 54단계: 긴 문서는 JPEG 로(jpeg). PDF 에 넣을 때 다시 압축하지 않아 훨씬 빠르다
+export async function pageToPng({ svg, w, h }, { k = 2, jpeg = false } = {}) {
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  await img.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: w * k, height: h * k });
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  // toBlob 은 브라우저가 한가해질 때까지 미뤄져 쪽마다 2초까지 걸린다
+  const data = canvas.toDataURL(...(jpeg ? ['image/jpeg', 0.8] : ['image/png']));
+  canvas.width = 0;
+  const bin = atob(data.slice(data.indexOf(',') + 1));
+  if (!bin) throw new Error(t('이미지를 만들지 못했습니다.'));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}

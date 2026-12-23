@@ -13,7 +13,7 @@ export function exportKinds(type) {
   if (type === 'docx') return ['print', 'pdf', 'html', 'md'];
   if (type === 'html') return ['print', 'pdf', 'md'];
   if (TEXT_TYPES.has(type)) return ['print', 'pdf'];
-  if (type === 'xlsx') return ['print', 'csv'];
+  if (type === 'xlsx') return ['print', 'pdf', 'csv'];
   if (type === 'csv' || type === 'tsv') return ['print'];
   if (type === 'hwp' || type === 'hwpx') return ['hwpx', 'hwp', 'print'];
   if (type === 'pdf' || SCREEN_PRINT.has(type)) return ['print'];

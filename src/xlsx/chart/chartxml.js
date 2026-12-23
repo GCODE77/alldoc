@@ -26,7 +26,7 @@ export function parseBlock(s) {
 }
 export const blockText = (b) => colName(b.c0) + (b.r0 + 1) + ':' + colName(b.c1) + (b.r1 + 1);
 
-function parseRef(text, sidOf) {
+export function parseRef(text, sidOf) {
   const m = /^(?:'((?:[^']|'')+)'|([^'!:,()]+))!\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/i.exec(text.trim());
   const sid = m && sidOf((m[1] || m[2]).replace(/''/g, "'"));
   if (!sid) return { text };
@@ -246,14 +246,19 @@ export async function readCharts(bytes, sidOf) {
       const f = zip.file(dp);
       if (!f) continue;
       const rels = await readRels(zip, dp);
-      for (const m of (await f.async('string')).matchAll(/<xdr:twoCellAnchor\b[^>]*>([\s\S]*?)<\/xdr:twoCellAnchor>/g)) {
-        const id = /<c:chart\b[^>]*\br:id="([^"]+)"/.exec(m[1]);
-        const r = id && !/<xdr:grpSp>/.test(m[1]) && rels.find((x) => x.id === id[1] && x.type === 'chart');
+      for (const m of (await f.async('string')).matchAll(/<xdr:(twoCell|oneCell|absolute)Anchor\b[^>]*>([\s\S]*?)<\/xdr:\1Anchor>/g)) {
+        const [, kind, x] = m;
+        const id = /<c:chart\b[^>]*\br:id="([^"]+)"/.exec(x);
+        const r = id && !/<xdr:grpSp>/.test(x) && rels.find((x) => x.id === id[1] && x.type === 'chart');
         const cf = r && zip.file(resolvePart(dp, r.target));
         if (!cf) continue;
-        const pos = (tag) => { const b = (new RegExp('<xdr:' + tag + '>([\\s\\S]*?)</xdr:' + tag + '>').exec(m[1]) || [])[1] || ''; const g = (k) => Number((new RegExp('<xdr:' + k + '>\\s*(-?\\d+)').exec(b) || [])[1] || 0); return { column: g('col'), columnOffset: g('colOff') / EMU, row: g('row'), rowOffset: g('rowOff') / EMU }; };
+        const pos = (tag) => { const b = (new RegExp('<xdr:' + tag + '>([\\s\\S]*?)</xdr:' + tag + '>').exec(x) || [])[1] || ''; const g = (k) => Number((new RegExp('<xdr:' + k + '>\\s*(-?\\d+)').exec(b) || [])[1] || 0); return { column: g('col'), columnOffset: g('colOff') / EMU, row: g('row'), rowOffset: g('rowOff') / EMU }; };
         const spec = parseChartXml(await cf.async('string'), sidOf);
-        if (spec) out.push({ sheet, from: pos('from'), to: pos('to'), spec });
+        if (!spec) continue;
+        if (kind === 'twoCell') { out.push({ sheet, from: pos('from'), to: pos('to'), spec }); continue; }
+        // 55단계: 크기를 칸이 아니라 길이로 적은 차트(openpyxl 등)
+        const px = (t, k) => Number((new RegExp('<xdr:' + t + '\\b[^>]*\\b' + k + '="(-?\\d+)"').exec(x.split('<xdr:graphicFrame')[0]) || [])[1] || 0) / EMU;
+        out.push({ sheet, from: kind === 'oneCell' ? pos('from') : null, at: [px('pos', 'x'), px('pos', 'y')], size: [px('ext', 'cx'), px('ext', 'cy')], spec: { ...spec, free: true } });
       }
     }
   }
@@ -262,8 +267,9 @@ export async function readCharts(bytes, sidOf) {
 
 // charts: [{ sheet, from, to, spec }] 를 새로 만든 xlsx(그림 부품이 없는 ExcelJS 결과)에 넣는다
 // pics(47단계): [{ sheet, from, to, ext, base64, editAs, xml(id, rid) }]. 그림을 먼저, 차트를 그 위에 둔다
-export async function addCharts(bytes, charts, env, pics = []) {
-  if (!charts.length && !pics.length) return bytes;
+// shapes(49단계): [{ sheet, from, to, editAs, link, xml(id, rid, lid) }]. 맨 위에 둔다
+export async function addCharts(bytes, charts, env, pics = [], shapes = []) {
+  if (!charts.length && !pics.length && !shapes.length) return bytes;
   const zip = await JSZip.loadAsync(bytes);
   const paths = await sheetPaths(zip);
   let ct = await zip.file('[Content_Types].xml').async('string');
@@ -280,7 +286,7 @@ export async function addCharts(bytes, charts, env, pics = []) {
     }
     return media.get(key);
   };
-  for (const sheet of new Set([...pics, ...charts].map((c) => c.sheet))) {
+  for (const sheet of new Set([...pics, ...charts, ...shapes].map((c) => c.sheet))) {
     const path = paths.get(sheet);
     if (!path || !zip.file(path)) throw new Error('chart sheet missing');
     const dp = free('xl/drawings/', 'drawing');
@@ -289,7 +295,8 @@ export async function addCharts(bytes, charts, env, pics = []) {
     const mine = pics.filter((c) => c.sheet === sheet);
     mine.forEach((im, i) => {
       rels += '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/image" Target="../media/' + mediaOf(im) + '"/>';
-      anchors += '<xdr:twoCellAnchor editAs="' + im.editAs + '">' + pos('from', im.from) + pos('to', im.to) + im.xml(i + 2, 'rId' + (i + 1)) + '<xdr:clientData/></xdr:twoCellAnchor>';
+      if (im.link) rels += '<Relationship Id="rLink' + (i + 1) + '" Type="' + REL + '/hyperlink" Target="' + escapeAttr(im.link.target) + '"' + (im.link.ext ? ' TargetMode="External"' : '') + '/>';
+      anchors += '<xdr:twoCellAnchor editAs="' + im.editAs + '">' + pos('from', im.from) + pos('to', im.to) + im.xml(i + 2, 'rId' + (i + 1), im.link ? 'rLink' + (i + 1) : '') + '<xdr:clientData/></xdr:twoCellAnchor>';
     });
     charts.filter((c) => c.sheet === sheet).forEach((c, k) => {
       const i = mine.length + k;
@@ -297,7 +304,15 @@ export async function addCharts(bytes, charts, env, pics = []) {
       zip.file(cp, buildChartXml(c.spec, env));
       over(cp, 'drawingml.chart');
       rels += '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/chart" Target="../charts/' + cp.replace(/^.*\//, '') + '"/>';
-      anchors += '<xdr:twoCellAnchor>' + pos('from', c.from) + pos('to', c.to) + '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="' + (i + 2) + '" name="Chart ' + (i + 1) + '"' + (c.spec.title ? ' descr="' + escapeAttr(c.spec.title) + '"' : '') + '/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId' + (i + 1) + '"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
+      // 55단계: 크기를 길이로 적었던 차트는 다시 길이로 적는다(열 너비가 다르게 보이는 PC 에서도 크기가 같다)
+      const [open, shut] = c.spec.free && c.size ? ['<xdr:oneCellAnchor>' + pos('from', c.from) + '<xdr:ext cx="' + Math.round(c.size[0] * EMU) + '" cy="' + Math.round(c.size[1] * EMU) + '"/>', '</xdr:oneCellAnchor>'] : ['<xdr:twoCellAnchor>' + pos('from', c.from) + pos('to', c.to), '</xdr:twoCellAnchor>'];
+      anchors += open + '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="' + (i + 2) + '" name="Chart ' + (i + 1) + '"' + (c.spec.title ? ' descr="' + escapeAttr(c.spec.title) + '"' : '') + '/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId' + (i + 1) + '"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>' + shut;
+    });
+    const below = mine.length + charts.filter((c) => c.sheet === sheet).length;
+    shapes.filter((c) => c.sheet === sheet).forEach((s, k) => {
+      const i = below + k;
+      if (s.link) rels += '<Relationship Id="rLink' + (i + 1) + '" Type="' + REL + '/hyperlink" Target="' + escapeAttr(s.link.target) + '"' + (s.link.ext ? ' TargetMode="External"' : '') + '/>';
+      anchors += '<xdr:twoCellAnchor editAs="' + s.editAs + '">' + pos('from', s.from) + pos('to', s.to) + s.xml(i + 2, '', s.link ? 'rLink' + (i + 1) : '') + '<xdr:clientData/></xdr:twoCellAnchor>';
     });
     const relx = (s) => X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + s + '</Relationships>';
     zip.file(dp, X + '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="' + REL + '">' + anchors + '</xdr:wsDr>');

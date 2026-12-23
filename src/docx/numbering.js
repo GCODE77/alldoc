@@ -1,37 +1,17 @@
 // numbering.xml 읽기(글머리·번호 모양 계산)와 새 목록 만들기.
-//
-// 새 목록의 수준 정의(bulletPresetLevels, numberPresetLevels)는 IeumOffice(https://github.com/pblsketch/ieumoffice)의
-// apps/docs/src/renderer/list-presets.ts (Apache License 2.0)를 JavaScript 로 옮기고 고친 것이다.
-// 원본: Copyright 2026 Mainfunc, Inc. (GenOffice) 및 IeumOffice 기여자, Apache-2.0.
-// 변경: TypeScript 타입과 docx-engine 의존 제거, 9개 수준을 numbering.xml 요소로 만드는 함수와 번호 계산(computeMarkers)을 새로 더함.
-// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
-// compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
-// 라이선스 전문과 NOTICE 는 THIRD_PARTY_NOTICES.md 와 앱 안 "오픈소스 라이선스" 화면에 있다.
 import { parseXml, serializeXml, getAttr, localName } from '../mindmap/xmlmini.js';
 import { findChild } from './fmt.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-// ---- 이음오피스에서 옮긴 수준 정의
-export function bulletPresetLevels(glyph, extra = {}, extraLevel = 0) {
-  const rotation = [glyph, '○', '■'];
-  return Array.from({ length: 9 }, (_, i) => ({
-    numFmt: 'bullet',
-    lvlText: rotation[(((i - extraLevel) % 3) + 3) % 3],
-    indentLeft: 720 * (i + 1),
-    hanging: 360,
-    ...(i === extraLevel ? extra : {}),
-  }));
-}
-export function numberPresetLevels(numFmt, pattern, extra = {}, extraLevel = 0) {
-  return Array.from({ length: 9 }, (_, i) => ({
-    numFmt,
-    lvlText: pattern.replace('%1', '%' + (i + 1)),
-    indentLeft: 720 * (i + 1),
-    hanging: 360,
-    ...(i === extraLevel ? extra : {}),
-  }));
-}
+// ---- 새 목록의 아홉 수준: 한 수준마다 반 인치(720 twips)씩 들여 쓴다
+const BULLETS = ['•', '○', '■'];
+const listLevels = (kind) => [...Array(9).keys()].map((n) => ({
+  numFmt: kind === 'bullet' ? 'bullet' : 'decimal',
+  lvlText: kind === 'bullet' ? BULLETS[n % BULLETS.length] : '%' + (n + 1) + '.',
+  indentLeft: (n + 1) * 720,
+  hanging: 360,
+}));
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -174,7 +154,7 @@ export function parseNumbering(xml) {
     if (kind === 'bullet' && m.bulletNum && m.nums.has(m.bulletNum)) return m.bulletNum;
     const absId = nextId('w:abstractNumId', kids(root, 'abstractNum'));
     const numId = nextId('w:numId', kids(root, 'num'));
-    const levels = kind === 'bullet' ? bulletPresetLevels('•') : numberPresetLevels('decimal', '%1.');
+    const levels = listLevels(kind);
     const frag = parseXml('<w:numbering xmlns:w="' + W_NS + '">' + abstractXml(absId, levels) + '<w:num w:numId="' + numId + '"><w:abstractNumId w:val="' + absId + '"/></w:num></w:numbering>').root.children.filter((c) => c.type === 'el');
     root.selfClosing = false;
     // abstractNum 은 모든 num 앞에, num 은 numIdMacAtCleanup 앞에

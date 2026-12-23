@@ -20,6 +20,7 @@ import lMammoth from '../../assets/licenses/mammoth-bundle.LICENSE?raw';
 import lMarkdown from '../../assets/licenses/markdown-it-bundle.LICENSE?raw';
 import lMermaid from '../../assets/licenses/mermaid-bundle.LICENSE?raw';
 import lUniver from '../../assets/licenses/univer-bundle.LICENSE?raw';
+import lThinkwise from '../../assets/licenses/thinkwise.LICENSE?raw';
 import lSheetjs from '../../assets/licenses/sheetjs.LICENSE?raw';
 import lFormatIcons from '../../assets/licenses/format-icons.LICENSE?raw';
 import lTesseract from '../../assets/licenses/tesseract.LICENSE?raw';
@@ -40,7 +41,7 @@ export const NOTICES = [
   { name: '@pdf-lib/fontkit 1.1.1', kind: t('라이브러리'), license: t('MIT (package.json 표기, 원본 foliojs/fontkit 의 LICENSE 를 아래에 수록)'), copyright: 'Copyright (c) 2014-present Devon Govett', source: 'https://github.com/Hopding/fontkit', text: lFontkit },
   { name: 'pako 1.0.11', kind: t('라이브러리'), license: '(MIT AND Zlib)', copyright: 'Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn', source: 'https://github.com/nodeca/pako', text: lPako },
   { name: 'xlsx (SheetJS CE) 0.20.3', kind: t('라이브러리'), license: 'Apache-2.0', copyright: '(C) 2013-present SheetJS', source: 'https://git.sheetjs.com/sheetjs/sheetjs', text: lSheetjs },
-  { name: t('이음오피스 thinkwise.ts 를 옮긴 src/mindmap/thinkwise.js (씽크와이즈 .twd 읽기)'), kind: t('옮긴 코드'), license: 'Apache-2.0', copyright: 'Copyright 2026 Mainfunc, Inc. ' + t('및 이음오피스 기여자'), source: 'https://github.com/pblsketch/ieumoffice', text: lUniver },
+  { name: t('씽크와이즈(.twd) 파일 읽기 (src/mindmap/thinkwise.js)'), kind: t('옮긴 코드'), license: 'Apache-2.0', copyright: 'Copyright 2026 Mainfunc, Inc. ' + t('및 이음오피스 기여자'), source: 'https://github.com/pblsketch/ieumoffice', text: lThinkwise },
   { name: 'tslib 1.14.1', kind: t('라이브러리'), license: '0BSD', copyright: 'Microsoft Corp.', source: 'https://github.com/Microsoft/tslib', text: lTslib },
   {
     name: t('ExcelJS 4.4.0 (브라우저 번들)와 그 안에 포함된 패키지 66개'),
@@ -102,7 +103,7 @@ export const NOTICES = [
     name: t('Univer 0.25.1 (@univerjs/* 52개)와 의존 패키지(react 19, rxjs, radix-ui, numfmt, opentype.js 등) (엑셀/CSV 편집기)'),
     kind: t('라이브러리'),
     license: t('Apache-2.0 (Univer), MIT, ISC, BSD-3-Clause 등. 독점 @univerjs-pro 패키지는 쓰지 않음'),
-    copyright: t('Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록. 이음오피스(Mainfunc, Inc., Apache-2.0)의 create-univer.ts 와 워드 편집기용 작은 계산 파일(글자 수, 글자 크기, 용지, 목록 모양, 슬라이드 크기와 맞춤선)을 옮겨 쓴 파일과 그 NOTICE 포함'),
+    copyright: t('Copyright DreamNum Co., Ltd. 외 Univer 기여자, 원문 아래 수록'),
     source: 'https://github.com/dream-num/univer',
     text: lUniver,
   },

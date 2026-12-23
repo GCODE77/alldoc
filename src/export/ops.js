@@ -5,8 +5,8 @@ import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
 import { renderMarkdown } from '../md/mdsafe.js';
 import { makeEditedName } from '../common/fileio.js';
 import { exportName, finalizeSvg, buildHtmlDocument, htmlToTree, bodyNodes, htmlToMd, safeHtmlToMd, stripHtml, csvBytes } from './core.js';
-import { treeToPdf, textToTree, imagesToPdf } from './pdfdoc.js';
-import { svgToPng } from './raster.js';
+import { treeToPdf, textToTree, imagesToPdf, fullPagesToPdf } from './pdfdoc.js';
+import { pageToPng, svgToPng } from './raster.js';
 import { treeToDom, rowsToTable, printContent, printScreen, printAvailable } from './print.js';
 
 const enc = (s) => new TextEncoder().encode(s);
@@ -61,11 +61,19 @@ function rowsToTree(rows) {
   return [{ tag: 'table', attrs: {}, children: rows.map((r) => ({ tag: 'tr', attrs: {}, children: r.map(cell) })) }];
 }
 
-async function makePdf(tab) {
+async function makePdf(tab, env) {
   const v = tab.viewer;
   if (typeof v.exportSvg === 'function') {
     const { png, w, h } = await svgToPng(svgOf(tab), { scale: 2.5 });
     return imagesToPdf([{ png, w, h }], { title: tab.name });
+  }
+  // 51단계: 엑셀은 화면 모양 그대로 쪽 그림으로. 너무 길거나 이 기기에서 그리지 못하면 아래의 글자 표로
+  if (tab.type === 'xlsx' && typeof v.getPrintSheet === 'function') {
+    try {
+      const pages = v.getPrintSheet({ pages: 300 });
+      if (pages && pages.length > 60) env.toast(t('{n}쪽이라 시간이 걸립니다. 잠시 기다려 주세요.', { n: pages.length }));
+      if (pages) return await fullPagesToPdf(pages, (p) => pageToPng(p, pages.length > 60 ? { k: 1.5, jpeg: true } : {}), { title: tab.name, fontBytes: await loadFont().catch(() => null) });
+    } catch (e) { console.warn('sheet pdf', e); }
   }
   const fontBytes = await loadFont();
   if (tab.type === 'xlsx' || tab.type === 'csv' || tab.type === 'tsv') return treeToPdf(rowsToTree(sheetRows(tab).rows), { fontBytes, title: tab.name, baseSize: 10 });
@@ -85,7 +93,7 @@ async function doPrint(tab, env) {
       return;
     }
     if (tab.type === 'pptx' || tab.type === 'hwp' || tab.type === 'hwpx' || tab.type === 'epub') throw new Error(t('이 기기에서는 이 형식을 인쇄할 수 없습니다.'));
-    const r = await makePdf(tab);
+    const r = await makePdf(tab, env);
     await env.deliver(exportName(tab.name, 'pdf'), r.bytes, 'application/pdf', 'pdf');
     env.toast(t('이 기기에서는 인쇄창을 열 수 없어 PDF 로 저장했습니다. PDF 앱에서 인쇄해 주세요.'));
     return;
@@ -122,7 +130,8 @@ async function doPrint(tab, env) {
     return;
   }
   if (tab.type === 'xlsx' || tab.type === 'csv' || tab.type === 'tsv') {
-    await printContent(rowsToTable(sheetRows(tab).rows), { title });
+    const node = typeof v.getPrintSheet === 'function' ? v.getPrintSheet() : null; // 50단계: 모양 그대로. 너무 크면 글자 표로
+    await printContent(node || rowsToTable(sheetRows(tab).rows), node ? { title, cls: 'print-sheet' } : { title });
     return;
   }
   const src = await textSource(tab);
@@ -141,7 +150,7 @@ export async function doExport(kind, tab, env) {
   switch (kind) {
     case 'print': return doPrint(tab, env);
     case 'pdf': {
-      const r = await makePdf(tab);
+      const r = await makePdf(tab, env);
       await env.deliver(exportName(tab.name, 'pdf'), r.bytes, 'application/pdf', 'pdf');
       if (r.truncated) env.toast(t('문서가 길어 처음 {n}쪽까지만 PDF 로 만들었습니다.', { n: r.pages }), true);
       return;

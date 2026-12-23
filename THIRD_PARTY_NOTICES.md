@@ -55,16 +55,14 @@ Vite 빌드 결과물에 Vite 자체 런타임 코드가 일부 포함되는지�
 
 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
-## 가져온 코드와 설계 참고
+## 가져온 코드
 
-* 가져온 코드(Apache-2.0): src/xlsx/univer/createuniver.js 는 오픈소스 이음오피스(IeumOffice, https://github.com/pblsketch/ieumoffice)의 apps/sheets/src/renderer/create-univer.ts 를 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처와 변경 표시를 두었고, Apache-2.0 전문과 원본 NOTICE 전문은 src/assets/licenses/univer-bundle.LICENSE 와 앱의 "오픈소스 라이선스" 화면에 있다.
-* 가져온 코드(Apache-2.0, 26단계 워드 편집기): src/docx/wordcount.js(apps/docs/src/renderer/word-count.ts), src/docx/fontsizes.js(font-sizes.ts), src/docx/paper.js(packages/print-layout/src/paper.ts), src/docx/numbering.js 의 목록 모양 함수 bulletPresetLevels/numberPresetLevels/formatNumber(list-presets.ts)는 이음오피스(IeumOffice)에서 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 각 파일 머리에 출처와 변경 표시를 두었다. 나머지 워드 편집기 코드(src/docx/ 의 pkg, read, write, fmt, styles, tableops, dom, editor, commands, ribbonspec, docxview)는 이 프로젝트에서 새로 작성했고 이음오피스의 docx-engine 은 가져오지 않았다. NOTICE 전문은 아래 요약과 앱의 "오픈소스 라이선스" 화면에 있다.
-* 가져온 코드(Apache-2.0, 27단계 슬라이드 편집기): src/pptx/slidesize.js(apps/slides 의 slide-size.ts, snap.ts, zoom-steps.ts 에서 순수 계산 함수만)는 이음오피스(IeumOffice)에서 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처와 변경 표시를 두었다. 글꼴 크기 단계는 위 src/docx/fontsizes.js 를 다시 쓴다. 나머지 슬라이드 편집기 코드(src/pptx/ 의 deck, dml, text, shapes, render, editor, show, ribbonspec, pptxedit)는 이 프로젝트에서 새로 작성했고 이음오피스의 슬라이드 엔진은 가져오지 않았다.
-* 가져온 코드(Apache-2.0, 34A단계): src/mindmap/thinkwise.js 는 이음오피스(IeumOffice)의 apps/mindmap/src/main/thinkwise.ts(씽크와이즈 0407 .twd 읽기)를 브라우저 JavaScript 로 옮기고 고친 것이다(Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자). 파일 머리에 출처, 라이선스, 변경 표시를 두었다. .whiteboard 읽기(src/whiteboard/wbimport.js)는 같은 저장소 packages/whiteboard-engine 의 형식 정의만 참고해 새로 작성했다(코드 복사 없음).
-* 원본 NOTICE 요약: "GenOffice, Copyright 2026 Mainfunc, Inc. This product includes software developed at Mainfunc, Inc." 나머지 항목(Unicode 데이터, OOXML 스키마, A2UI, 브랜드 그림, 슬라이드 서식 글꼴 등)은 이 앱이 가져오지 않은 파일에 관한 것이다.
+* 씽크와이즈(.twd) 파일 읽기(src/mindmap/thinkwise.js): Apache-2.0, Copyright 2026 Mainfunc, Inc. 및 이음오피스 기여자. https://github.com/pblsketch/ieumoffice 의 apps/mindmap/src/main/thinkwise.ts 를 브라우저 JavaScript 로 옮기고 고쳤다. 전문과 NOTICE 는 src/assets/licenses/thinkwise.LICENSE 에 있다.
+
+## 이 프로젝트에서 새로 작성한 코드
+
 * 그 밖의 엑셀 변환 코드(src/xlsx/univer/convert.js, csv.js, lossy.js)와 src/xlsx/sheetview.js 는 이 프로젝트에서 새로 작성했다.
-* zip 폭탄 방지 관문(src/common/zipgate.js)은 같은 저장소의 zip-gate 가 쓰는 방식(압축 선언 크기를 믿지 않고 실제로 풀어 확인)을 참고해 새로 작성했다(코드 복사 없음).
-* 이음오피스, GenOffice, Genspark 의 이름과 로고는 앱에서 쓰지 않으며 제휴나 승인 관계가 없다.
+* zip 폭탄 방지 관문(src/common/zipgate.js)은 이 프로젝트에서 새로 작성했다.
 
 ## 예정 항목 (아직 번들에 없음)
 
