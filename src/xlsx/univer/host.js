@@ -1,14 +1,14 @@
 // Univer 를 만들고 붙이는 곳. 이 파일과 import 하는 모든 @univerjs/* 는 엑셀/CSV 를 처음 열 때만 내려받는 별도 청크다
 // (loader.js 가 동적 import 한다). 홈과 다른 형식은 이 코드를 받지 않는다.
 // 협업 서버, 원격 글꼴, CDN 은 쓰지 않는다. 네트워크 플러그인은 preset 이 등록하지만 요청을 보내는 쪽(수식 함수 등)이 없다.
-import { CommandType, ICommandService, IUndoRedoService, LocaleType, mergeLocales } from '@univerjs/core';
-import { IFunctionService, UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
+import { CommandType, ICommandService, IUndoRedoService, IUniverInstanceService, LocaleType, merge, mergeLocales } from '@univerjs/core';
+import { FormulaDataModel, IFunctionService, LexerTreeBuilder, ReorderRangeCommand, SetRangeValuesMutation, SheetInterceptorService, UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter';
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort';
 import { iconGroup, iconMap, UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting';
 import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-validation';
 import { UniverSheetsFindReplacePreset } from '@univerjs/preset-sheets-find-replace';
-import { UniverSheetsNotePreset } from '@univerjs/preset-sheets-note';
+import { RemoveNoteMutation, SheetsNoteModel, UniverSheetsNotePreset, UpdateNoteMutation } from '@univerjs/preset-sheets-note';
 import { UniverSheetsDrawingPreset } from '@univerjs/preset-sheets-drawing';
 import { TableManager, UniverSheetsTablePreset } from '@univerjs/preset-sheets-table';
 import { UniverSheetsHyperLinkPreset } from '@univerjs/preset-sheets-hyper-link';
@@ -24,6 +24,8 @@ import '@univerjs/preset-sheets-table/lib/index.css';
 import '@univerjs/preset-sheets-hyper-link/lib/index.css';
 import { createUniver } from './createuniver.js';
 import { attachCharts } from './charts.js';
+import { followSort } from './sortfix.js';
+import { followRanges } from './renew.js';
 import { NO_STAR, QUARTERS } from './iconset.js';
 
 iconMap['5Quarters'] = QUARTERS;
@@ -33,6 +35,18 @@ for (const g of iconGroup) {
   g.title = g.title.replace(/^sheet\.cf\./, 'sheets-conditional-formatting-ui.');
   for (const x of g.group) if (x.name === '5Quarters' || x.name === '3Stars') x.list = iconMap[x.name];
 }
+
+// 61단계: Univer 0.25.1 한국어 팩에 영어로 남아 있는 글
+const KO_MISSING = {
+  'sheets-ui': {
+    statusbar: { sum: '합계', average: '평균', min: '최소값', max: '최대값', count: '숫자 셀 수', countA: '개수' },
+    rightClick: { editProtectRange: '보호 범위 설정' },
+  },
+  'sheets-table-ui': {
+    renamePlaceholder: '표 이름 입력',
+    columnMenu: { 'insert-left': '왼쪽에 표 열 1개 넣기', 'insert-right': '오른쪽에 표 열 1개 넣기', delete: '표 열 지우기' },
+  },
+};
 
 // 언어 팩은 쓰는 언어 것만 받는다(각 preset 이 19개 언어를 싣고 있지만 청크는 따로 나뉜다).
 async function loadLocale(lang) {
@@ -49,7 +63,7 @@ async function loadLocale(lang) {
       import('@univerjs/preset-sheets-table/locales/ko-KR'),
       import('@univerjs/preset-sheets-hyper-link/locales/ko-KR'),
     ]);
-    return { type: LocaleType.KO_KR, data: mergeLocales(...mods.map((m) => m.default)) };
+    return { type: LocaleType.KO_KR, data: merge({}, mergeLocales(...mods.map((m) => m.default)), KO_MISSING) };
   }
   const mods = await Promise.all([
     import('@univerjs/preset-sheets-core/locales/en-US'),
@@ -104,18 +118,8 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
   });
   const workbook = univerAPI.createWorkbook(snapshot);
   const charts = attachCharts({ univer, univerAPI, workbook });
-  // 56단계: Univer 0.25.1 은 표 범위가 바뀌어도 예전 범위로 해석해 둔 수식을 다시 쓴다(행을 넣으면 합계에서 끝 줄이 빠진다).
-  // 해석해 둔 것을 비우고, 그 표를 가리키는 이름(예: 금액들 = 판매표[금액])도 바뀌었다고 알린다
   const cs = univer.__getInjector().get(ICommandService);
-  const renew = cs.onCommandExecuted((cmd) => {
-    if (cmd.id !== 'formula.mutation.set-super-table') return;
-    const { unitId, tableName } = cmd.params;
-    univer.__getInjector().get(IFunctionService).deleteFormulaAstCacheKey('');
-    for (const n of workbook.getDefinedNames()) {
-      const p = n.toBuilder().build();
-      if (String(p.formulaOrRefString).toLowerCase().includes(String(tableName).toLowerCase() + '[')) cs.syncExecuteCommand('formula.mutation.set-defined-name', { ...p, unitId });
-    }
-  });
+  const renew = followRanges({ commands: cs, functions: univer.__getInjector().get(IFunctionService), names: () => workbook.getDefinedNames().map((n) => n.toBuilder().build()) });
   // 60단계: 행을 넣거나 지우면 Univer 는 표의 범위만 옮기고 걸러서 숨긴 줄 번호는 그대로 둔다. 번호도 함께 옮긴다.
   // 새로 넣은 빈 줄이 바로 숨지 않도록 다시 거르지는 않는다. 줄을 옮기거나 정렬했으면 다시 거른다
   const tm = univer.__getInjector().get(TableManager);
@@ -136,6 +140,8 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
       try { tm._tableFilterChanged$.next({ unitId, subUnitId, tableId: table.getId() }); } finally { delete tf.doFilter; }
     }
   });
+  const inj = univer.__getInjector();
+  const sorted = followSort({ interceptor: inj.get(SheetInterceptorService), instances: inj.get(IUniverInstanceService), model: inj.get(FormulaDataModel), lexer: inj.get(LexerTreeBuilder), notes: inj.get(SheetsNoteModel), SET: SetRangeValuesMutation.id, REORDER: ReorderRangeCommand.id, NOTE: UpdateNoteMutation.id, UNNOTE: RemoveNoteMutation.id });
   return {
     univer,
     univerAPI,
@@ -163,6 +169,7 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
     dispose() {
       renew.dispose();
       follow.dispose();
+      sorted.dispose();
       charts.dispose();
       try { univerAPI.dispose(); } catch { /* 이미 정리됨 */ }
       try { univer.dispose(); } catch { /* 이미 정리됨 */ }
