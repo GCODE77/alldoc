@@ -47,3 +47,24 @@ export function fmtRange(text, selStart, selEnd, len) {
   if (a >= b) return { from: 0, to: total, part: false };
   return { from: a, to: b, part: !(a === 0 && b === total) };
 }
+
+// 57단계 모양 복사: 엔진이 읽어 준 글자·문단 속성에서 다른 문단에 입힐 것만 고른다.
+// 번호와 쪽 나눔은 옮기지 않는다. 여백은 화면 값이 아니라 HWPUNIT(…Raw)로 넘겨야 그대로 남는다.
+const CHAR_KEYS = ['fontFamilies', 'fontSize', 'bold', 'italic', 'underline', 'underlineType', 'underlineColor', 'underlineShape', 'strikethrough', 'strikeColor', 'strikeShape', 'textColor', 'shadeColor', 'shadowType', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY', 'outlineType', 'subscript', 'superscript', 'emboss', 'engrave', 'emphasisDot', 'kerning', 'ratios', 'spacings', 'relativeSizes', 'charOffsets'];
+export function paintProps(cp, pp) {
+  const char = {};
+  for (const k of CHAR_KEYS) if (cp && cp[k] !== undefined) char[k] = cp[k];
+  const para = {};
+  if (pp) {
+    for (const k of ['alignment', 'lineSpacing', 'lineSpacingType']) if (pp[k] !== undefined) para[k] = pp[k];
+    for (const k of ['marginLeft', 'marginRight', 'indent', 'spacingBefore', 'spacingAfter']) if (pp[k + 'Raw'] !== undefined) para[k] = pp[k + 'Raw'];
+  }
+  return { char, para };
+}
+// 입힐 때: 글꼴은 이름이 아니라 언어별 번호로 넘겨야 한글과 영문 글꼴이 따로 남는다
+// 음영 없음은 엔진이 흰색으로 읽어 준다. 그대로 넘기면 흰 음영이 생겨 칸 색을 가리므로, 지울 음영이 있을 때(shaded)만 넘긴다
+export function charJson(doc, { fontFamilies, ...rest }, shaded = true) {
+  if (!shaded && /^#ffffff$/i.test(rest.shadeColor || '')) delete rest.shadeColor;
+  if (Array.isArray(fontFamilies)) rest.fontIds = fontFamilies.map((n, lang) => doc.findOrCreateFontIdForLang(lang, n));
+  return JSON.stringify(rest);
+}

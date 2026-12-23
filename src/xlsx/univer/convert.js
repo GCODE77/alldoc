@@ -4,6 +4,7 @@
 //       틀 고정, 확대, 눈금선, 이름 정의, 하이퍼링크, 메모, 데이터 유효성, 조건부 서식(주요 종류), 자동 필터, 인쇄 설정(ExcelJS 가 다루는 만큼).
 // 못 하는 것(차트, 그림, 피벗, 슬라이서, 부분 서식 글자 등)은 lossy.js 가 원본 zip 을 보고 따로 알려 준다.
 import { okName, writeNames } from './names.js';
+import { planTables, tableRefs, writeFilters, writeTables } from './tables.js';
 import { MARK, iconRuleFromExcel, iconRuleToExcel, readCfvo, writeCfvo } from './iconset.js';
 import { defaultColPx, digitWidth, pxToWidth, widthToPx, restoreOver, writeBaseFont } from './colwidth.js';
 import ExcelJS from 'exceljs';
@@ -638,7 +639,7 @@ function resourceOf(snap, name) {
 
 // snap: Univer IWorkbookData. opts.formulaOf(sheetId,r,c) -> 공유 수식 칸의 수식 글(없으면 null)
 // theme: 원본의 테마 XML(49단계). 도형과 차트의 테마 색이 저장 뒤에도 같게 한다
-export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = null } = {}) {
+export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = null, tables = [] } = {}) {
   const ex = new ExcelJS.Workbook();
   ex.creator = creator;
   if (theme) ex._themes = { theme1: theme };
@@ -730,7 +731,7 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
           if (link) xc.value = { text: rich.text, hyperlink: link };
           else xc.value = { richText: rich.runs };
         } else if (formula) {
-          const ft = addFnPrefix(String(formula).replace(/^=/, ''));
+          const ft = tableRefs(addFnPrefix(String(formula).replace(/^=/, '')), tables, sid, r0, c0);
           if (typeof result === 'string' && ERR_RE.test(result)) xc.value = { formula: ft, result: { error: result } };
           else xc.value = result === undefined || (typeof result === 'number' && !Number.isFinite(result)) ? { formula: ft } : { formula: ft, result };
         } else if (result !== undefined) {
@@ -828,15 +829,15 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
 }
 
 // 이름 정의: Univer 쪽 기록이 있으면 그것이 정본(사용자가 지웠거나 바꿨을 수 있다). kept 는 Univer 에 넣지 못해 따로 둔 것
-function namesOf(snap, kept = []) {
+function namesOf(snap, kept = [], tables = []) {
   const order = snap.sheetOrder || Object.keys(snap.sheets);
   const titles = order.map((id) => snap.sheets[id].name);
   const dnRes = resourceOf(snap, 'SHEET_DEFINED_NAME_PLUGIN');
   const all = [];
   const add = (n) => {
-    const one = { name: n.name, ref: addFnPrefix(String(n.ref).replace(/^=/, '').trim()), hidden: !!n.hidden };
+    const one = { name: n.name, ref: tableRefs(addFnPrefix(String(n.ref).replace(/^=/, '').trim()), tables), hidden: !!n.hidden };
     if (n.sid) { one.index = order.indexOf(n.sid); if (one.index < 0) return; }
-    if (okName(one, titles) && !all.some((x) => x.name.toLowerCase() === one.name.toLowerCase() && x.index === one.index)) all.push(one);
+    if (okName(one, titles, true) && !tables.some((t) => t.name.toLowerCase() === one.name.toLowerCase()) && !all.some((x) => x.name.toLowerCase() === one.name.toLowerCase() && x.index === one.index)) all.push(one);
   };
   if (dnRes && typeof dnRes === 'object') {
     for (const unit of Object.values(dnRes)) {
@@ -848,11 +849,16 @@ function namesOf(snap, kept = []) {
   return all;
 }
 
-export async function snapshotToXlsxBytes(snap, opts) {
-  const ex = snapshotToExcel(snap, opts);
+export async function snapshotToXlsxBytes(source, opts) {
+  const { snap, list: tables } = planTables(source); // 56단계
+  const ex = snapshotToExcel(snap, { ...opts, tables });
   let buf = new Uint8Array(await ex.xlsx.writeBuffer());
   if (ex.worksheets.some((ws) => (ws.conditionalFormattings || []).length)) buf = await restoreOver(buf);
-  buf = await writeNames(buf, namesOf(snap, opts && opts.names));
+  buf = await writeNames(buf, namesOf(snap, opts && opts.names, tables));
+  const order = (snap.sheetOrder && snap.sheetOrder.length ? snap.sheetOrder : Object.keys(snap.sheets)).filter((id) => snap.sheets[id]);
+  const wsOf = (sid) => ex.worksheets[order.indexOf(sid)];
+  buf = await writeFilters(buf, snap, (sid) => wsOf(sid).name, opts && opts.filters);
+  buf = await writeTables(buf, tables, (sid) => wsOf(sid).name, (sid, r, c) => { const x = wsOf(sid).getCell(r + 1, c + 1); return { f: x.formula || '', v: x.text == null ? '' : String(x.text) }; });
   return writeBaseFont(buf, snap.custom && snap.custom.xlFont);
 }
 

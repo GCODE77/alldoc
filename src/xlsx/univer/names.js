@@ -25,10 +25,10 @@ export async function readNames(bytes) {
 }
 
 // 엑셀이 "손상된 파일"로 보지 않을 이름과 내용인지
-export function okName({ name, ref }, sheetNames) {
+export function okName({ name, ref }, sheetNames, tablesOk = false) {
   if (!/^[\p{L}_\\][\p{L}\p{N}\p{M}_.?\\]*$/u.test(name) || name.length > 255 || /^[A-Za-z]{1,3}\d+$/.test(name) || /^(?:[rc]|r\d*c\d*)$/i.test(name)) return false;
   const bare = ref.replace(/"(?:[^"]|"")*"/g, '""');
-  if (/\[/.test(bare.replace(/'(?:[^']|'')*'/g, ''))) return false; // 표(Table1[열])는 저장에 담지 못한다
+  if (!tablesOk && /\[/.test(bare.replace(/'(?:[^']|'')*'/g, ''))) return false; // 표 주소는 tables.js 의 tableRefs 를 거친 것만 받는다
   if (!ref || ref.length > 8000 || (bare.match(/"/g) || []).length % 2 || /^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?$/.test(ref)) return false;
   const noQuote = bare.replace(/'(?:[^']|'')*'/g, 'x');
   let depth = 0;

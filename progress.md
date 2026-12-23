@@ -234,3 +234,20 @@
 
 ## 55단계 (2026-12-23, v1.36.0 으로 배포) [Opus 5.6 직접]
 * 48~54단계 검토와 오류 수정: openpyxl 차트 파일 열기, 이름 정의 보존, 작은따옴표 시트의 인쇄 영역, 먼 도형 자리, 긴 표 인쇄 속도 등. npm test 921/0. 보고서 reports/stage55_review_fixes.md.
+
+## 56단계 (2026-12-23, 배포 전) [Opus 5.6 직접]
+* 엑셀 표와 자동 필터 조건 보존, 표 색 인쇄, 행을 넣은 표의 합계 오류 수정. npm test 927/0. 보고서 reports/stage56_xlsx_tables_filters.md.
+
+## 57단계 (2026-12-23, 배포 전) [Opus 5.6 직접]
+* 한글 모양 복사와 PPT 서식 복사, 빠지는 표와 필터 저장 전 알림, 색·순위 필터가 걸린 표 파일 열기, PPT 글쓰기를 끊던 자동 저장 수정. npm test 932/0. 보고서 reports/stage57_format_painter.md.
+
+## 58단계 (2026-12-23, 배포 전) [Opus 5.6 직접]
+* 색·아이콘·순위·날짜 필터 조건 보존, 한글과 PPT 의 글자 일부 서식 복사. npm test 935/0. 보고서 reports/stage58_filters_partial_painter.md.
+
+## 59단계 (2026-12-23, 배포 전) [Opus 5.6 직접]
+* 걸려 있던 필터를 화면에 표시, 색 없음 필터 저장, 휴대폰 PPT 글자 일부 서식 복사, 표의 숫자 열 필터 오류 수정. npm test 941/0. 보고서 reports/stage59_filter_view_touch_painter.md.
+
+## 60단계 (2026-12-23, 배포 전) [Opus 5.6 직접, 검토 에이전트 1]
+* 56~59단계를 검토해 표, 필터, 서식 복사 오류 10건 수정. npm test 948/0. 보고서 reports/stage60_review_fixes.md.
+
+* 56~60단계를 v1.37.0 으로 배포(2026-12-23).

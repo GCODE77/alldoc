@@ -309,6 +309,30 @@ export function setFill(el, color) {
   if (f) orderedInsert(pr, f, SPPR_ORDER);
   return true;
 }
+// 57단계 서식 복사: 도형의 채우기, 윤곽선, 효과를 떼어 다른 도형에 입힌다. 도형끼리, 선끼리만 된다
+const LOOK = [...FILLS, 'ln', 'effectLst', 'effectDag'];
+const isLook = (c) => c.type === 'el' && LOOK.includes(localName(c.name));
+const hasRel = (e) => e.attrs.some((a) => a.name.startsWith('r:')) || e.children.some((c) => c.type === 'el' && hasRel(c));
+export function copyLook(el) {
+  const kind = localName(el.name);
+  if (!['sp', 'cxnSp'].includes(kind)) return null;
+  const pr = child(el, 'spPr');
+  const items = pr ? pr.children.filter(isLook) : [];
+  if (items.some(hasRel)) return null; // 그림 채우기는 다른 슬라이드에서 연결이 끊긴다
+  return structuredClone({ kind, items, style: child(el, 'style') });
+}
+export function pasteLook(el, look) {
+  if (!look || localName(el.name) !== look.kind) return false;
+  const pr = sprOf(el, true);
+  if (!pr) return false;
+  pr.children = pr.children.filter((c) => !isLook(c));
+  if (!pr.children.length) pr.selfClosing = true;
+  for (const c of structuredClone(look.items)) orderedInsert(pr, c, SPPR_ORDER);
+  const old = child(el, 'style');
+  if (old) el.children.splice(el.children.indexOf(old), 1);
+  if (look.style) el.children.splice(el.children.indexOf(pr) + 1, 0, structuredClone(look.style));
+  return true;
+}
 // opts: { color: '#rrggbb'|null, none: bool, widthPt, dash }
 export function setLine(el, opts) {
   const pr = sprOf(el, true);

@@ -58,6 +58,7 @@ export function buildRibbon(E, view) {
       { label: t('잘라내기'), icon: '✂', run: () => E.cut(), disabled: noShape },
       { label: t('복사'), icon: '⧉', run: () => E.copy(), disabled: noShape },
       { label: t('복제'), icon: '⎘', run: () => E.duplicate(), disabled: noShape, title: t('선택한 개체를 복제합니다(Ctrl+D)') },
+      { label: t('서식 복사'), icon: '🖌', run: () => E.copyFormat(), active: () => E.painting(), disabled: noSel, title: t('글자와 도형의 서식을 복사해 다음에 누르는 개체에 입힙니다') },
     ] },
     { tab: home, group: t('슬라이드'), items: [
       { label: t('새 슬라이드'), icon: '＋', run: () => E.newSlide(), title: t('현재 슬라이드와 같은 레이아웃으로 새 슬라이드를 아래에 넣습니다') },

@@ -1,0 +1,16 @@
+export default {
+  '모양 복사': 'Format Painter',
+  '서식 복사: 이 문단의 글자·문단 모양을 다음에 누르는 문단에 입힙니다': 'Copies the character and paragraph formatting of this paragraph to the next paragraph you click',
+  '모양 복사를 그만두었습니다.': 'Format painter cancelled.',
+  '이 문단의 모양을 읽지 못했습니다.': 'Could not read the formatting of this paragraph.',
+  '모양을 복사했습니다. 같은 모양으로 바꿀 문단을 누르거나, 입력칸에서 글자를 골라 주세요.': 'Formatting copied. Click a paragraph, or select text in the input box, to apply it.',
+  '고른 글자의 모양을 복사했습니다. 바꿀 문단을 누르고 입력칸에서 글자를 골라 주세요(휴대폰은 고른 뒤 모양 복사를 한 번 더).': 'Text formatting copied. Click a paragraph, then select text in the input box to apply it (on a phone, tap Format Painter again after selecting).',
+  '복사한 모양을 입혔습니다.': 'Formatting applied.',
+  '복사할 서식이 없습니다.': 'There is no formatting to copy.',
+  '글자를 고른 뒤 서식 복사를 한 번 더 눌러 주세요.': 'Select the text, then tap Format Painter again.',
+  '서식을 복사했습니다. 서식을 입힐 개체를 누르거나 글자를 선택해 주세요.': 'Formatting copied. Click an object or select text to apply it.',
+  '이 개체에는 복사한 서식을 입힐 수 없습니다.': 'The copied formatting cannot be applied to this object.',
+  '글자와 도형의 서식을 복사해 다음에 누르는 개체에 입힙니다': 'Copies text and shape formatting to the next object you click',
+  '병합된 칸이 있거나 겹친 표 {n}개(일반 칸으로 저장)': '{n} tables with merged cells or overlaps (saved as plain cells)',
+  '엑셀에 담을 수 없는 필터 조건 {n}개(숨은 줄은 숨은 채로 남습니다)': '{n} filter conditions Excel files cannot hold (hidden rows stay hidden)',
+};

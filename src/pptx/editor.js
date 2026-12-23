@@ -5,7 +5,7 @@ import { child, userError, T, resolvePath } from './deck.js';
 import { renderSlide, prepareMedia, renderText, slideCtx } from './render.js';
 import { allTxBodies, applyItems, collectItems, applySlides, slideInfo } from './aitext.js';
 import { parseTxBody, rebuild, commit, applyRunProps, allRange, setParaProp, paraLen, readPPr, newTxBody, changeRunCase } from './text.js';
-import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName, shapeId } from './shapes.js';
+import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName, shapeId, copyLook, pasteLook } from './shapes.js';
 import { fillOf, lineOf } from './dml.js';
 import { computeSnap, clampZoom, nextPreset, prevPreset } from './slidesize.js';
 import { t } from '../common/i18n.js';
@@ -328,9 +328,14 @@ export function createEditor(host, deck, hooks) {
     wrap.focus({ preventScroll: true });
     const hd = e.target.closest && e.target.closest('[data-handle]');
     if (hd && !edit) { startHandle(e, hd.dataset.handle); return; }
-    if (edit && edit.container.contains(e.target)) return;
+    if (edit && edit.container.contains(e.target)) {
+      if (painter) document.addEventListener('pointerup', () => setTimeout(paintText, 0), { once: true });
+      return;
+    }
     const node = topNode(e.target);
+    if (painter && node) { paintAt(e, node); return; }
     if (!node) {
+      if (painter) setPainter(null);
       if (edit) endEdit();
       setSel([]);
       return;
@@ -641,6 +646,8 @@ export function createEditor(host, deck, hooks) {
     container.spellcheck = false;
     container.classList.add('ps-editing-in');
     container.addEventListener('input', onEditInput);
+    container.addEventListener('compositionstart', () => { if (edit) edit.composing = true; });
+    container.addEventListener('compositionend', () => { if (edit) edit.composing = false; });
     container.addEventListener('keydown', onEditKey);
     container.addEventListener('paste', onEditPaste);
     container.addEventListener('drop', (e) => e.preventDefault());
@@ -655,7 +662,20 @@ export function createEditor(host, deck, hooks) {
     s.addRange(r);
     sync();
   }
-  function onEditInput() { if (edit) edit.changed = true; }
+  function onEditInput() {
+    if (!edit) return;
+    if (!edit.changed && setSaveEnabled) setSaveEnabled(true); // 쓰는 중에도 자동 저장이 예약되게
+    edit.changed = true;
+  }
+  // 자동 저장용(57단계): 쓰던 글을 문서에 담되 편집은 그대로 이어 간다. 한글을 조합하는 중이면 끝날 때까지 기다린다
+  async function flushEdit() {
+    for (let k = 0; k < 50 && edit && edit.composing; k++) await new Promise((r) => setTimeout(r, 200));
+    if (!edit || !edit.changed || edit.composing) return;
+    const r = document.activeElement === edit.container ? selOffsets() : null;
+    syncModelFromDom();
+    edit.changed = false;
+    commitEditModel(r);
+  }
   function onEditPaste(e) {
     e.preventDefault();
     const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
@@ -663,6 +683,7 @@ export function createEditor(host, deck, hooks) {
   }
   function onEditKey(e) {
     const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'Escape' && painter) { e.preventDefault(); setPainter(null); return; }
     if (e.key === 'Escape') { e.preventDefault(); endEdit(); wrap.focus({ preventScroll: true }); return; }
     if (mod && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
@@ -740,6 +761,83 @@ export function createEditor(host, deck, hooks) {
     const b = hadSel ? rng.to.p : m.paras.length - 1;
     for (let i = a; i <= b; i++) fn(m.paras[i], m);
   });
+
+  // ---------------------------------------------------------------- 서식 복사(57단계)
+  // 한 번 누르면 기억하고, 다음에 누른 개체(또는 글 편집 중에 고른 글자)에 입힌다. 빈 곳이나 Esc 는 그만두기
+  let painter = null;
+  function setPainter(p) {
+    painter = p;
+    stage.style.cursor = p ? 'copy' : '';
+    sync();
+  }
+  function copyFormat() {
+    // 59단계: 휴대폰은 길게 눌러 글자를 고르므로 떼는 때를 알 수 없다. 고른 뒤 단추를 한 번 더 누르면 입힌다
+    const at = edit ? selOffsets() : null;
+    const spot = at && !at.collapsed ? { tb: edit.tx.model.tb, at: JSON.stringify([at.from, at.to]) } : null;
+    if (painter) { const was = painter.spot; if (spot && !(was && was.tb === spot.tb && was.at === spot.at)) paintText(); else setPainter(null); return; }
+    const sp = spanForState();
+    const st = state();
+    if (!st.has) return;
+    const scale = sp ? (edit ? edit.tx.fontScale : (nodeOf(sel[0]) || {})._tx && nodeOf(sel[0])._tx.fontScale) || 1 : 1;
+    const run = sp ? { b: st.bold, i: st.italic, u: st.underline, strike: st.strike, sz: Math.round((st.size / scale) * 2) / 2, color: st.color, font: st.font, baseline: st.sup ? 'sup' : st.sub ? 'sub' : null, highlight: /^rgb\(/.test(getComputedStyle(sp).backgroundColor) ? rgbHex(getComputedStyle(sp).backgroundColor) : null } : null;
+    const look = !edit && sel.length === 1 ? copyLook(sel[0]) : null;
+    if (!run && !look) { if (toast) toast(t('복사할 서식이 없습니다.'), true); return; }
+    setPainter({ run, algn: sp && !edit ? st.jc : '', look, spot });
+    if (toast) toast(t('서식을 복사했습니다. 서식을 입힐 개체를 누르거나 글자를 선택해 주세요.'));
+  }
+  // 편집 중인 글에서 고른 글자에 입힌다
+  function paintText() {
+    if (!painter || !edit) return;
+    const r = selOffsets();
+    if (!r || r.collapsed) return;
+    const { run } = painter;
+    setPainter(null);
+    if (run) runProps(run);
+  }
+  // 58단계: 글자 위에서 끌면 고른 글자에만, 그냥 누르면 개체 전체에 입힌다. 누르는 순간 글 편집을 켜 두고 뗄 때 정한다
+  function paintAt(e, node) {
+    if (edit) { syncModelFromDom(); commitEditModel(); endEdit(true); } // 먼저 반영해 두면 화면을 다시 그리지 않아 누른 곳이 살아 있다
+    const el = node._sh;
+    const td = e.target.closest && e.target.closest('td');
+    const cell = td && td._tx ? td : null;
+    const tx = (cell || node)._tx;
+    const tb = cell ? tx.model.tb : null;
+    if (!painter.run || !tx || !tx.model.editable) { e.preventDefault(); paintShape(el, tb); return; }
+    startEdit(node, cell, 'end');
+    const touch = e.pointerType === 'touch';
+    const done = (ev) => {
+      document.removeEventListener('pointerup', done);
+      document.removeEventListener('pointercancel', done);
+      if (touch && painter && painter.spot) { if (toast) toast(t('글자를 고른 뒤 서식 복사를 한 번 더 눌러 주세요.')); return; } // 글자 일부에서 복사했으면 누른 곳의 글을 열어 두고 글자를 고르게 한다
+      if (ev.type === 'pointercancel') { if (edit) endEdit(true); return; }
+      setTimeout(() => {
+        if (!painter) return;
+        const r = edit ? selOffsets() : null;
+        if (r && !r.collapsed) paintText(); else paintShape(el, tb);
+      }, 0);
+    };
+    document.addEventListener('pointerup', done);
+    document.addEventListener('pointercancel', done);
+  }
+  // cell: 표에서 누른 칸의 글(txBody)
+  function paintShape(el, cell) {
+    const p = painter;
+    setPainter(null);
+    exec(() => {
+      let any = pasteLook(el, p.look);
+      const apply = (m) => {
+        if (!m.editable || !p.run) return;
+        const all = allRange(m);
+        applyRunProps(m, all.from, all.to, p.run);
+        if (p.algn) for (const para of m.paras) setParaProp(para, 'algn', p.algn);
+        if (commit(m)) any = true;
+      };
+      // 표는 누른 칸에만 입힌다
+      if (shapeKind(el) === 'tbl') { if (cell) apply(parseTxBody(cell)); } else for (const tb of allTxBodies(el)) apply(parseTxBody(tb));
+      if (any) part().touch();
+      else if (toast) toast(t('이 개체에는 복사한 서식을 입힐 수 없습니다.'), true);
+    }, { sel: [el] });
+  }
 
   // ---------------------------------------------------------------- 상태(리본 표시용)
   function primaryNode() {
@@ -867,7 +965,7 @@ export function createEditor(host, deck, hooks) {
       return;
     }
     if (k === 'Delete' || k === 'Backspace') { if (sel.length) { e.preventDefault(); E.deleteShapes(); } return; }
-    if (k === 'Escape') { setSel([]); return; }
+    if (k === 'Escape') { if (painter) setPainter(null); else setSel([]); return; }
     if (k === 'F2' || k === 'Enter') { if (sel.length === 1) { e.preventDefault(); const n = nodeOf(sel[0]); if (n) beginEdit(n, null, 'end'); } return; }
     if (k.startsWith('Arrow') && sel.length) {
       e.preventDefault();
@@ -889,6 +987,7 @@ export function createEditor(host, deck, hooks) {
     get selCount() { return sel.length; },
     get zoom() { return view.zoom; },
     scale, state, shapeStyleState,
+    copyFormat, painting: () => !!painter,
     canUndo: () => si > 0,
     canRedo: () => si < states.length - 1,
     undo, redo,
@@ -902,6 +1001,7 @@ export function createEditor(host, deck, hooks) {
       layout();
     },
     endEdit() { if (edit) endEdit(true); },
+    flushEdit,
     markSaved() { savedSi = si; dirty(); },
     isDirty: () => si !== savedSi,
     // 슬라이드

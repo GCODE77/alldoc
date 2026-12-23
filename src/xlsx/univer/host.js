@@ -1,8 +1,8 @@
 // Univer 를 만들고 붙이는 곳. 이 파일과 import 하는 모든 @univerjs/* 는 엑셀/CSV 를 처음 열 때만 내려받는 별도 청크다
 // (loader.js 가 동적 import 한다). 홈과 다른 형식은 이 코드를 받지 않는다.
 // 협업 서버, 원격 글꼴, CDN 은 쓰지 않는다. 네트워크 플러그인은 preset 이 등록하지만 요청을 보내는 쪽(수식 함수 등)이 없다.
-import { CommandType, IUndoRedoService, LocaleType, mergeLocales } from '@univerjs/core';
-import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
+import { CommandType, ICommandService, IUndoRedoService, LocaleType, mergeLocales } from '@univerjs/core';
+import { IFunctionService, UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter';
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort';
 import { iconGroup, iconMap, UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting';
@@ -10,7 +10,7 @@ import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-v
 import { UniverSheetsFindReplacePreset } from '@univerjs/preset-sheets-find-replace';
 import { UniverSheetsNotePreset } from '@univerjs/preset-sheets-note';
 import { UniverSheetsDrawingPreset } from '@univerjs/preset-sheets-drawing';
-import { UniverSheetsTablePreset } from '@univerjs/preset-sheets-table';
+import { TableManager, UniverSheetsTablePreset } from '@univerjs/preset-sheets-table';
 import { UniverSheetsHyperLinkPreset } from '@univerjs/preset-sheets-hyper-link';
 import '@univerjs/preset-sheets-core/lib/index.css';
 import '@univerjs/preset-sheets-filter/lib/index.css';
@@ -104,6 +104,38 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
   });
   const workbook = univerAPI.createWorkbook(snapshot);
   const charts = attachCharts({ univer, univerAPI, workbook });
+  // 56단계: Univer 0.25.1 은 표 범위가 바뀌어도 예전 범위로 해석해 둔 수식을 다시 쓴다(행을 넣으면 합계에서 끝 줄이 빠진다).
+  // 해석해 둔 것을 비우고, 그 표를 가리키는 이름(예: 금액들 = 판매표[금액])도 바뀌었다고 알린다
+  const cs = univer.__getInjector().get(ICommandService);
+  const renew = cs.onCommandExecuted((cmd) => {
+    if (cmd.id !== 'formula.mutation.set-super-table') return;
+    const { unitId, tableName } = cmd.params;
+    univer.__getInjector().get(IFunctionService).deleteFormulaAstCacheKey('');
+    for (const n of workbook.getDefinedNames()) {
+      const p = n.toBuilder().build();
+      if (String(p.formulaOrRefString).toLowerCase().includes(String(tableName).toLowerCase() + '[')) cs.syncExecuteCommand('formula.mutation.set-defined-name', { ...p, unitId });
+    }
+  });
+  // 60단계: 행을 넣거나 지우면 Univer 는 표의 범위만 옮기고 걸러서 숨긴 줄 번호는 그대로 둔다. 번호도 함께 옮긴다.
+  // 새로 넣은 빈 줄이 바로 숨지 않도록 다시 거르지는 않는다. 줄을 옮기거나 정렬했으면 다시 거른다
+  const tm = univer.__getInjector().get(TableManager);
+  const follow = cs.onCommandExecuted((cmd) => {
+    const add = cmd.id === 'sheet.mutation.insert-row';
+    const cut = cmd.id === 'sheet.mutation.remove-rows';
+    if (!add && !cut && cmd.id !== 'sheet.mutation.move-rows' && cmd.id !== 'sheet.mutation.reorder-range') return;
+    const { unitId, subUnitId, range } = cmd.params;
+    for (const table of tm.getTablesBySubunitId(unitId, subUnitId)) {
+      const tf = table.getTableFilters();
+      const old = tf.getFilterOutRows();
+      if (!old || !old.size) continue;
+      if (add || cut) {
+        const n = range.endRow - range.startRow + 1;
+        tf._filterOutRows = new Set([...old].filter((r) => add || r < range.startRow || r > range.endRow).map((r) => (r < range.startRow ? r : add ? r + n : r - n)));
+        tf.doFilter = () => tf._filterOutRows;
+      }
+      try { tm._tableFilterChanged$.next({ unitId, subUnitId, tableId: table.getId() }); } finally { delete tf.doFilter; }
+    }
+  });
   return {
     univer,
     univerAPI,
@@ -111,6 +143,7 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
     charts,
     // 52단계: 조건부 서식 아이콘의 그림(data 주소). 인쇄와 PDF 에 쓴다
     cfIcon: (type, id) => (iconMap[type] || [])[Number(id)] || '',
+    clearUndo: () => univer.__getInjector().get(IUndoRedoService).clearUndoRedo(workbook.getId()),
     // 44단계: 여러 명령을 실행취소 한 번으로 묶는다. Univer 의 묶기는 되돌리는 목록을 실행한 순서대로 이어 붙여서
     // 행을 넣고 지운 것이 섞이면 어긋난다. 명령 하나를 마칠 때마다 step() 을 불러 구간을 적고, 끝에 구간 순서를 뒤집는다.
     async batch(fn) {
@@ -128,6 +161,8 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
       }
     },
     dispose() {
+      renew.dispose();
+      follow.dispose();
       charts.dispose();
       try { univerAPI.dispose(); } catch { /* 이미 정리됨 */ }
       try { univer.dispose(); } catch { /* 이미 정리됨 */ }

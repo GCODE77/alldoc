@@ -96,6 +96,7 @@ export function buildHwpRibbon(H) {
       { label: t('붙이기'), icon: '📋', run: () => H.paste(), disabled: noSel, title: t('클립보드의 글을 입력칸의 커서 자리에 넣고 바로 문서에 반영합니다') },
       { label: t('오려 두기'), icon: '✂', run: () => H.cut(), disabled: noSel, title: t('입력칸에서 고른 글(없으면 문단 전체)을 클립보드에 두고 지웁니다') },
       { label: t('복사하기'), icon: '⧉', run: () => H.copy(), disabled: noSel, title: t('입력칸에서 고른 글(없으면 문단 전체)을 클립보드에 둡니다') },
+      { label: t('모양 복사'), icon: '🖌', run: () => H.copyShape(), active: () => H.painting(), disabled: noSel, title: t('서식 복사: 이 문단의 글자·문단 모양을 다음에 누르는 문단에 입힙니다') },
     ] },
     { tab: edit, group: t('찾기'), items: [
       { label: t('찾기·바꾸기'), icon: '🔍', run: () => H.openFind(), active: () => H.findOpen(), title: t('글자를 찾고 바꿉니다(본문과 표 칸)') },

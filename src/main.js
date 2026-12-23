@@ -579,7 +579,7 @@ async function runAutosave(tab) {
     if (tab.libP) await tab.libP;
     await backupOriginal(tab);
     tab.forceDirty = true;
-    const { bytes } = await tab.viewer.getSave();
+    const { bytes } = await tab.viewer.getSave({ auto: true }); // 자동 저장: 쓰고 있는 글을 끊지 않는다
     await syncLibraryStrict(tab, bytes);
     tab.autosavedAt = Date.now();
     tab.autosaveFails = 0;

@@ -4,7 +4,7 @@
 // 흐름 보기는 rhwp 가 내보낸 HTML(문단, 표)을 sanitize 해서 폰 폭에 맞춰 다시 흘려 보인다.
 import { t } from '../common/i18n.js';
 import { askText, askConfirm } from '../common/ui.js';
-import { fmtRange, cpIndex } from './hwptext.js';
+import { fmtRange, cpIndex, charJson, paintProps } from './hwptext.js';
 import { textHunks } from '../ai/paraedit.js';
 import { formatSize } from '../common/fileio.js';
 import { sanitizeHtml } from '../common/sanitize.js';
@@ -386,11 +386,12 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     bBold.disabled = !sel || !sel.text;
     bItalic.disabled = !sel || !sel.text;
   }
-  function choose(it) {
+  function choose(it, quiet) {
     sel = it;
     input.value = it.text;
     status.textContent = '';
     for (const b of list.children) if (b.dataset.i !== undefined) b.setAttribute('aria-pressed', String(items[Number(b.dataset.i)] === it));
+    if (painter && !painter.part && !quiet) paintShape(); // 찾기로 옮겨 온 곳에는 입히지 않는다
     syncFmt();
     touchState();
     input.focus();
@@ -443,6 +444,8 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     tabBody.addEventListener('click', () => setTab('body'));
     tabTable.addEventListener('click', () => setTab('table'));
     btnOk.addEventListener('click', commit);
+    input.addEventListener('pointerdown', () => { if (painter) document.addEventListener('pointerup', () => setTimeout(paintPicked, 0), { once: true }); });
+    input.addEventListener('keyup', (e) => { if (painter && e.key === 'Shift') paintPicked(); });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); commit(); }
       else if (e.key === 'Escape') { input.value = sel ? sel.text : ''; input.blur(); }
@@ -603,6 +606,48 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     const b = input ? input.selectionEnd : null;
     const ok = mutate(() => acc.format(doc, sel, r.from, r.to, JSON.stringify(props)), r.part ? t('고른 글자의 서식을 바꿨습니다.') : t('서식을 바꿨습니다(이 문단 전체).'), true);
     if (ok && r.part && input) { input.value = sel.text; try { input.setSelectionRange(a, b); } catch { /* 표시만 못 함 */ } }
+  }
+  // 모양 복사(57단계): 한 번 누르면 글자·문단 모양을 기억하고, 다음에 누른 문단에 입힌다. 다시 누르면 그만둔다
+  let painter = null;
+  function copyShape() {
+    // 휴대폰은 길게 눌러 고르므로 떼는 때를 알 수 없다. 글자를 고른 뒤 단추를 한 번 더 누르면 입힌다
+    const spot = sel ? [sel, input.selectionStart, input.selectionEnd] : [];
+    if (painter && sel && spot[1] !== spot[2] && !spot.every((x, i) => x === painter.src[i])) { paintPicked(); return; }
+    if (painter) { painter = null; say(t('모양 복사를 그만두었습니다.'), false); touchState(); return; }
+    if (!sel || !sel.text) { say(t('글자가 있는 문단을 먼저 눌러 주세요.'), true); return; }
+    const r = curRange();
+    try { painter = { ...paintProps(acc.props(doc, sel, r.from), acc.pprops(doc, sel)), part: r.part, src: spot }; } catch { say(t('이 문단의 모양을 읽지 못했습니다.'), true); return; }
+    say(r.part ? t('고른 글자의 모양을 복사했습니다. 바꿀 문단을 누르고 입력칸에서 글자를 골라 주세요(휴대폰은 고른 뒤 모양 복사를 한 번 더).') : t('모양을 복사했습니다. 같은 모양으로 바꿀 문단을 누르거나, 입력칸에서 글자를 골라 주세요.'), false);
+    touchState();
+  }
+  function paintChars(char, from, to) {
+    let shaded = false;
+    for (let i = from; i < to && !shaded; i++) shaded = !/^#ffffff$/i.test(acc.props(doc, sel, i).shadeColor || '#ffffff');
+    return to > from ? acc.format(doc, sel, from, to, charJson(doc, char, shaded)) : '';
+  }
+  // 58단계: 입력칸에서 고른 글자에만 입힌다(글자 모양만)
+  function paintPicked() {
+    if (!painter || !sel || !sel.text) return;
+    const a = input.selectionStart;
+    const b = input.selectionEnd;
+    if (a === b) return;
+    if (input.value !== sel.text) { commit(); if (input.value !== sel.text) return; }
+    const p = painter;
+    painter = null;
+    const from = cpIndex(sel.text, a);
+    const to = cpIndex(sel.text, b);
+    const ok = mutate(() => paintChars(p.char, from, to), t('복사한 모양을 입혔습니다.'), true);
+    if (ok) { input.value = sel.text; try { input.setSelectionRange(a, b); } catch { /* 표시만 못 함 */ } }
+    syncFmt();
+  }
+  function paintShape() {
+    const p = painter;
+    painter = null;
+    mutate(() => {
+      paintChars(p.char, 0, acc.len(doc, sel));
+      return acc.pformat(doc, sel, JSON.stringify(p.para));
+    }, t('복사한 모양을 입혔습니다.'), true);
+    syncFmt();
   }
   function toggleChar(prop) {
     if (!sel || !sel.text) { say(t('글자가 있는 문단을 먼저 눌러 주세요.'), true); return; }
@@ -819,7 +864,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     }
     const it = items.find((x) => (cc ? x.kind === 'cell' && x.para === cc.parentPara && x.ctrl === cc.ctrlIdx && x.cell === cc.cellIdx && x.cellPara === cc.cellPara : x.kind === 'body' && x.sec === m.sec && x.para === m.para));
     if (!it) return false;
-    choose(it);
+    choose(it, true);
     const btn = list.querySelector('[data-i="' + items.indexOf(it) + '"]');
     if (btn && btn.scrollIntoView) btn.scrollIntoView({ block: 'nearest' });
     try { input.setSelectionRange(m.charOffset, m.charOffset + m.length); } catch { /* 선택 표시만 못 함 */ }
@@ -992,6 +1037,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   }
   const H = {
     state: ribbonState, undo, redo, canUndo: () => undoS.length > 0, canRedo: () => redoS.length > 0,
+    copyShape, painting: () => !!painter,
     charFmt, toggleChar, paraFmt, align: (v) => paraFmt({ alignment: v }), indent, splitPara, mergePara,
     insertTable, insertPicture, pageBreak, pageNumber, tableOp, setPage,
     setHeaderFooter, removeHeaderFooter, hasHf, insertFootnote, insertMemo, removeMemo, editMemo, memoList,

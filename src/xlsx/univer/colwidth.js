@@ -43,6 +43,12 @@ export async function dropFalseFlags(bytes) {
     const out = own.includes('cfvo') ? markOver(own) : own;
     if (out !== xml) { zip.file(f.name, out); hit = true; }
   }
+  // 57단계: 표의 필터 조건. ExcelJS 는 색, 아이콘, 순위, 날짜 조건을 만나면 파일을 못 연다(조건은 readTables 가 원본에서 읽는다)
+  for (const f of zip.file(/^xl\/tables\/[^/]+\.xml$/)) {
+    const xml = await f.async('string');
+    const out = xml.replace(/<((?:\w+:)?filterColumn)\b(?:[^>]*\/>|[\s\S]*?<\/\1>)/g, '');
+    if (out !== xml) { zip.file(f.name, out); hit = true; }
+  }
   return hit ? zip.generateAsync({ type: 'uint8array' }) : bytes;
 }
 // 통합 문서 기본 글꼴(첫 글꼴) -> { name, size, charset } 또는 null

@@ -121,8 +121,8 @@ export async function mountPptx(container, hooks) {
     aiApply: (res, before, slides) => E.aiApply(res, before, slides),
     // AI 글쓰기의 자료로 쓸 글(읽기 전용)
     readText() { let s = -1; return E.aiItems().map((x) => { const head = x.slide !== s ? '\n' + t('슬라이드 {n}', { n: x.slide + 1 }) + '\n' : ''; s = x.slide; return head + x.text; }).join('\n').trim(); },
-    async getSave() {
-      E.endEdit();
+    async getSave({ auto = false } = {}) {
+      if (auto) await E.flushEdit(); else E.endEdit();
       const out = await deck.save();
       // 저장한 파일을 다시 읽어 슬라이드 수가 같은지 확인한 뒤에만 내보낸다
       const chk = await openDeck(out);

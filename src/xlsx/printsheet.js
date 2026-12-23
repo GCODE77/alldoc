@@ -134,8 +134,8 @@ export function buildPrintSheet(snap, sid, plan, shown, floats, { live = () => n
       if (m && seen.has(m)) return;
       const [mr, mc] = m ? [m.startRow, m.startColumn] : [r.i, c.i];
       const x = cellOf(mr, mc);
-      const st = { ...styleOf((sh.columnData || {})[mc] && sh.columnData[mc].s), ...styleOf((sh.rowData || {})[mr] && sh.rowData[mr].s), ...styleOf(x && x.s) };
       const now = live(mr, mc);
+      const st = { ...(now && now.themeStyle), ...styleOf((sh.columnData || {})[mc] && sh.columnData[mc].s), ...styleOf((sh.rowData || {})[mr] && sh.rowData[mr].s), ...styleOf(x && x.s) };
       if (now && now.s && typeof now.s === 'object') Object.assign(st, now.s);
       const inR = m ? plan.rows.filter((y) => y.i >= m.startRow && y.i <= m.endRow) : [r];
       const inC = m ? plan.cols.filter((y) => y.i >= m.startColumn && y.i <= m.endColumn) : [c];
