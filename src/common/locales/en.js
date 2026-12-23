@@ -38,4 +38,5 @@ import stage42 from './en/stage42.js';
 import stage43 from './en/stage43.js';
 import stage44 from './en/stage44.js';
 import stage45 from './en/stage45.js';
-export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify, ...stage29, ...stage30, ...stage32, ...stage33, ...stage34a, ...stage34b, ...stage34c, ...stage35a, ...stage35b, ...stage36b, ...stage36a, ...stage37a, ...stage38a, ...stage35c, ...stage36c, ...stage37b, ...stage38b, ...stage39b, ...stage39a, ...stage40, ...stage41, ...stage42, ...stage43, ...stage44, ...stage45 };
+import stage46 from './en/stage46.js';
+export default { ...core, ...pdf, ...hwp, ...xlsx, ...office, ...graph, ...shell, ...ribbon, ...diagramedit, ...pdftools, ...exportdict, ...docs, ...slides, ...hwpedit, ...unify, ...stage29, ...stage30, ...stage32, ...stage33, ...stage34a, ...stage34b, ...stage34c, ...stage35a, ...stage35b, ...stage36b, ...stage36a, ...stage37a, ...stage38a, ...stage35c, ...stage36c, ...stage37b, ...stage38b, ...stage39b, ...stage39a, ...stage40, ...stage41, ...stage42, ...stage43, ...stage44, ...stage45, ...stage46 };

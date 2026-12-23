@@ -2,7 +2,7 @@
 // 차트 정보는 개체의 data.spec 에 있고, 행과 열이 늘거나 줄면 이 파일이 주소를 옮긴다. 옮긴 주소는 되돌리기에도 맞는다.
 import { ICommandService } from '@univerjs/core';
 import { createElement, useEffect, useRef } from 'react';
-import { IDrawingManagerService, ISheetDrawingService, InsertSheetDrawingCommand } from '@univerjs/preset-sheets-drawing';
+import { IDrawingManagerService, ISheetDrawingService, InsertSheetDrawingCommand, RemoveSheetDrawingCommand } from '@univerjs/preset-sheets-drawing';
 import { drawChart } from '../chart/chartdraw.js';
 import { readData, shiftRef } from '../chart/chartxml.js';
 
@@ -13,6 +13,7 @@ const MOVES = {
 };
 
 export function attachCharts({ univer, univerAPI, workbook }) {
+  const onEdit = { fn: null }; // 차트를 두 번 누르면 부른다
   const inj = univer.__getInjector();
   const stores = [inj.get(IDrawingManagerService), inj.get(ISheetDrawingService)];
   const unitId = workbook.getId();
@@ -25,6 +26,11 @@ export function attachCharts({ univer, univerAPI, workbook }) {
     const all = stores[1].getDrawingDataForUnit(unitId) || {};
     return Object.entries(all).flatMap(([sid, s]) => Object.values((s && s.data) || {}).filter((d) => d && d.componentKey === CHART_KEY && d.data && d.data.spec).map((d) => ({ id: d.drawingId, sid, drawing: d })));
   }
+  // 시트 위에 떠 있는 그림(47단계)
+  function images() {
+    const all = stores[1].getDrawingDataForUnit(unitId) || {};
+    return Object.entries(all).flatMap(([sid, s]) => ((s && s.order) || Object.keys((s && s.data) || {})).map((id) => s.data[id]).filter((d) => d && d.drawingType === 0).map((d) => ({ sid, drawing: d })));
+  }
   function specs() {
     const out = new Set();
     for (const st of stores) for (const s of Object.values(st.getDrawingDataForUnit(unitId) || {})) for (const d of Object.values((s && s.data) || {})) if (d && d.data && d.data.spec) out.add(d.data.spec);
@@ -34,7 +40,7 @@ export function attachCharts({ univer, univerAPI, workbook }) {
     const sh = workbook.getSheetBySheetId(sid);
     if (!sh || r >= sh.getMaxRows() || c >= sh.getMaxColumns()) return { v: null, s: '' };
     const g = sh.getRange(r, c);
-    const v = g.getValue();
+    const v = g.getRawValue(); // getValue 는 숫자 서식이 있으면 "1,200" 같은 글을 준다
     return { v: v === '' ? null : v, get s() { const x = g.getDisplayValue(); return x == null ? '' : String(x); } };
   };
 
@@ -56,7 +62,7 @@ export function attachCharts({ univer, univerAPI, workbook }) {
       ro.observe(box.current);
       return () => { views.delete(paint); ro.disconnect(); };
     }, [floatDomId]);
-    return createElement('div', { ref: box, className: 'sv-chart' });
+    return createElement('div', { ref: box, className: 'sv-chart', onDoubleClick: () => { if (onEdit.fn) onEdit.fn(floatDomId); } });
   }
   univerAPI.registerComponent(CHART_KEY, Chart);
   univerAPI.registerComponent('AllDocChartIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }, createElement('path', { d: 'M2 2v12h12M5 11V8M8.5 11V4M12 11V6.5' })));
@@ -94,11 +100,25 @@ export function attachCharts({ univer, univerAPI, workbook }) {
 
   return {
     list,
+    images,
+    onEdit,
     cellOf,
     // place: placeOf / placeAt 이 준 자리
     insert(sid, spec, place) {
       const drawingId = 'chart' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       return univerAPI.executeCommand(InsertSheetDrawingCommand.id, { unitId, drawings: [{ unitId, subUnitId: sid, drawingId, drawingType: 8, componentKey: CHART_KEY, allowTransform: true, data: { spec }, ...place }] });
+    },
+    // 지금 골라 둔 차트. 없으면 null
+    focused() {
+      const ids = new Set(stores[0].getFocusDrawings().map((d) => d.drawingId));
+      return list().find((x) => ids.has(x.id)) || null;
+    },
+    // 같은 자리에 새 spec 으로 바꿔 넣는다. 부르는 쪽이 batch 로 묶는다
+    async replace(it, spec, step) {
+      const { transform, sheetTransform, axisAlignSheetTransform } = it.drawing;
+      if (!(await univerAPI.executeCommand(RemoveSheetDrawingCommand.id, { unitId, drawings: [{ unitId, subUnitId: it.sid, drawingId: it.id, drawingType: 8 }] }))) return false;
+      step();
+      return this.insert(it.sid, spec, { transform, sheetTransform, axisAlignSheetTransform });
     },
     dispose() { clearTimeout(timer); views.clear(); try { sub0.dispose(); sub.dispose(); } catch { /* 이미 정리됨 */ } },
   };

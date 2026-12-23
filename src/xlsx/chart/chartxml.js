@@ -11,7 +11,7 @@ const MAX_POINTS = 2000;
 export const TYPES = ['col', 'bar', 'line', 'pie'];
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-const EMU = 9525;
+export const EMU = 9525;
 
 const colName = (c) => { let s = ''; for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
 const colNum = (s) => [...s.toUpperCase()].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
@@ -86,6 +86,31 @@ export function specFromBlock(type, title, sid, b, at) {
     series.length = 1;
   }
   return { spec: { type, title: String(title || '').slice(0, 200), refs, cat, series } };
+}
+
+// 46단계: 차트의 주소를 한 네모 범위로 나타낼 수 있으면 { sid, block }, 아니면 null(흩어진 범위, 지워진 칸, 다른 파일)
+export function blockOf(spec, atOf) {
+  const used = [spec.cat, ...spec.series.flatMap((s) => [s.name, s.val])].filter((i) => i >= 0).map((i) => spec.refs[i]);
+  if (!used.length || used.some((r) => r.text != null || r.dead || r.sid !== used[0].sid)) return null;
+  const { sid } = used[0];
+  const block = { r0: Math.min(...used.map((r) => r.r0)), r1: Math.max(...used.map((r) => r.r1)), c0: Math.min(...used.map((r) => r.c0)), c1: Math.max(...used.map((r) => r.c1)) };
+  // 그 범위로 다시 만들었을 때 같은 계열이 나와야 한다
+  const { spec: again } = specFromBlock('col', '', sid, block, atOf(sid));
+  const sig = (s) => JSON.stringify([s.cat, ...s.series.flatMap((x) => [x.name, x.val])].map((i) => { const r = s.refs[i]; return r ? [r.r0, r.r1, r.c0, r.c1] : 0; }));
+  return again && sig(again) === sig(spec) ? { sid, block } : null;
+}
+// 차트의 종류, 제목, 범위를 바꾼 새 spec. block 이 null 이면 지금 주소를 그대로 쓴다. { spec } 또는 { error }
+export function editSpec(old, { type, title, block, sid }, atOf) {
+  if (block) return specFromBlock(type, title, sid, block, atOf(sid));
+  const series = old.series.filter((s) => old.refs[s.val] && old.refs[s.val].text == null && !old.refs[s.val].dead);
+  if (!TYPES.includes(type) || !series.length) return { error: 'empty' };
+  if (series.length > MAX_SERIES) return { error: 'series' };
+  if (type === 'pie') {
+    const r = old.refs[series[0].val];
+    if (Math.max(r.r1 - r.r0, r.c1 - r.c0) + 1 > MAX_SERIES) return { error: 'slices' };
+    series.length = 1;
+  }
+  return { spec: { type, title: String(title || '').slice(0, 200), refs: old.refs.map((r) => ({ ...r })), cat: old.cat, series: series.map((s) => ({ ...s })) } };
 }
 
 // spec 의 값 읽기. cellOf(sid, r, c) -> { v: 숫자|글|null, s: 보이는 글 }
@@ -193,18 +218,18 @@ export function parseChartXml(xml, sidOf) {
 }
 
 const relsOf = (path) => path.replace(/([^/]+)$/, '_rels/$1.rels');
-function resolve(base, target) { return new URL(target, 'http://x/' + base).pathname.slice(1); }
-async function readRels(zip, path) {
+export function resolvePart(base, target) { return new URL(target, 'http://x/' + base).pathname.slice(1); }
+export async function readRels(zip, path) {
   const f = zip.file(relsOf(path));
   const out = [];
   if (f) for (const m of (await f.async('string')).matchAll(/<Relationship\b[^>]*>/g)) { const g = (k) => (new RegExp('\\b' + k + '="([^"]*)"').exec(m[0]) || [])[1] || ''; out.push({ id: g('Id'), type: g('Type').replace(/^.*\//, ''), target: decodeEntities(g('Target')), ext: g('TargetMode') === 'External' }); }
   return out;
 }
 // 시트 이름 -> 시트 부품 경로
-async function sheetPaths(zip) {
+export async function sheetPaths(zip) {
   const wb = zip.file('xl/workbook.xml');
   if (!wb) return new Map();
-  const rels = new Map((await readRels(zip, 'xl/workbook.xml')).map((r) => [r.id, resolve('xl/workbook.xml', r.target)]));
+  const rels = new Map((await readRels(zip, 'xl/workbook.xml')).map((r) => [r.id, resolvePart('xl/workbook.xml', r.target)]));
   const out = new Map();
   for (const m of (await wb.async('string')).matchAll(/<sheet\b[^>]*>/g)) { const nm = /\bname="([^"]*)"/.exec(m[0]); const id = /\br:id="([^"]*)"/.exec(m[0]); if (nm && id) out.set(decodeEntities(nm[1]), rels.get(id[1])); }
   return out;
@@ -217,14 +242,14 @@ export async function readCharts(bytes, sidOf) {
   for (const [sheet, path] of await sheetPaths(zip)) {
     if (!path || !sidOf(sheet)) continue;
     for (const d of (await readRels(zip, path)).filter((r) => r.type === 'drawing' && !r.ext)) {
-      const dp = resolve(path, d.target);
+      const dp = resolvePart(path, d.target);
       const f = zip.file(dp);
       if (!f) continue;
       const rels = await readRels(zip, dp);
       for (const m of (await f.async('string')).matchAll(/<xdr:twoCellAnchor\b[^>]*>([\s\S]*?)<\/xdr:twoCellAnchor>/g)) {
         const id = /<c:chart\b[^>]*\br:id="([^"]+)"/.exec(m[1]);
         const r = id && !/<xdr:grpSp>/.test(m[1]) && rels.find((x) => x.id === id[1] && x.type === 'chart');
-        const cf = r && zip.file(resolve(dp, r.target));
+        const cf = r && zip.file(resolvePart(dp, r.target));
         if (!cf) continue;
         const pos = (tag) => { const b = (new RegExp('<xdr:' + tag + '>([\\s\\S]*?)</xdr:' + tag + '>').exec(m[1]) || [])[1] || ''; const g = (k) => Number((new RegExp('<xdr:' + k + '>\\s*(-?\\d+)').exec(b) || [])[1] || 0); return { column: g('col'), columnOffset: g('colOff') / EMU, row: g('row'), rowOffset: g('rowOff') / EMU }; };
         const spec = parseChartXml(await cf.async('string'), sidOf);
@@ -236,24 +261,42 @@ export async function readCharts(bytes, sidOf) {
 }
 
 // charts: [{ sheet, from, to, spec }] 를 새로 만든 xlsx(그림 부품이 없는 ExcelJS 결과)에 넣는다
-export async function addCharts(bytes, charts, env) {
-  if (!charts.length) return bytes;
+// pics(47단계): [{ sheet, from, to, ext, base64, editAs, xml(id, rid) }]. 그림을 먼저, 차트를 그 위에 둔다
+export async function addCharts(bytes, charts, env, pics = []) {
+  if (!charts.length && !pics.length) return bytes;
   const zip = await JSZip.loadAsync(bytes);
   const paths = await sheetPaths(zip);
   let ct = await zip.file('[Content_Types].xml').async('string');
   const free = (dir, base) => { let n = 1; while (zip.file(dir + base + n + '.xml')) n++; return dir + base + n + '.xml'; };
   const over = (p, t) => { ct = ct.replace('</Types>', '<Override PartName="/' + p + '" ContentType="application/vnd.openxmlformats-officedocument.' + t + '+xml"/></Types>'); };
-  for (const sheet of new Set(charts.map((c) => c.sheet))) {
+  const media = new Map();
+  const mediaOf = (im) => {
+    const key = im.ext + im.base64;
+    if (!media.has(key)) {
+      let n = 1; while (zip.file('xl/media/image' + n + '.' + im.ext)) n++;
+      media.set(key, 'image' + n + '.' + im.ext);
+      zip.file('xl/media/image' + n + '.' + im.ext, im.base64, { base64: true });
+      if (!new RegExp('<Default\\b[^>]*Extension="' + im.ext + '"', 'i').test(ct)) ct = ct.replace(/<Types\b[^>]*>/, (m) => m + '<Default Extension="' + im.ext + '" ContentType="image/' + im.ext + '"/>');
+    }
+    return media.get(key);
+  };
+  for (const sheet of new Set([...pics, ...charts].map((c) => c.sheet))) {
     const path = paths.get(sheet);
     if (!path || !zip.file(path)) throw new Error('chart sheet missing');
     const dp = free('xl/drawings/', 'drawing');
     let anchors = ''; let rels = '';
-    charts.filter((c) => c.sheet === sheet).forEach((c, i) => {
+    const pos = (tag, p) => '<xdr:' + tag + '><xdr:col>' + p.column + '</xdr:col><xdr:colOff>' + Math.max(0, Math.round(p.columnOffset * EMU)) + '</xdr:colOff><xdr:row>' + p.row + '</xdr:row><xdr:rowOff>' + Math.max(0, Math.round(p.rowOffset * EMU)) + '</xdr:rowOff></xdr:' + tag + '>';
+    const mine = pics.filter((c) => c.sheet === sheet);
+    mine.forEach((im, i) => {
+      rels += '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/image" Target="../media/' + mediaOf(im) + '"/>';
+      anchors += '<xdr:twoCellAnchor editAs="' + im.editAs + '">' + pos('from', im.from) + pos('to', im.to) + im.xml(i + 2, 'rId' + (i + 1)) + '<xdr:clientData/></xdr:twoCellAnchor>';
+    });
+    charts.filter((c) => c.sheet === sheet).forEach((c, k) => {
+      const i = mine.length + k;
       const cp = free('xl/charts/', 'chart');
       zip.file(cp, buildChartXml(c.spec, env));
       over(cp, 'drawingml.chart');
       rels += '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/chart" Target="../charts/' + cp.replace(/^.*\//, '') + '"/>';
-      const pos = (tag, p) => '<xdr:' + tag + '><xdr:col>' + p.column + '</xdr:col><xdr:colOff>' + Math.max(0, Math.round(p.columnOffset * EMU)) + '</xdr:colOff><xdr:row>' + p.row + '</xdr:row><xdr:rowOff>' + Math.max(0, Math.round(p.rowOffset * EMU)) + '</xdr:rowOff></xdr:' + tag + '>';
       anchors += '<xdr:twoCellAnchor>' + pos('from', c.from) + pos('to', c.to) + '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="' + (i + 2) + '" name="Chart ' + (i + 1) + '"' + (c.spec.title ? ' descr="' + escapeAttr(c.spec.title) + '"' : '') + '/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId' + (i + 1) + '"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
     });
     const relx = (s) => X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + s + '</Relationships>';

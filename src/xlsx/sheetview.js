@@ -9,8 +9,9 @@ import { sanitizeView } from '../common/autosave.js';
 import { excelToSnapshot, snapshotToXlsxBytes, sheetToRows, MAX_CELLS } from './univer/convert.js';
 import { csvToSnapshot, snapshotToCsvBytes, MAX_CSV_CELLS } from './univer/csv.js';
 import { scanLossy } from './univer/lossy.js';
-import { addCharts, blockText, readCharts, specFromBlock, MAX_SERIES } from './chart/chartxml.js';
+import { addCharts, blockOf, blockText, editSpec, readCharts, specFromBlock, MAX_SERIES } from './chart/chartxml.js';
 import { freePlace, placeOf } from './chart/place.js';
+import { fromDrawing, picXml, readImages, toDrawing } from './chart/images.js';
 import { askChart } from './chart/chartdialog.js';
 import { readCells, fromRef, toCellData, newRow, shiftFormula } from '../ai/celledit.js';
 
@@ -120,8 +121,18 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     // 45단계: 읽을 수 있는 차트는 시트 위에 띄우고 저장 때 다시 넣는다. 못 읽은 것만 사라지는 내용으로 알린다
     const sidOf = (nm) => { const s = Object.values(snapshot.sheets).find((x) => x.name.toLowerCase() === nm.toLowerCase()); return s && s.id; };
     const found = lossy.some((x) => x.code === 'charts') ? await readCharts(bytes, sidOf).catch(() => []) : [];
-    if (found.length) {
+    // 47단계: 그림도 시트 위에 띄우고 저장 때 다시 넣는다
+    const pics = lossy.some((x) => x.code === 'images') ? await readImages(bytes, sidOf).catch(() => null) : null;
+    if (pics) lossy = lossy.map((x) => (x.code === 'images' ? { ...x, n: pics.lost } : x)).filter((x) => x.code !== 'images' || x.n > 0);
+    if (found.length || (pics && pics.images.length)) {
       const data = {};
+      (pics ? pics.images : []).forEach((im, i) => {
+        const sid = sidOf(im.sheet);
+        const id = 'image' + (i + 1);
+        const d = (data[sid] = data[sid] || { data: {}, order: [] });
+        d.data[id] = { unitId: snapshot.id, subUnitId: sid, drawingId: id, ...toDrawing(snapshot.sheets[sid], im) };
+        d.order.push(id);
+      });
       found.forEach((c, i) => {
         const sid = sidOf(c.sheet);
         const id = 'chart' + (i + 1);
@@ -223,7 +234,13 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
       if (ids.length > 1) items.push(t('둘째 시트부터는 저장되지 않음(첫 시트만 저장)'));
       if (formulas) items.push(t('수식 {n}개는 계산된 값으로 저장', { n: formulas }));
       if (styled) items.push(t('서식은 저장되지 않음'));
-    } else if (hostApi.lostByEdit) items = items.concat(hostApi.lostByEdit);
+    } else {
+      // 편집하다 넣은 그림 가운데 xlsx 에 담지 못하는 것(웹 그림 형식, 칸 안 그림)
+      const { sheets } = workbook.save();
+      let n = hostApi.charts.images().filter((x) => sheets[x.sid] && !fromDrawing(sheets[x.sid], x.drawing)).length;
+      for (const sh of Object.values(sheets)) for (const row of Object.values(sh.cellData || {})) for (const c of Object.values(row || {})) if (c && c.p && c.p.drawingsOrder) n += c.p.drawingsOrder.length;
+      if (n) { const was = lossy.find((x) => x.code === 'images'); items = items.filter((x) => !was || x !== lossLabel('images', was.n)).concat(lossLabel('images', n + (was ? was.n : 0))); }
+    }
     if (!items.length) { warned = true; return true; }
     const ok = await askConfirm(t('저장하면 다음 내용은 파일에 남지 않습니다: {list}.', { list: items.join(', ') }) + ' ' + t('원본 파일은 바뀌지 않고 수정본은 새 이름으로 저장됩니다. 계속할까요?'), { okLabel: t('저장'), cancelLabel: t('취소'), title: t('저장하면 사라지는 내용이 있습니다') });
     if (ok) warned = true;
@@ -231,15 +248,34 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
   }
 
   // 45단계 차트 넣기. 오류면 그 코드('empty' 등), 되면 ''
+  const reader = (sh) => (r, c) => { const x = ((sh.cellData || {})[r] || {})[c]; return x ? (x.v == null && (x.f || x.si) ? 0 : x.t === 1 || x.t === 3 ? String(x.v ?? '') : x.v) : null; };
   async function insertChart(sid, type, title, block) {
     const sh = workbook.save().sheets[sid];
-    const cell = (r, c) => { const x = ((sh.cellData || {})[r] || {})[c]; return x ? (x.v == null && (x.f || x.si) ? 0 : x.t === 1 || x.t === 3 ? String(x.v ?? '') : x.v) : null; };
-    const { spec, error } = specFromBlock(type, title, sid, block, cell);
+    const { spec, error } = specFromBlock(type, title, sid, block, reader(sh));
     if (error) return error;
     const others = hostApi.charts.list().filter((x) => x.sid === sid).map((x) => x.drawing);
     return (await hostApi.charts.insert(sid, spec, freePlace(sh, others))) ? '' : 'empty';
   }
+  // 46단계: 골라 둔(또는 두 번 누른) 차트 고치기. 실행취소 한 번으로 돌아간다
+  async function editChart(it) {
+    const { spec } = it.drawing.data;
+    const snap = workbook.save();
+    const atOf = (sid) => reader(snap.sheets[sid] || {});
+    const b = blockOf(spec, atOf);
+    const was = b ? blockText(b.block) : '';
+    const a = await askChart(was, { type: spec.type, title: spec.title, own: !!spec.raw });
+    if (!a) return;
+    const same = !a.block || blockText(a.block) === was;
+    if (same && a.type === spec.type && a.title === spec.title) return;
+    const now = hostApi.charts.list().find((x) => x.id === it.id);
+    if (!now) return;
+    const r = editSpec(now.drawing.data.spec, { type: a.type, title: a.title, block: same ? null : a.block, sid: b ? b.sid : it.sid }, atOf);
+    if (r.error) { chartError(r.error); return; }
+    await hostApi.batch((step) => hostApi.charts.replace(now, r.spec, step));
+  }
   async function chartMenu() {
+    const cur = hostApi.charts.focused();
+    if (cur) { await editChart(cur); return; }
     const g = workbook.getActiveRange();
     const sid = activeSheetId();
     let b = g ? { r0: g.getRow(), r1: g.getRow() + g.getHeight() - 1, c0: g.getColumn(), c1: g.getColumn() + g.getWidth() - 1 } : null;
@@ -251,12 +287,15 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     const a = await askChart(b ? blockText(b) : '');
     if (!a) return;
     const e = await insertChart(sid, a.type, a.title, a.block);
-    if (!e) return;
+    if (e) chartError(e);
+  }
+  function chartError(e) {
     showToast(e === 'series' ? t('숫자 열은 {n}개까지 차트로 만들 수 있습니다. 범위를 줄여 주세요.', { n: MAX_SERIES })
       : e === 'slices' ? t('원 차트의 항목은 {n}개까지입니다. 막대 차트를 써 보세요.', { n: MAX_SERIES })
         : e === 'size' ? t('범위가 너무 큽니다. 2,000행 아래로 줄여 주세요.') : t('고른 범위에 숫자가 없어 차트를 만들지 못했습니다.'), { kind: 'error' });
   }
   if (!isCsv) {
+    hostApi.charts.onEdit.fn = (id) => { const it = hostApi.charts.list().find((x) => x.id === id); if (it && !document.getElementById('chart-dialog')) editChart(it); };
     const menu = (id, path) => { try { univerAPI.createMenu({ id, title: t('차트 넣기'), tooltip: t('차트 넣기'), icon: 'AllDocChartIcon', action: () => { chartMenu(); } }).appendTo(path); } catch (e) { console.warn('chart menu', e); } };
     menu('alldoc.insert-chart', 'ribbon.insert.media');
     menu('alldoc.insert-chart-menu', ['contextMenu.mainArea', 'contextMenu.others']);
@@ -412,7 +451,8 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
       const out = await snapshotToXlsxBytes(snap, { formulaOf });
       const nameOf = (sid) => (snap.sheets[sid] ? snap.sheets[sid].name : null);
       const charts = hostApi.charts.list().filter((x) => nameOf(x.sid)).map(({ sid, drawing: d }) => ({ sheet: nameOf(sid), from: d.sheetTransform.from, to: d.sheetTransform.to, spec: d.data.spec }));
-      return { bytes: await addCharts(out, charts, { nameOf, cellOf: hostApi.charts.cellOf }), mime: XLSX_MIME };
+      const pics = hostApi.charts.images().filter((x) => nameOf(x.sid)).map(({ sid, drawing }) => { const im = fromDrawing(snap.sheets[sid], drawing); return im && { ...im, sheet: nameOf(sid), xml: (id, rid) => picXml(im, id, rid) }; }).filter(Boolean);
+      return { bytes: await addCharts(out, charts, { nameOf, cellOf: hostApi.charts.cellOf }, pics), mime: XLSX_MIME };
     },
     // 23단계 내보내기: 지금 시트의 사용 범위를 글 2차원 배열로(날짜 서식 칸은 보이는 날짜)
     getSheetRows() {
