@@ -1,6 +1,6 @@
 // 43단계 PPT 를 AI 로 고치기(DOM 없음). 모든 슬라이드의 글상자, 도형, 표 칸, 묶음 안 글을 줄바꿈과 필드로 끊긴 조각으로 내주고 바뀐 글자만 고친다.
 import { child } from './deck.js';
-import { topShapes, shapeKind } from './shapes.js';
+import { addTextBox, setXfrm, topShapes, shapeKind } from './shapes.js';
 import { localName } from '../mindmap/xmlmini.js';
 import { parseTxBody, commit, normalize } from './text.js';
 import { textHunks } from '../ai/paraedit.js';
@@ -83,5 +83,54 @@ export function applyItems(items, res, before) {
   }
   for (const m of touched) { for (const p of m.paras) if (p.items.length) normalize(p); commit(m); }
   for (const p of parts) p.touch();
+  return { done, skipped };
+}
+
+// 44단계: 슬라이드 넣기, 지우기, 발표자 메모
+export const slideInfo = (deck) => deck.slides().map((s, i) => ({ id: s.id, note: deck.getNotes(i), canNote: deck.canEditNotes(i) }));
+const phKinds = (part) => { const m = [...part.xml().matchAll(/<p:ph\b[^>]*>/g)].map((x) => (/\btype="(\w+)"/.exec(x[0]) || [])[1] || 'obj'); return { title: m.some((k) => /^(title|ctrTitle)$/.test(k)), body: m.some((k) => /^(body|obj|subTitle)$/.test(k)) }; };
+// 제목과 본문 자리가 있는 레이아웃: 앞 슬라이드의 것, "제목 및 내용", 그 밖의 것 순서
+function pickLayout(deck, i, needBody) {
+  const now = deck.chainOf(deck.slide(i).path).layout;
+  const all = deck.layouts();
+  const ok = (p) => { const k = phKinds(p); return k.title && (!needBody || k.body); };
+  const nowIsCover = now && /<p:sldLayout\b[^>]*\btype="(title|secHead)"/.test(now.xml());
+  if (now && !nowIsCover && ok(now)) return now.path;
+  const x = all.find((l) => l.type === 'obj' && ok(l.part)) || all.find((l) => !/^(title|secHead)$/.test(l.type) && ok(l.part)) || all.find((l) => ok(l.part));
+  return x ? x.path : null;
+}
+// res: { notes, newSlides, delSlides }, before: 보낼 때의 slideInfo. 뒤에서부터 처리해 앞 번호가 밀리지 않는다
+export function applySlides(deck, res, before) {
+  let done = 0;
+  let skipped = 0;
+  const now = slideInfo(deck);
+  const same = (i) => now.length === before.length && now.every((s, k) => s.id === before[k].id) && !!now[i];
+  for (const [i, text] of res.notes) {
+    if (!same(i) || now[i].note !== before[i].note || !now[i].canNote || res.delSlides.has(i)) { skipped++; continue; }
+    deck.setNotes(i, text);
+    done++;
+  }
+  for (const i of [...new Set([...res.newSlides.keys(), ...res.delSlides])].sort((a, b) => b - a)) {
+    const add = res.newSlides.get(i) || [];
+    if (!same(i)) { skipped += add.length + (res.delSlides.has(i) ? 1 : 0); continue; }
+    for (const s of [...add].reverse()) {
+      const lp = pickLayout(deck, i, s.lines.length > 0);
+      if (lp) deck.fillSlide(deck.addSlide(i, lp), s.title, s.lines);
+      else { // 제목 자리가 있는 레이아웃이 없는 파일: 글상자로 넣는다
+        const now0 = deck.chainOf(deck.slide(i).path).layout || (deck.layouts()[0] || {}).part;
+        if (!now0) { skipped++; continue; }
+        const n = deck.addSlide(i, now0.path);
+        deck.fillSlide(n, '', []);
+        const part = deck.slide(n).part;
+        const { cx, cy } = deck.size;
+        const m = Math.round(cx * 0.07);
+        if (s.title) setXfrm(addTextBox(deck, part, s.title), { x: m, y: Math.round(cy * 0.08), cx: cx - 2 * m, cy: Math.round(cy * 0.14) });
+        if (s.lines.length) setXfrm(addTextBox(deck, part, s.lines.join('\n')), { x: m, y: Math.round(cy * 0.28), cx: cx - 2 * m, cy: Math.round(cy * 0.6) });
+        part.touch();
+      }
+      done++;
+    }
+    if (res.delSlides.has(i)) { if (deck.count <= 1) skipped++; else { deck.deleteSlide(i); done++; } }
+  }
   return { done, skipped };
 }

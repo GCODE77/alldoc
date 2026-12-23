@@ -3,7 +3,7 @@
 import { getAttr, localName, elChildren, textOf } from '../mindmap/xmlmini.js';
 import { child, userError, T, resolvePath } from './deck.js';
 import { renderSlide, prepareMedia, renderText, slideCtx } from './render.js';
-import { allTxBodies, applyItems, collectItems } from './aitext.js';
+import { allTxBodies, applyItems, collectItems, applySlides, slideInfo } from './aitext.js';
 import { parseTxBody, rebuild, commit, applyRunProps, allRange, setParaProp, paraLen, readPPr, newTxBody, changeRunCase } from './text.js';
 import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName, shapeId } from './shapes.js';
 import { fillOf, lineOf } from './dml.js';
@@ -995,12 +995,16 @@ export function createEditor(host, deck, hooks) {
     },
     // 43단계: AI 고치기(모든 슬라이드의 글). 한 번에 되돌릴 수 있다
     aiItems() { if (edit) endEdit(true); return collectItems(deck); },
-    aiApply(res, before) {
+    aiSlides() { if (edit) endEdit(true); return slideInfo(deck); },
+    aiApply(res, before, slides) {
       if (edit) endEdit(true);
       const back = deck.snapshot();
       let r;
-      try { r = applyItems(collectItems(deck), res, before); } catch (e) { deck.restore(back); refresh({ all: true }); throw e; }
-      if (r.done) exec(() => {}, { all: true, sel: [] });
+      try {
+        r = applyItems(collectItems(deck), res, before);
+        if (slides) { const q = applySlides(deck, res, slides); r = { done: r.done + q.done, skipped: r.skipped + q.skipped }; }
+      } catch (e) { deck.restore(back); refresh({ all: true }); throw e; }
+      if (r.done) exec(() => {}, { all: true, sel: [], go: cur });
       return r;
     },
     // 문단

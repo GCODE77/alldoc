@@ -44,7 +44,7 @@ function segments(body) {
   return out;
 }
 // 43단계: 문단 뒤에 같은 문단 모양, 마지막 글자 서식으로 새 문단을 넣는다
-function addAfter(s, text) {
+function addAfter(s, text, front) {
   const np = s.p.cloneNode(false);
   for (const k of ['data-o', 'id']) np.removeAttribute(k);
   let inner = document.createTextNode(text);
@@ -56,7 +56,7 @@ function addAfter(s, text) {
     inner = c;
   }
   np.appendChild(inner);
-  s.p.after(np);
+  if (front) s.p.before(np); else s.p.after(np);
 }
 const isP = (n) => !!n && n.tagName === 'P';
 // 글자 노드 묶음에서 at 부터 del 글자를 지우고 ins 를 넣는다. 넣는 글은 바꾸는 첫 글자의 서식을 따른다.
@@ -236,14 +236,21 @@ export async function mountDocx(container, hooks) {
     },
     // 42D: AI 고치기. 글 조각(줄바꿈, 그림, 필드 등으로 끊긴 단위)마다 글을 내주고, 달라진 글자만 바꾼다
     aiParas: () => segments(ed.body).map((s) => s.text),
+    aiFront: true,
     aiApply({ edits, adds, dels }, before) {
       ed.checkpoint();
       const segs = segments(ed.body);
       let done = 0;
       let skipped = 0;
-      for (const i of new Set([...edits.keys(), ...adds.keys(), ...dels])) {
-        const s = segs[i];
+      for (const i of [...new Set([...edits.keys(), ...adds.keys(), ...dels])].sort((a, b) => a - b)) {
         const more = adds.get(i) || [];
+        if (i === -1) { // 맨 앞: 글이 있는 첫 문단 앞. 표 안이면 넣지 않는다
+          const f = segs[0];
+          if (!f || f.text !== before[0] || f.p.closest('td, th')) { skipped += more.length; continue; }
+          for (const x of more) { addAfter(f, x, true); done++; }
+          continue;
+        }
+        const s = segs[i];
         if (!s || s.text !== before[i]) { skipped += more.length + (edits.has(i) || dels.has(i) ? 1 : 0); continue; }
         // 구역이 끝나는 문단 뒤에 넣으면 다음 구역으로 넘어가므로 넣지 않는다
         if (more.length && (!s.last || s.p.hasAttribute('data-sx'))) skipped += more.length;

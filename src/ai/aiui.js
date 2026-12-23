@@ -2,8 +2,9 @@
 // 문서 글은 사용자가 확인을 눌러야만 Anthropic 으로 간다. 키는 화면에 다시 보여 주지 않고 로그에도 남기지 않는다.
 import { AiError, MODELS, MAX_TOKENS, MAX_REFS, PROVIDERS, providerOf, buildCopyPrompt, createAiStore, createEditSession, diffLines, isTextEditable, listModels, runAi, scrub } from './aicore.js';
 import { mountCopyBox, mountWrite } from './aiwrite.js';
-import { CELL_SYSTEM, cellLines, parseCellAnswer } from './celledit.js';
-import { PARA_SYSTEM, numberParas, parseParaAnswer } from './paraedit.js';
+import { CELL_SYSTEM, SHEET_SYSTEM, cellLines, fromRef, parseCellAnswer, toRef } from './celledit.js';
+import { typeName } from '../xlsx/chart/chartdialog.js';
+import { FRONT_SYSTEM, PARA_SYSTEM, SLIDE_SYSTEM, numberParas, parseParaAnswer, slideLines } from './paraedit.js';
 import { finishLogin, readCallback, startLogin } from './orlogin.js';
 import { askConfirm, showToast } from '../common/ui.js';
 import { t, getLang, getLangSetting, setLangSetting } from '../common/i18n.js';
@@ -44,33 +45,51 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       const snap = v.aiCells();
       const old = (ref) => { const x = snap.cells.get(ref); return x ? x.text : ''; };
       return {
-        text: cellLines(snap),
-        system: CELL_SYSTEM,
+        text: snap.cells.size ? (snap.name ? '(시트 이름: ' + snap.name + ')\n' : '') + cellLines(snap) : '',
+        system: CELL_SYSTEM + (snap.names ? SHEET_SYSTEM : ''),
         cells: true,
         parse: (a) => {
           const r = parseCellAnswer(a, snap);
           const ops = [...r.edits].flatMap(([ref, e]) => [...(old(ref) ? [{ t: 'del', s: ref + '  ' + old(ref) }] : []), ...(e.text ? [{ t: 'add', s: ref + '  ' + e.text }] : [])]);
-          return { ...r, n: r.edits.size, ops };
+          let n = r.edits.size;
+          for (const a of [...new Set([...r.rowDels, ...r.rowAdds.keys()])].sort((x, y) => x - y)) {
+            if (r.rowDels.has(a)) { n++; ops.push({ t: 'del', s: t('{n}행 지우기', { n: a + 1 }) + '  ' + [...snap.cells].filter(([k]) => Number(/\d+/.exec(k)[0]) === a + 1).map(([, x]) => x.text).join(' | ') }); }
+            for (const x of r.rowAdds.get(a) || []) { n++; ops.push({ t: 'add', s: (a < 0 ? t('맨 위에 새 행') : t('{n}행 아래에 새 행', { n: a + 1 })) + '  ' + x.join(' | ') }); }
+          }
+          for (const c of [...new Set([...r.colDels, ...r.colAdds.keys()])].sort((x, y) => x - y)) {
+            const nm = toRef(0, Math.max(0, c)).slice(0, -1);
+            if (r.colDels.has(c)) { n++; ops.push({ t: 'del', s: t('{n}열 지우기', { n: nm }) + '  ' + [...snap.cells].filter(([k]) => fromRef(k).c === c).slice(0, 50).map(([, x]) => x.text).join(' | ') }); }
+            for (const x of r.colAdds.get(c) || []) { n++; ops.push({ t: 'add', s: (c < 0 ? t('맨 왼쪽에 새 열') : t('{n}열 오른쪽에 새 열', { n: nm })) + '  ' + x.slice(0, 50).join(' | ') }); }
+          }
+          for (const c of r.charts) { n++; ops.push({ t: 'add', s: t('새 차트: {type}, {range}', { type: typeName(c.type), range: (c.sheet ? c.sheet + '!' : '') + c.ref }) + (c.title ? '  ' + c.title : '') }); }
+          for (const [nm, cells] of r.sheets) { n++; ops.push({ t: 'add', s: t('새 시트: {name}', { name: nm }) }); for (const [ref, e] of cells) ops.push({ t: 'add', s: '  ' + ref + '  ' + e.text }); }
+          return { ...r, n, ops };
         },
-        apply: (r) => v.aiApplyCells(r.edits, snap),
+        apply: (r) => v.aiApplyCells(r.edits, snap, r),
       };
     }
     const paras = v.aiParas();
+    const slides = v.aiSlides ? v.aiSlides() : null;
     return {
-      text: numberParas(paras, v.aiMarks ? v.aiMarks() : null),
-      system: PARA_SYSTEM,
+      text: numberParas(paras, v.aiMarks ? v.aiMarks() : null) + (slides ? slideLines(slides) : ''),
+      system: PARA_SYSTEM + (slides ? SLIDE_SYSTEM : v.aiFront ? FRONT_SYSTEM : ''),
       parse: (a) => {
-        const r = parseParaAnswer(a, paras);
+        const r = parseParaAnswer(a, paras, { front: !!v.aiFront, slides });
         let n = r.edits.size + r.dels.size;
         const ops = [];
         for (const i of [...new Set([...r.edits.keys(), ...r.adds.keys(), ...r.dels])].sort((x, y) => x - y)) {
-          ops.push({ t: r.edits.has(i) || r.dels.has(i) ? 'del' : 'same', s: paras[i] });
+          ops.push(i < 0 ? { t: 'same', s: t('(문서 맨 앞)') } : { t: r.edits.has(i) || r.dels.has(i) ? 'del' : 'same', s: paras[i] });
           if (r.edits.has(i)) ops.push({ t: 'add', s: r.edits.get(i) });
           for (const x of r.adds.get(i) || []) { ops.push({ t: 'add', s: x }); n++; }
         }
+        if (slides) {
+          for (const [i, x] of r.notes) { n++; const o = slides[i].note.trim(); if (o) ops.push({ t: 'del', s: t('슬라이드 {n} 메모', { n: i + 1 }) + '  ' + o }); ops.push({ t: 'add', s: t('슬라이드 {n} 메모', { n: i + 1 }) + '  ' + x }); }
+          for (const [i, list] of r.newSlides) for (const s of list) { n++; ops.push({ t: 'add', s: t('슬라이드 {n} 뒤에 새 슬라이드', { n: i + 1 }) + '  ' + [s.title, ...s.lines].join(' / ') }); }
+          for (const i of r.delSlides) { n++; ops.push({ t: 'del', s: t('슬라이드 {n} 지우기', { n: i + 1 }) }); }
+        }
         return { ...r, n, ops };
       },
-      apply: (r) => v.aiApply(r, paras),
+      apply: (r) => v.aiApply(r, paras, slides),
     };
   }
   const canEdit = (v) => isTextEditable(v) || isParaDoc(v);
@@ -83,7 +102,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       return bad ? { msg: t('AI의 답을 문단 번호로 읽지 못했습니다. 다시 시도하거나 다른 AI로 해 주세요.'), bad: true } : { msg: t('AI가 고칠 곳이 없다고 답했습니다.') };
     }
     stateOf(v).pending = { g, res, truncated };
-    return { msg: (g.cells ? t('바뀌는 칸 {n}개입니다. 확인하고 적용하거나 버리세요.', { n }) : t('바뀌는 문단 {n}개입니다. 확인하고 적용하거나 버리세요.', { n })) + (bad ? ' ' + t('알아볼 수 없는 줄 {n}개는 뺐습니다.', { n: bad }) : '') };
+    return { msg: t('바뀌는 곳 {n}군데입니다. 확인하고 적용하거나 버리세요.', { n }) + (bad ? ' ' + t('알아볼 수 없는 줄 {n}개는 뺐습니다.', { n: bad }) : '') };
   }
 
   function stateOf(v) {
@@ -548,7 +567,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
           let r;
           try { r = await g.apply(res); } catch { r = { done: 0, skipped: res.n }; }
           st.pending = null;
-          setStatus((r.done ? (g.cells ? t('칸 {n}개를 고쳤습니다. 편집기의 되돌리기로 원래대로 돌릴 수 있습니다.', { n: r.done }) : t('문단 {n}개를 고쳤습니다. 편집기의 되돌리기로 원래대로 돌릴 수 있습니다.', { n: r.done })) : t('적용하지 못했습니다. 문서는 그대로입니다.')) + (r.skipped ? ' ' + (g.cells ? t('그 사이 바뀐 칸 {n}개는 건너뛰었습니다.', { n: r.skipped }) : t('그 사이 바뀌었거나 고칠 수 없는 문단 {n}개는 건너뛰었습니다.', { n: r.skipped })) : ''), !r.done);
+          setStatus((r.done ? t('{n}군데를 고쳤습니다. 편집기의 되돌리기로 원래대로 돌릴 수 있습니다.', { n: r.done }) : t('적용하지 못했습니다. 문서는 그대로입니다.')) + (r.skipped ? ' ' + t('그 사이 바뀌었거나 고칠 수 없는 {n}군데는 건너뛰었습니다.', { n: r.skipped }) : ''), !r.done);
           renderResult();
           return;
         }

@@ -1042,6 +1042,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     },
     // 42D: AI 고치기. 본문 문단 다음에 표 칸 문단을 내주고, 달라진 글자만 바꾼다. 한 번에 되돌릴 수 있다.
     aiParas: editable ? () => aiItems().map((x) => x.text) : undefined,
+    aiFront: editable,
     aiApply: editable ? ({ edits, adds, dels }, before) => {
       const its = aiItems();
       let done = 0;
@@ -1049,8 +1050,15 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       // 뒤에서부터 고쳐야 앞 문단의 번호가 밀리지 않는다(표 칸이 본문보다 뒤에 있어 먼저 처리된다)
       const todo = [];
       for (const i of [...new Set([...edits.keys(), ...adds.keys(), ...dels])].sort((a, b) => b - a)) {
-        const it = its[i];
         const more = adds.get(i) || [];
+        if (i === -1) { // 맨 앞: 글이 있는 첫 본문 문단 앞. 표나 그림이 붙은 문단은 나누면 어긋날 수 있어 넣지 않는다
+          const f = its[0];
+          if (!f || f.kind !== 'body' || f.text !== before[0] || dels.has(0) || JSON.parse(doc.getControlTextPositions(f.sec, f.para)).length > (f.para === 0 ? 2 : 0)) { skipped += more.length; continue; }
+          todo.push({ it: f, add: [], front: more });
+          done += more.length;
+          continue;
+        }
+        const it = its[i];
         if (!it || it.text !== before[i]) { skipped += more.length + (edits.has(i) || dels.has(i) ? 1 : 0); continue; }
         const ctrls = it.kind === 'body' ? JSON.parse(doc.getControlTextPositions(it.sec, it.para)) : [];
         const job = { it, add: more, text: edits.get(i), del: dels.has(i) };
@@ -1064,7 +1072,17 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
       if (!todo.length) return { done: 0, skipped };
       const run = (r) => { if (JSON.parse(r).ok === false) throw new Error('no'); };
       const ok = mutate(() => {
-        for (const { it, add, text, del } of todo) {
+        for (const { it, add, text, del, front } of todo) {
+          if (front) {
+            const own = acc.text(doc, it);
+            for (const x of [...front].reverse()) {
+              run(acc.split(doc, it, 0));
+              run(acc.ins(doc, it, 0, x));
+              if (acc.text(doc, it) !== x) throw new Error('mismatch');
+            }
+            if (acc.text(doc, { ...it, para: it.para + front.length }) !== own) throw new Error('mismatch');
+            continue;
+          }
           const next = it.kind === 'body' ? { ...it, para: it.para + 1 } : { ...it, cellPara: it.cellPara + 1 };
           for (const x of [...add].reverse()) {
             run(acc.split(doc, it, acc.len(doc, it)));

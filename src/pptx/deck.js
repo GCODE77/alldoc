@@ -461,6 +461,23 @@ export class Deck {
     this.addRel(rp, T.layout, relativePath(path, layoutPath));
     return this._register(path, rp, afterIdx);
   }
+  // 44단계: 새 슬라이드의 제목과 첫 본문 자리에 글을 넣고, 안 쓴 본문 자리는 뺀다
+  fillSlide(i, title, lines) {
+    const part = this.slide(i).part;
+    const tree = child(child(part.root, 'cSld'), 'spTree');
+    let gotTitle = false;
+    let gotBody = false;
+    for (const sp of kids(tree, 'sp')) {
+      const isTitle = /^(title|ctrTitle)$/.test(getAttr(findDesc(sp, 'ph'), 'type') || '');
+      const use = isTitle ? (gotTitle ? null : [title]) : (gotBody || !lines.length ? null : lines);
+      if (!use) { removeChildEl(tree, sp); continue; }
+      if (isTitle) gotTitle = true; else gotBody = true;
+      const tb = child(sp, 'txBody');
+      for (const p of kids(tb, 'p')) removeChildEl(tb, p);
+      for (const x of use) tb.children.push(frag('<a:p xmlns:a="' + NS_A + '"><a:r><a:rPr lang="ko-KR"/><a:t>' + escText(x) + '</a:t></a:r></a:p>'));
+    }
+    part.touch();
+  }
   duplicateSlide(i) {
     const s = this.slide(i);
     if (!s) return -1;
@@ -634,13 +651,39 @@ export class Deck {
   }
   canEditNotes(i) {
     if (this.notesPartOf(i)) return !!notesBody(this.notesPartOf(i));
-    return this.relList(this.presRels).some((r) => r.type === T.notesMaster) && !!this.slide(i);
+    return !!this.slide(i) && (this.relList(this.presRels).some((r) => r.type === T.notesMaster) || !!this._plainTheme());
+  }
+  // 다른 부품을 가리키지 않는 테마(메모 마스터용으로 그대로 베낄 수 있다)
+  _plainTheme() {
+    const th = this.count ? this.chainOf(this.slide(0).path).theme : null;
+    return th && !/\br:(embed|id|link)=/.test(th.xml()) ? th : null;
+  }
+  // 44단계: 메모 마스터가 없는 파일에 최소한의 메모 마스터를 만든다
+  _makeNotesMaster() {
+    const th = this._plainTheme();
+    if (!th) return null;
+    const themePath = this._nextSlidePath('ppt/theme/', 'theme', '.xml');
+    this.parts.set(themePath, new Part(themePath, th.xml(), true));
+    this._addOverride(themePath, 'application/vnd.openxmlformats-officedocument.theme+xml');
+    const path = this._nextSlidePath('ppt/notesMasters/', 'notesMaster', '.xml');
+    const box = (id, name, ph, x, y, cx, cy, body) => '<p:sp><p:nvSpPr><p:cNvPr id="' + id + '" name="' + name + '"/><p:cNvSpPr><a:spLocks noGrp="1"' + (body ? '' : ' noRot="1" noChangeAspect="1"') + '/></p:cNvSpPr><p:nvPr><p:ph type="' + ph + '"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="' + x + '" y="' + y + '"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' + body + '</p:sp>';
+    this.parts.set(path, new Part(path, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:notesMaster xmlns:a="' + NS_A + '" xmlns:r="' + NS_R + '" xmlns:p="' + NS_P + '"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>' + box(2, 'Slide Image Placeholder 1', 'sldImg', 685800, 1143000, 5486400, 3086100, '') + box(3, 'Notes Placeholder 2', 'body', 685800, 4400550, 5486400, 3600450, '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ko-KR"/></a:p></p:txBody>') + '</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:notesMaster>', true));
+    this._addOverride(path, 'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml');
+    this.addRel(this.ensureRels(path), T.theme, relativePath(path, themePath));
+    const rid = this.addRel(this.presRels, T.notesMaster, relativePath('ppt/presentation.xml', path));
+    const lst = newEl('p:notesMasterIdLst', []);
+    lst.selfClosing = false;
+    lst.children.push(newEl('p:notesMasterId', [['r:id', rid]]));
+    const kidsAll = this.pres.root.children;
+    kidsAll.splice(kidsAll.findIndex((c) => c.type === 'el' && localName(c.name) === 'sldMasterIdLst') + 1, 0, lst);
+    this.pres.touch();
+    return this.relList(this.presRels).find((r) => r.type === T.notesMaster);
   }
   setNotes(i, text) {
     let np = this.notesPartOf(i);
     const s = this.slide(i);
     if (!np) {
-      const nm = this.relList(this.presRels).find((r) => r.type === T.notesMaster);
+      const nm = this.relList(this.presRels).find((r) => r.type === T.notesMaster) || this._makeNotesMaster();
       if (!nm) throw userError('노트 마스터 없음', t('이 파일에는 메모 마스터가 없어 메모를 새로 만들 수 없습니다.'));
       const path = this._nextSlidePath('ppt/notesSlides/', 'notesSlide', '.xml');
       np = new Part(path, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:notes xmlns:a="' + NS_A + '" xmlns:r="' + NS_R + '" xmlns:p="' + NS_P + '"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ko-KR"/></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>', true);
@@ -657,9 +700,8 @@ export class Deck {
     const tb = child(body, 'txBody');
     for (const p of kids(tb, 'p')) removeChildEl(tb, p);
     tb.selfClosing = false;
-    const esc = (x) => x.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     for (const line of String(text).split(/\r?\n/)) {
-      tb.children.push(frag('<a:p xmlns:a="' + NS_A + '">' + (line ? '<a:r><a:rPr lang="ko-KR"/><a:t>' + esc(line) + '</a:t></a:r>' : '<a:endParaRPr lang="ko-KR"/>') + '</a:p>'));
+      tb.children.push(frag('<a:p xmlns:a="' + NS_A + '">' + (line ? '<a:r><a:rPr lang="ko-KR"/><a:t>' + escText(line) + '</a:t></a:r>' : '<a:endParaRPr lang="ko-KR"/>') + '</a:p>'));
     }
     np.touch();
   }
@@ -697,6 +739,7 @@ export class Deck {
   }
 }
 
+const escText = (x) => String(x).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function notesBody(np) {
   const tree = child(child(np.root, 'cSld'), 'spTree');
   for (const sp of kids(tree, 'sp')) {

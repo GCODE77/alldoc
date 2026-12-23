@@ -4,12 +4,15 @@
 import ExcelJS from 'exceljs';
 import { t, getLang } from '../common/i18n.js';
 import { formatSize } from '../common/fileio.js';
-import { askConfirm } from '../common/ui.js';
+import { askConfirm, showToast } from '../common/ui.js';
 import { sanitizeView } from '../common/autosave.js';
 import { excelToSnapshot, snapshotToXlsxBytes, sheetToRows, MAX_CELLS } from './univer/convert.js';
 import { csvToSnapshot, snapshotToCsvBytes, MAX_CSV_CELLS } from './univer/csv.js';
 import { scanLossy } from './univer/lossy.js';
-import { readCells, fromRef } from '../ai/celledit.js';
+import { addCharts, blockText, readCharts, specFromBlock, MAX_SERIES } from './chart/chartxml.js';
+import { freePlace, placeOf } from './chart/place.js';
+import { askChart } from './chart/chartdialog.js';
+import { readCells, fromRef, toCellData, newRow, shiftFormula } from '../ai/celledit.js';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -114,6 +117,21 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     }
     snapshot = conv.snapshot;
     lossy = mergeLoss(await scanLossy(bytes).catch(() => []), conv.lost);
+    // 45단계: 읽을 수 있는 차트는 시트 위에 띄우고 저장 때 다시 넣는다. 못 읽은 것만 사라지는 내용으로 알린다
+    const sidOf = (nm) => { const s = Object.values(snapshot.sheets).find((x) => x.name.toLowerCase() === nm.toLowerCase()); return s && s.id; };
+    const found = lossy.some((x) => x.code === 'charts') ? await readCharts(bytes, sidOf).catch(() => []) : [];
+    if (found.length) {
+      const data = {};
+      found.forEach((c, i) => {
+        const sid = sidOf(c.sheet);
+        const id = 'chart' + (i + 1);
+        const d = (data[sid] = data[sid] || { data: {}, order: [] });
+        d.data[id] = { unitId: snapshot.id, subUnitId: sid, drawingId: id, drawingType: 8, componentKey: 'AllDocChart', allowTransform: true, data: { spec: c.spec }, ...placeOf(snapshot.sheets[sid], c.from, c.to) };
+        d.order.push(id);
+      });
+      snapshot.resources.push({ name: 'SHEET_DRAWING_PLUGIN', data: JSON.stringify(data) });
+      lossy = lossy.map((x) => (x.code === 'charts' ? { ...x, n: x.n - found.length } : x)).filter((x) => x.code !== 'charts' || x.n > 0);
+    }
   }
   const definedNames = (snapshot.custom && snapshot.custom.xlNames) || [];
 
@@ -212,6 +230,38 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     return ok;
   }
 
+  // 45단계 차트 넣기. 오류면 그 코드('empty' 등), 되면 ''
+  async function insertChart(sid, type, title, block) {
+    const sh = workbook.save().sheets[sid];
+    const cell = (r, c) => { const x = ((sh.cellData || {})[r] || {})[c]; return x ? (x.v == null && (x.f || x.si) ? 0 : x.t === 1 || x.t === 3 ? String(x.v ?? '') : x.v) : null; };
+    const { spec, error } = specFromBlock(type, title, sid, block, cell);
+    if (error) return error;
+    const others = hostApi.charts.list().filter((x) => x.sid === sid).map((x) => x.drawing);
+    return (await hostApi.charts.insert(sid, spec, freePlace(sh, others))) ? '' : 'empty';
+  }
+  async function chartMenu() {
+    const g = workbook.getActiveRange();
+    const sid = activeSheetId();
+    let b = g ? { r0: g.getRow(), r1: g.getRow() + g.getHeight() - 1, c0: g.getColumn(), c1: g.getColumn() + g.getWidth() - 1 } : null;
+    // 한 칸만 골랐으면 내용이 있는 곳 전체를 제안한다
+    if (!b || (b.r0 === b.r1 && b.c0 === b.c1)) {
+      const at = [...readAi(sid).cells].filter(([, x]) => x.text).map(([k]) => fromRef(k));
+      b = at.length ? { r0: Math.min(...at.map((x) => x.r)), r1: Math.max(...at.map((x) => x.r)), c0: Math.min(...at.map((x) => x.c)), c1: Math.max(...at.map((x) => x.c)) } : null;
+    }
+    const a = await askChart(b ? blockText(b) : '');
+    if (!a) return;
+    const e = await insertChart(sid, a.type, a.title, a.block);
+    if (!e) return;
+    showToast(e === 'series' ? t('숫자 열은 {n}개까지 차트로 만들 수 있습니다. 범위를 줄여 주세요.', { n: MAX_SERIES })
+      : e === 'slices' ? t('원 차트의 항목은 {n}개까지입니다. 막대 차트를 써 보세요.', { n: MAX_SERIES })
+        : e === 'size' ? t('범위가 너무 큽니다. 2,000행 아래로 줄여 주세요.') : t('고른 범위에 숫자가 없어 차트를 만들지 못했습니다.'), { kind: 'error' });
+  }
+  if (!isCsv) {
+    const menu = (id, path) => { try { univerAPI.createMenu({ id, title: t('차트 넣기'), tooltip: t('차트 넣기'), icon: 'AllDocChartIcon', action: () => { chartMenu(); } }).appendTo(path); } catch (e) { console.warn('chart menu', e); } };
+    menu('alldoc.insert-chart', 'ribbon.insert.media');
+    menu('alldoc.insert-chart-menu', ['contextMenu.mainArea', 'contextMenu.others']);
+  }
+
   // 43단계 AI 고치기: 지금 시트의 칸 읽기
   function readAi(sid) {
     const snap = workbook.save();
@@ -220,13 +270,105 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     if (!sh || !fs) return null;
     const pattern = (c) => { const s = typeof c.s === 'string' ? snap.styles && snap.styles[c.s] : c.s; return (s && s.n && s.n.pattern) || ''; };
     const r = readCells(sh, { pattern, isDate: (c) => isDatePattern(pattern(c)), shown: (r0, c0) => fs.getRange(r0, c0).getDisplayValue(), formula: (r0, c0) => formulaOf(sid, r0, c0) });
-    return { ...r, sid, raw: sh.cellData || {} };
+    return { ...r, sid, isDate: (c) => isDatePattern(pattern(c)), raw: sh.cellData || {}, name: fs.getSheetName(), names: isCsv ? null : workbook.getSheets().map((x) => x.getSheetName()) };
   }
 
   const api = {
     aiCells: () => readAi(activeSheetId()),
     // edits: Map(주소, { data }), before: aiCells() 가 준 것. 한 번에 되돌릴 수 있게 명령 하나로 넣는다
-    async aiApplyCells(edits, before) {
+    // more: { rowAdds, rowDels, sheets } (44단계). 고치기, 새 시트, 행 순서로 한 번에 되돌릴 수 있게 묶는다
+    async aiApplyCells(edits, before, more) {
+      const total = (m) => [...m.values()].reduce((a, x) => a + x.length, 0);
+      const extra = more ? more.rowDels.size + more.colDels.size + more.sheets.size + more.charts.length + total(more.rowAdds) + total(more.colAdds) : 0;
+      if (!extra) return api._aiValues(edits, before);
+      const now = readAi(before.sid);
+      // 행 번호가 어긋나지 않게, 보낸 뒤 시트가 조금이라도 바뀌었으면 행과 시트는 건드리지 않는다
+      const same = now && now.cells.size === before.cells.size && [...now.cells].every(([k, x]) => (before.cells.get(k) || {}).text === x.text) && now.name === before.name;
+      if (!same) { const r = await api._aiValues(edits, before); return { done: r.done, skipped: r.skipped + extra }; }
+      return hostApi.batch(async (step) => {
+        const { rowAdds, rowDels, sheets, colAdds, colDels, charts } = more;
+        const newCol = (c) => newRow(c, colAdds, colDels);
+        const made = new Map();
+        let { done, skipped } = edits.size ? await api._aiValues(edits, before) : { done: 0, skipped: 0 };
+        step();
+        const clean = (d) => Object.fromEntries(Object.entries(d).filter(([, v]) => v != null));
+        const fs = workbook.getSheetBySheetId(before.sid);
+        for (const [nm, cells] of sheets) {
+          if (workbook.getSheets().some((x) => x.getSheetName().toLowerCase() === nm.toLowerCase())) { skipped++; continue; }
+          const cellData = {};
+          for (const [ref, e] of cells) { const { r, c } = fromRef(ref); (cellData[r] = cellData[r] || {})[c] = clean(e.data); }
+          made.set(nm, workbook.insertSheet(nm, { sheet: { cellData, rowCount: 1000, columnCount: 100 } }).getSheetId());
+          step();
+          done++;
+        }
+        const filled = (r) => r >= 0 && Object.values(now.raw[r] || {}).some((x) => x && (x.v != null || x.f || x.si));
+        for (const a of [...new Set([...rowAdds.keys(), ...rowDels])].sort((x, y) => y - x)) {
+          const list = rowAdds.get(a);
+          if (list) { fs.insertRows(a + 1, list.length); step(); }
+          if (rowDels.has(a)) { fs.deleteRows(a, 1); step(); done++; }
+        }
+        const filledCol = (c) => c >= 0 && Object.values(now.raw).some((row) => { const x = row && row[c]; return x && (x.v != null || x.f || x.si); });
+        for (const a of [...new Set([...colAdds.keys(), ...colDels])].sort((x, y) => y - x)) {
+          const list = colAdds.get(a);
+          if (list) { fs.insertColumns(a + 1, list.length); step(); }
+          if (colDels.has(a)) { fs.deleteColumns(a, 1); step(); done++; }
+        }
+        // 새 칸 자료: 본보기 칸 x 가 날짜면 날짜로 읽는다. 옮길 수 없는 수식이면 null
+        const cellFor = (text, row, x) => {
+          if (/^=/.test(text)) { const f = shiftFormula(text, row, rowAdds, rowDels, before.name, { adds: colAdds, dels: colDels }); return f ? { f } : null; }
+          const date = x && typeof x.v === 'number' && now.isDate(x);
+          return clean((date && toCellData(text, { kind: 'date', whole: Number.isInteger(x.v) })) || toCellData(text, null));
+        };
+        const value = {};
+        for (const [a, list] of rowAdds) {
+          // 본보기 행: 바로 위 행. 위가 제목 줄(첫 내용 행)이고 아래에 내용이 있으면 아래 행
+          const like = now.raw[(filled(a) && filled(a - 1)) || !filled(a + 1) ? a : a + 1] || {};
+          const first = newRow(a, rowAdds, rowDels) + (rowDels.has(a) ? 0 : 1);
+          list.forEach((vals, k) => {
+            const row = (value[first + k] = {});
+            for (const [c, x] of Object.entries(like)) if (x && x.s && !colDels.has(Number(c))) row[newCol(Number(c))] = { s: x.s };
+            vals.forEach((text, c) => {
+              if (!text) return;
+              const d = colDels.has(c) ? null : cellFor(text, first + k, like[c]);
+              if (!d) { skipped++; return; }
+              row[newCol(c)] = { ...(row[newCol(c)] || {}), ...d };
+            });
+            done++;
+          });
+        }
+        for (const [a, list] of colAdds) {
+          const like = filledCol(a) || !filledCol(a + 1) ? a : a + 1;
+          const first = newCol(a) + (colDels.has(a) ? 0 : 1);
+          list.forEach((vals, k) => {
+            for (const [r, row] of Object.entries(now.raw)) {
+              const x = row && row[like];
+              if (x && x.s && !rowDels.has(Number(r))) (value[newRow(Number(r), rowAdds, rowDels)] ||= {})[first + k] = { s: x.s };
+            }
+            vals.forEach((text, r) => {
+              if (!text || rowDels.has(r)) return;
+              const at = newRow(r, rowAdds, rowDels);
+              const d = cellFor(text, at, (now.raw[r] || {})[like]);
+              if (!d) { skipped++; return; }
+              const row = (value[at] ||= {});
+              row[first + k] = { ...(row[first + k] || {}), ...d };
+            });
+            done++;
+          });
+        }
+        if (Object.keys(value).length) { await univerAPI.executeCommand('sheet.command.set-range-values', { unitId: workbook.getId(), subUnitId: before.sid, value }); step(); }
+        for (const c of charts) {
+          const sid = c.sheet ? made.get(c.sheet) : before.sid;
+          const { r0, r1, c0, c1 } = c.block;
+          const cut = !c.sheet && (rowDels.has(r0) || rowDels.has(r1) || colDels.has(c0) || colDels.has(c1));
+          const block = c.sheet ? c.block : { r0: newRow(r0, rowAdds, rowDels), r1: newRow(r1, rowAdds, rowDels), c0: newCol(c0), c1: newCol(c1) };
+          if (!sid || cut || (await insertChart(sid, c.type, c.title, block))) { skipped++; continue; }
+          step();
+          done++;
+        }
+        return { done, skipped };
+      });
+    },
+    async _aiValues(edits, before) {
       const now = readAi(before.sid);
       if (!now) return { done: 0, skipped: edits.size };
       const value = {};
@@ -267,7 +409,10 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
         const sid = (snap.sheetOrder && snap.sheetOrder[0]) || Object.keys(snap.sheets)[0];
         return { bytes: snapshotToCsvBytes(snap, sid, csvMeta), mime: kind === 'tsv' ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8' };
       }
-      return { bytes: await snapshotToXlsxBytes(snap, { formulaOf }), mime: XLSX_MIME };
+      const out = await snapshotToXlsxBytes(snap, { formulaOf });
+      const nameOf = (sid) => (snap.sheets[sid] ? snap.sheets[sid].name : null);
+      const charts = hostApi.charts.list().filter((x) => nameOf(x.sid)).map(({ sid, drawing: d }) => ({ sheet: nameOf(sid), from: d.sheetTransform.from, to: d.sheetTransform.to, spec: d.data.spec }));
+      return { bytes: await addCharts(out, charts, { nameOf, cellOf: hostApi.charts.cellOf }), mime: XLSX_MIME };
     },
     // 23단계 내보내기: 지금 시트의 사용 범위를 글 2차원 배열로(날짜 서식 칸은 보이는 날짜)
     getSheetRows() {

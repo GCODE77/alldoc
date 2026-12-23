@@ -117,7 +117,8 @@ export async function mountPptx(container, hooks) {
     ribbon: () => buildRibbon(E, view),
     aiParas: () => E.aiItems().map((x) => x.text),
     aiMarks: () => E.aiItems().map((x) => t('슬라이드 {n}', { n: x.slide + 1 })),
-    aiApply: (res, before) => E.aiApply(res, before),
+    aiSlides: () => E.aiSlides(),
+    aiApply: (res, before, slides) => E.aiApply(res, before, slides),
     // AI 글쓰기의 자료로 쓸 글(읽기 전용)
     readText() { let s = -1; return E.aiItems().map((x) => { const head = x.slide !== s ? '\n' + t('슬라이드 {n}', { n: x.slide + 1 }) + '\n' : ''; s = x.slide; return head + x.text; }).join('\n').trim(); },
     async getSave() {

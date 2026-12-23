@@ -1,7 +1,7 @@
 // Univer 를 만들고 붙이는 곳. 이 파일과 import 하는 모든 @univerjs/* 는 엑셀/CSV 를 처음 열 때만 내려받는 별도 청크다
 // (loader.js 가 동적 import 한다). 홈과 다른 형식은 이 코드를 받지 않는다.
 // 협업 서버, 원격 글꼴, CDN 은 쓰지 않는다. 네트워크 플러그인은 preset 이 등록하지만 요청을 보내는 쪽(수식 함수 등)이 없다.
-import { CommandType, LocaleType, mergeLocales } from '@univerjs/core';
+import { CommandType, IUndoRedoService, LocaleType, mergeLocales } from '@univerjs/core';
 import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter';
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort';
@@ -23,6 +23,7 @@ import '@univerjs/preset-sheets-drawing/lib/index.css';
 import '@univerjs/preset-sheets-table/lib/index.css';
 import '@univerjs/preset-sheets-hyper-link/lib/index.css';
 import { createUniver } from './createuniver.js';
+import { attachCharts } from './charts.js';
 
 // 언어 팩은 쓰는 언어 것만 받는다(각 preset 이 19개 언어를 싣고 있지만 청크는 따로 나뉜다).
 async function loadLocale(lang) {
@@ -93,11 +94,30 @@ export async function createSheetHost({ container, lang, snapshot, mobile }) {
     ],
   });
   const workbook = univerAPI.createWorkbook(snapshot);
+  const charts = attachCharts({ univer, univerAPI, workbook });
   return {
     univer,
     univerAPI,
     workbook,
+    charts,
+    // 44단계: 여러 명령을 실행취소 한 번으로 묶는다. Univer 의 묶기는 되돌리는 목록을 실행한 순서대로 이어 붙여서
+    // 행을 넣고 지운 것이 섞이면 어긋난다. 명령 하나를 마칠 때마다 step() 을 불러 구간을 적고, 끝에 구간 순서를 뒤집는다.
+    async batch(fn) {
+      const svc = univer.__getInjector().get(IUndoRedoService);
+      const before = svc.pitchTopUndoElement();
+      const d = svc.__tempBatchingUndoRedo(workbook.getId());
+      const cuts = [0];
+      const top = () => { const x = svc.pitchTopUndoElement(); return x && x !== before ? x : null; };
+      const step = () => { const x = top(); if (x && x.undoMutations.length > cuts[cuts.length - 1]) cuts.push(x.undoMutations.length); };
+      try { return await fn(step); } finally {
+        step();
+        d.dispose();
+        const x = top();
+        if (x) { const u = x.undoMutations; x.undoMutations = cuts.slice(1).map((end, i) => u.slice(cuts[i], end)).reverse().flat(); }
+      }
+    },
     dispose() {
+      charts.dispose();
       try { univerAPI.dispose(); } catch { /* 이미 정리됨 */ }
       try { univer.dispose(); } catch { /* 이미 정리됨 */ }
     },
