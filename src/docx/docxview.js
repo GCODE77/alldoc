@@ -13,12 +13,70 @@ import { textStats } from './wordcount.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm } from '../common/ui.js';
 import { t } from '../common/i18n.js';
+import { textHunks } from '../ai/paraedit.js';
 
 function el(tag, attrs = {}, text) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+// 고칠 수 있는 글 조각: 한 문단 안에서 이어진 글자 노드 묶음. 줄바꿈, 그림, 원문 칩을 만나면 끊는다.
+function segments(body) {
+  const out = [];
+  for (const p of body.querySelectorAll('p')) {
+    if (p.closest('[data-raw]')) continue;
+    let nodes = [];
+    let whole = true; // 문단이 이 글 조각 하나뿐인지
+    const flush = (last) => { const text = nodes.map((n) => n.nodeValue).join(''); if (text.trim()) out.push({ nodes, text, p, last: !!last, whole: !!last && whole }); nodes = []; };
+    const walk = (n) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === 3) { if (c.nodeValue) nodes.push(c); continue; }
+        if (c.nodeType !== 1) continue;
+        if (/^(BR|IMG)$/.test(c.tagName) || c.hasAttribute('data-raw') || c.hasAttribute('data-k') || c.getAttribute('contenteditable') === 'false') { whole = false; flush(); continue; }
+        walk(c);
+      }
+    };
+    walk(p);
+    flush(true);
+  }
+  return out;
+}
+// 43단계: 문단 뒤에 같은 문단 모양, 마지막 글자 서식으로 새 문단을 넣는다
+function addAfter(s, text) {
+  const np = s.p.cloneNode(false);
+  for (const k of ['data-o', 'id']) np.removeAttribute(k);
+  let inner = document.createTextNode(text);
+  for (let n = s.nodes[s.nodes.length - 1].parentNode; n && n !== s.p; n = n.parentNode) {
+    if (!/^(SPAN|FONT|B|I|U|S|STRONG|EM|STRIKE|SUB|SUP)$/.test(n.tagName)) continue;
+    const c = n.cloneNode(false);
+    c.removeAttribute('id');
+    c.appendChild(inner);
+    inner = c;
+  }
+  np.appendChild(inner);
+  s.p.after(np);
+}
+const isP = (n) => !!n && n.tagName === 'P';
+// 글자 노드 묶음에서 at 부터 del 글자를 지우고 ins 를 넣는다. 넣는 글은 바꾸는 첫 글자의 서식을 따른다.
+function editNodes(nodes, { at, del, ins }) {
+  let pos = 0;
+  let put = false;
+  const end = at + del;
+  for (const n of nodes) {
+    const v = n.nodeValue;
+    const a = pos;
+    const b = pos + v.length;
+    pos = b;
+    const hit = del ? at < b && end > a : at <= b;
+    if (!hit) continue;
+    const from = Math.max(0, at - a);
+    const to = del ? Math.min(v.length, end - a) : from;
+    n.nodeValue = v.slice(0, from) + (put ? '' : ins) + v.slice(to);
+    put = true;
+    if (!del) return;
+  }
 }
 
 export async function mountDocx(container, hooks) {
@@ -167,6 +225,41 @@ export async function mountDocx(container, hooks) {
     canUndo: () => ed.canUndo(),
     canRedo: () => ed.canRedo(),
     ribbon: () => buildRibbon(ed, C, view),
+    // 41단계: AI 글쓰기의 자료로 쓸 글(읽기 전용). 표는 줄마다 칸을 | 로 잇는다
+    readText() {
+      const out = [];
+      for (const n of ed.body.querySelectorAll('p, tr')) {
+        if (n.tagName === 'TR') out.push([...n.cells].map((c) => c.textContent.trim()).join(' | '));
+        else if (!n.closest('td, th')) out.push(n.textContent);
+      }
+      return out.join('\n');
+    },
+    // 42D: AI 고치기. 글 조각(줄바꿈, 그림, 필드 등으로 끊긴 단위)마다 글을 내주고, 달라진 글자만 바꾼다
+    aiParas: () => segments(ed.body).map((s) => s.text),
+    aiApply({ edits, adds, dels }, before) {
+      ed.checkpoint();
+      const segs = segments(ed.body);
+      let done = 0;
+      let skipped = 0;
+      for (const i of new Set([...edits.keys(), ...adds.keys(), ...dels])) {
+        const s = segs[i];
+        const more = adds.get(i) || [];
+        if (!s || s.text !== before[i]) { skipped += more.length + (edits.has(i) || dels.has(i) ? 1 : 0); continue; }
+        // 구역이 끝나는 문단 뒤에 넣으면 다음 구역으로 넘어가므로 넣지 않는다
+        if (more.length && (!s.last || s.p.hasAttribute('data-sx'))) skipped += more.length;
+        else for (const x of [...more].reverse()) { addAfter(s, x); done++; }
+        if (dels.has(i)) {
+          if (!s.whole || s.p.hasAttribute('data-sx') || !(isP(s.p.previousElementSibling) || isP(s.p.nextElementSibling)) || (s.p.closest('td, th') && !s.p.nextElementSibling && !isP(s.p.previousElementSibling))) { skipped++; continue; }
+          s.p.remove();
+          done++;
+        } else if (edits.has(i)) {
+          for (const k of textHunks(s.text, edits.get(i))) editNodes(s.nodes, k);
+          done++;
+        }
+      }
+      if (done) ed.changed();
+      return { done, skipped };
+    },
     async getSave() {
       ed.checkpoint();
       const out = await pkg.save(ed.getBlocks());

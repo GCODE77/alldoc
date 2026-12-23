@@ -272,7 +272,12 @@ public class DocBridgePlugin extends Plugin {
     @PluginMethod
     public void openExternal(PluginCall call) {
         String url = call.getString("url", "");
-        if (url == null || !url.startsWith("https://github.com/GCODE77/alldoc/releases/download/")) {
+        // 42단계: 새 버전 받기 말고는 무료 AI 로그인과 채팅 사이트만 연다(aiwrite.js 의 CHAT_SITES 와 같게)
+        boolean allowed = url != null && (url.startsWith("https://github.com/GCODE77/alldoc/releases/download/")
+            || url.startsWith("https://openrouter.ai/auth?")
+            || url.equals("https://chatgpt.com/") || url.equals("https://claude.ai/new")
+            || url.equals("https://gemini.google.com/app") || url.equals("https://www.meta.ai/"));
+        if (!allowed) {
             call.reject("허용하지 않는 주소입니다");
             return;
         }

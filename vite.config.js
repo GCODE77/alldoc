@@ -104,7 +104,8 @@ const CSP = [
   // 안드로이드 앱 빌드(APK_BUILD=1)와 PC 앱 빌드(DESKTOP_BUILD=1)에만 새 버전 확인용 api.github.com 을 허용한다.
   // 16단계: 선택 기능 AI 도우미(사용자가 켜고 보낼 때마다 확인)를 위해 api.anthropic.com 을 허용한다.
   // 33단계(오너 승인 2026-12-13): AI 공급자 추가로 OpenAI, Gemini, OpenRouter, 이 컴퓨터의 Ollama(localhost:11434)만 더 허용한다.
-  "connect-src 'self' data: blob: https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://openrouter.ai http://localhost:11434 http://127.0.0.1:11434" + ((process.env.APK_BUILD === '1' || process.env.DESKTOP_BUILD === '1') ? ' https://api.github.com' : ''),
+  // 41단계(오너 지시 2026-12-22): 뮤즈(Meta) 연결로 api.meta.ai 를 더 허용한다.
+  "connect-src 'self' data: blob: https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://openrouter.ai https://api.meta.ai http://localhost:11434 http://127.0.0.1:11434" + ((process.env.APK_BUILD === '1' || process.env.DESKTOP_BUILD === '1') ? ' https://api.github.com' : ''),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

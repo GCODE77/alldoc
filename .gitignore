@@ -29,3 +29,6 @@ dist-desktop/
 
 # 34단계: prepare_assets 가 만드는 OCR 자산
 public/tesseract/
+
+# 42단계: prepare_assets 가 만드는 플러그인 파일
+public/plugin/

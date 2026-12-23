@@ -70,7 +70,7 @@ test('요청 주소, 헤더, 본문', async () => {
   const body = JSON.parse(init.body);
   assert.equal(body.model, 'claude-haiku-5-5');
   assert.equal(body.max_tokens, MAX_TOKENS);
-  assert.equal(body.max_tokens, 4096);
+  assert.equal(body.max_tokens, 16000);
   assert.equal(body.messages.length, 1);
   assert.equal(body.messages[0].role, 'user');
   assert.ok(body.messages[0].content.includes('원문 내용') && body.messages[0].content.includes('요약해'));
@@ -80,7 +80,7 @@ test('요청 주소, 헤더, 본문', async () => {
 test('기본 모델과 잘못된 모델 값', () => {
   const store = createAiStore(memStorage());
   assert.equal(store.getModel(), DEFAULT_MODEL);
-  assert.equal(DEFAULT_MODEL, 'claude-sonnet-5-5');
+  assert.equal(DEFAULT_MODEL, 'claude-sonnet-5-6');
   store.setModel('evil-model');
   assert.equal(store.getModel(), DEFAULT_MODEL);
   store.setModel('claude-opus-5-5');

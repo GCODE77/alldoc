@@ -131,7 +131,7 @@ test('기울어진 글 여러 줄: 저장은 줄마다 글자 아래 방향으�
   const run = editableRuns(await textOf(bytes), { any: true, mirror: true }).find((x) => x.str === 'Two lines here');
   const it = replaceItem(0, run, 'First line\r\nSecond line');
   assert.equal(it.text, 'First line\nSecond line');
-  assert.equal(replaceText({}, 'a\nb'), 'a b', '똑바른 글은 저장처럼 한 줄');
+  assert.equal(replaceText('a\r\nb'), 'a\nb', '40B 부터 모든 글이 줄바꿈을 남긴다');
   const out = await applyEdits(bytes, [it], { fontBytes });
   const its = await textOf(out);
   const a = its.find((x) => x.str === 'First line'), b = its.find((x) => x.str === 'Second line');

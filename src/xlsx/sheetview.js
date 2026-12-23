@@ -9,6 +9,7 @@ import { sanitizeView } from '../common/autosave.js';
 import { excelToSnapshot, snapshotToXlsxBytes, sheetToRows, MAX_CELLS } from './univer/convert.js';
 import { csvToSnapshot, snapshotToCsvBytes, MAX_CSV_CELLS } from './univer/csv.js';
 import { scanLossy } from './univer/lossy.js';
+import { readCells, fromRef } from '../ai/celledit.js';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -211,7 +212,47 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     return ok;
   }
 
+  // 43단계 AI 고치기: 지금 시트의 칸 읽기
+  function readAi(sid) {
+    const snap = workbook.save();
+    const sh = snap.sheets[sid];
+    const fs = workbook.getSheetBySheetId(sid);
+    if (!sh || !fs) return null;
+    const pattern = (c) => { const s = typeof c.s === 'string' ? snap.styles && snap.styles[c.s] : c.s; return (s && s.n && s.n.pattern) || ''; };
+    const r = readCells(sh, { pattern, isDate: (c) => isDatePattern(pattern(c)), shown: (r0, c0) => fs.getRange(r0, c0).getDisplayValue(), formula: (r0, c0) => formulaOf(sid, r0, c0) });
+    return { ...r, sid, raw: sh.cellData || {} };
+  }
+
   const api = {
+    aiCells: () => readAi(activeSheetId()),
+    // edits: Map(주소, { data }), before: aiCells() 가 준 것. 한 번에 되돌릴 수 있게 명령 하나로 넣는다
+    async aiApplyCells(edits, before) {
+      const now = readAi(before.sid);
+      if (!now) return { done: 0, skipped: edits.size };
+      const value = {};
+      const put = (r, c, d) => { (value[r] = value[r] || {})[c] = d; };
+      const txt = (s, ref) => { const x = s.cells.get(ref); return x ? x.text : ''; };
+      const freed = new Set(); // 고치는 칸이 공유 수식의 원본이면 나머지 칸에 수식을 직접 적어 준다
+      let done = 0;
+      let skipped = 0;
+      for (const [ref, e] of edits) {
+        if (txt(now, ref) !== txt(before, ref) || now.covered.has(ref)) { skipped++; continue; }
+        const { r, c } = fromRef(ref);
+        const old = (now.raw[r] || {})[c];
+        if (old && old.si) freed.add(old.si);
+        put(r, c, { ...e.data });
+        done++;
+      }
+      if (!done) return { done, skipped };
+      if (freed.size) for (const [r, row] of Object.entries(now.raw)) for (const [c, x] of Object.entries(row || {})) {
+        if (!x || !freed.has(x.si) || (value[r] && value[r][c])) continue;
+        const f = x.f || formulaOf(before.sid, Number(r), Number(c));
+        if (f) put(r, c, { f, si: null, v: x.v });
+      }
+      const ok = await univerAPI.executeCommand('sheet.command.set-range-values', { unitId: workbook.getId(), subUnitId: before.sid, value });
+      return ok ? { done, skipped } : { done: 0, skipped: done + skipped };
+    },
+    readText: () => api.getSheetRows().rows.map((r) => r.map((x) => (x == null ? '' : String(x))).join(' | ')).filter((x) => /[^ |]/.test(x)).join('\n'),
     canSave: false,
     dynamicSave: true,
     lossyWarn: lossy.length > 0,

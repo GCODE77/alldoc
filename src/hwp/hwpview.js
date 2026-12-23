@@ -5,6 +5,7 @@
 import { t } from '../common/i18n.js';
 import { askText, askConfirm } from '../common/ui.js';
 import { fmtRange, cpIndex } from './hwptext.js';
+import { textHunks } from '../ai/paraedit.js';
 import { formatSize } from '../common/fileio.js';
 import { sanitizeHtml } from '../common/sanitize.js';
 import { replaceMiddle } from './hwptext.js';
@@ -46,8 +47,6 @@ async function loadEngine() {
   }
   return engine;
 }
-
-let liveDoc = null; // 이전에 연 문서의 wasm 메모리를 새로 열 때 돌려준다
 
 const MAX_ITEMS = 300;
 
@@ -104,10 +103,6 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     err.userMessage = t('한글 보기 구성요소를 불러오지 못했습니다. 인터넷에 연결한 뒤 한 번 열어 두면 이후에는 연결 없이 열립니다.');
     throw err;
   }
-  if (liveDoc) {
-    try { liveDoc.free(); } catch { /* 무시 */ }
-    liveDoc = null;
-  }
   let doc;
   try {
     doc = new mod.HwpDocument(bytes);
@@ -116,7 +111,6 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     err.userMessage = t('이 한글 파일을 열지 못했습니다. 암호가 걸렸거나 배포용 문서이거나 손상된 파일일 수 있습니다.');
     throw err;
   }
-  liveDoc = doc;
   // 배포용(읽기 전용) 문서는 rhwp 가 편집 가능한 일반 문서로 바꿔 준다. 일반 문서는 converted:false 로 그대로.
   let wasDistribution = false;
   try { wasDistribution = JSON.parse(doc.convertToEditable()).converted === true; } catch { /* 지원 안 하면 그대로 */ }
@@ -136,7 +130,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
   const info = el('div', { class: 'fileinfo', id: 'hw-info' }, name + ' | ' + (fmt === 'hwpx' ? 'HWPX' : 'HWP') + ' | ' + t('{n}쪽 | {size}', { n: pages, size: formatSize(bytes.length) }));
   const notice = el('div', { class: 'notice', id: 'hw-notice' });
   notice.textContent = (wasDistribution ? t('배포용(읽기 전용) 문서라 편집할 수 있는 일반 문서로 바꿔 열었습니다. 저장하면 배포용 보호가 없는 파일이 됩니다.') + ' ' : '') + (editable
-    ? t('본문 문단과 표 칸의 글자와 서식을 고칠 수 있습니다. 입력칸에서 글자 일부를 고른 뒤 서식 단추를 누르면 고른 글자에만 적용됩니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.')
+    ? t('본문 문단과 표 칸의 글자와 서식을 고칠 수 있습니다. 입력칸에서 글자 일부를 고른 뒤 서식 단추를 누르면 고른 글자에만 적용됩니다. 저장 단추는 원래 형식으로 저장하고, 파일 탭의 내보내기에서 HWPX 와 HWP 중 골라 저장할 수 있습니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.')
     : t('보기만 지원합니다. 고치거나 저장할 수 없습니다. 미리보기는 한글과 다르게 보일 수 있습니다.'));
   const first = el('div', { class: 'fileinfo', id: 'hw-first' }, t('한글 파일은 처음 한 번은 인터넷이 필요합니다(약 11MB). 한 번 받으면 이후에는 연결 없이 열립니다.'));
   // 보기 전환: 쪽 보기(원본 배치) / 흐름 보기(폰 폭에 맞춰 다시 흘림)
@@ -340,6 +334,7 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     }
     return out;
   }
+  const aiItems = () => [...collectBody(), ...tables.flatMap((_, i) => collectTable(i)).filter((x) => x.text.trim())];
   function buildList() {
     items = editTab === 'body' ? collectBody() : collectTable(curTable);
     list.replaceChildren();
@@ -1004,6 +999,13 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     openFind: () => toggleFind(), findOpen, copy: () => copy(false), cut: () => copy(true), paste,
     setView, view: () => view, zoom: setZoom, go: (d) => { const n = Math.max(0, Math.min(pages - 1, cur + d)); if (n !== cur) { cur = n; renderPage(); touchState(); } }, page: () => cur, pages: () => pages,
   };
+  // 저장 바이트 만들기: 다시 읽어 확인한 것만 돌려준다. losses 는 이 형식으로 담지 못한 내용 수(엔진 보고)
+  async function saveAs(to) {
+    if (!editable) throw new Error(t('이 문서는 저장할 수 없습니다'));
+    const { writeHwp } = await import('./hwpsave.js');
+    return writeHwp(mod, doc, to, bytes);
+  }
+  const okToLose = async (n) => !n || askConfirm(t('이 형식에 담지 못하는 내용이 {n}개 있어 저장한 파일에서 빠집니다. 그래도 저장할까요?', { n }));
   const fullSpec = buildHwpRibbon(H);
   const viewTabs = new Set([t('보기')]);
   readPageDef();
@@ -1021,27 +1023,76 @@ export async function mountHwp(container, { name, bytes, setSaveEnabled, started
     canUndo: () => undoS.length > 0,
     canRedo: () => redoS.length > 0,
     onShow() { touchState(); },
-    async getSave() {
-      if (!editable) throw new Error(t('이 문서는 저장할 수 없습니다'));
-      let out;
-      if (fmt === 'hwp') {
-        out = doc.exportHwp();
-      } else {
-        const { stripRhwpExtras } = await import('./hwpzip.js');
-        out = await stripRhwpExtras(doc.exportHwpx(), bytes);
-      }
-      // 저장한 파일을 다시 읽어 구역과 쪽 수가 같은지 확인한 뒤에만 내보낸다
-      let chk = null;
-      try {
-        chk = new mod.HwpDocument(out);
-        if (chk.getSectionCount() !== doc.getSectionCount() || chk.pageCount() < 1 || chk.getSourceFormat() !== fmt) throw new Error('verify');
-      } catch {
-        throw new Error(t('저장한 파일을 다시 읽어 확인하지 못했습니다. 저장하지 않았습니다.'));
-      } finally {
-        try { if (chk) chk.free(); } catch { /* 무시 */ }
-      }
-      return { bytes: out, mime: fmt === 'hwp' ? 'application/x-hwp' : 'application/hwp+zip' };
+    // 42단계: 문서 메모리는 이 탭을 닫을 때 돌려준다(예전에는 다른 한글 파일을 열 때 돌려줘서 먼저 연 문서를 저장할 수 없었다)
+    dispose() {
+      if (urlOfPage) URL.revokeObjectURL(urlOfPage);
+      urlOfPage = null;
+      try { doc.free(); } catch { /* 무시 */ }
     },
+    getSave: () => saveAs(fmt),
+    // 41단계: AI 글쓰기의 자료로 쓸 글(읽기 전용). 본문 다음에 표를 줄마다 칸을 | 로 이어 붙인다
+    readText() {
+      const out = collectBody().map((x) => x.text);
+      for (let i = 0; i < tables.length; i++) {
+        const rows = new Map();
+        for (const c of collectTable(i)) { if (!rows.has(c.row)) rows.set(c.row, []); rows.get(c.row).push(c.text); }
+        out.push('', ...[...rows.values()].map((r) => r.join(' | ')));
+      }
+      return out.join('\n');
+    },
+    // 42D: AI 고치기. 본문 문단 다음에 표 칸 문단을 내주고, 달라진 글자만 바꾼다. 한 번에 되돌릴 수 있다.
+    aiParas: editable ? () => aiItems().map((x) => x.text) : undefined,
+    aiApply: editable ? ({ edits, adds, dels }, before) => {
+      const its = aiItems();
+      let done = 0;
+      let skipped = 0;
+      // 뒤에서부터 고쳐야 앞 문단의 번호가 밀리지 않는다(표 칸이 본문보다 뒤에 있어 먼저 처리된다)
+      const todo = [];
+      for (const i of [...new Set([...edits.keys(), ...adds.keys(), ...dels])].sort((a, b) => b - a)) {
+        const it = its[i];
+        const more = adds.get(i) || [];
+        if (!it || it.text !== before[i]) { skipped += more.length + (edits.has(i) || dels.has(i) ? 1 : 0); continue; }
+        const ctrls = it.kind === 'body' ? JSON.parse(doc.getControlTextPositions(it.sec, it.para)) : [];
+        const job = { it, add: more, text: edits.get(i), del: dels.has(i) };
+        // 문단 끝에 각주나 표가 붙어 있으면 나눌 때 새 문단으로 딸려 가므로 넣지 않는다
+        if (more.length && ctrls.some((p) => p >= acc.len(doc, it))) { skipped += more.length; job.add = []; }
+        // 표, 그림, 각주, 구역 정보가 든 문단과 칸의 첫 문단은 지우지 않는다
+        if (job.del && (it.kind === 'body' ? ctrls.length > 0 || doc.getParagraphCount(it.sec) < 2 : it.cellPara < 1)) { skipped++; job.del = false; }
+        const n = job.add.length + (job.del || job.text !== undefined ? 1 : 0);
+        if (n) { todo.push(job); done += n; }
+      }
+      if (!todo.length) return { done: 0, skipped };
+      const run = (r) => { if (JSON.parse(r).ok === false) throw new Error('no'); };
+      const ok = mutate(() => {
+        for (const { it, add, text, del } of todo) {
+          const next = it.kind === 'body' ? { ...it, para: it.para + 1 } : { ...it, cellPara: it.cellPara + 1 };
+          for (const x of [...add].reverse()) {
+            run(acc.split(doc, it, acc.len(doc, it)));
+            run(acc.ins(doc, next, 0, x));
+            if (acc.text(doc, it) !== it.text || acc.text(doc, next) !== x) throw new Error('mismatch');
+          }
+          if (del) {
+            if (it.kind === 'body') run(doc.deleteParagraph(it.sec, it.para));
+            else { run(acc.del(doc, it, 0, acc.len(doc, it))); run(acc.merge(doc, it)); }
+          } else if (text !== undefined) {
+            for (const k of textHunks(it.text, text)) {
+              const at = cpIndex(it.text, k.at);
+              const n = cpIndex(it.text, k.at + k.del) - at;
+              // 넣기를 먼저 해야 바꾸는 글자의 서식을 이어받는다
+              if (k.ins) run(acc.ins(doc, it, at + n, k.ins));
+              if (n > 0) run(acc.del(doc, it, at, n));
+            }
+            if (acc.text(doc, it) !== text) throw new Error('mismatch');
+          }
+        }
+        return '';
+      }, t('AI가 고친 글을 적용했습니다.'));
+      return ok ? { done, skipped } : { done: 0, skipped: done + skipped };
+    } : undefined,
+    confirmSave: async () => !editable || okToLose((await saveAs(fmt)).losses),
+    // 40A: 원래 형식과 상관없이 'hwp' 또는 'hwpx' 바이트를 만든다(내보내기 그룹). 문서 상태는 바꾸지 않는다.
+    // 잃는 내용이 있으면 먼저 묻고, 취소하면 null.
+    exportAs: editable ? async (to) => { const r = await saveAs(to); return (await okToLose(r.losses)) ? r : null; } : undefined,
     // 자동 점검용
     getState() {
       return { fmt, pages, cur, view, tables: tables.length, items: items.length, openMs };

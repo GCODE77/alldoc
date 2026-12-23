@@ -22,7 +22,7 @@ export default {
   "메모를 고쳤습니다.": "Memo updated.",
   "메모를 넣었습니다.": "Memo added.",
   "문서의 메모를 고치거나 지웁니다": "Edit or delete the memos in this document",
-  "본문 문단과 표 칸의 글자와 서식을 고칠 수 있습니다. 입력칸에서 글자 일부를 고른 뒤 서식 단추를 누르면 고른 글자에만 적용됩니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.": "You can edit text and formatting in body paragraphs and table cells. Select part of the text in the input box before pressing a format button to format only that part. Saving rebuilds the file in this app, so it may look slightly different in Hangul. The preview may also differ from Hangul.",
+  "본문 문단과 표 칸의 글자와 서식을 고칠 수 있습니다. 입력칸에서 글자 일부를 고른 뒤 서식 단추를 누르면 고른 글자에만 적용됩니다. 저장 단추는 원래 형식으로 저장하고, 파일 탭의 내보내기에서 HWPX 와 HWP 중 골라 저장할 수 있습니다. 저장하면 이 앱이 파일을 다시 만들기 때문에 한글에서 열었을 때 모양이 조금 다를 수 있습니다. 미리보기도 한글과 다를 수 있습니다.": "You can edit text and formatting in body paragraphs and table cells. Select part of the text in the input box before pressing a format button to format only that part. The Save button keeps the original format; use Export on the File tab to save as HWPX or HWP. Saving rebuilds the file in this app, so it may look slightly different in Hangul. The preview may also differ from Hangul.",
   "서식과 함께 붙였습니다.": "Pasted with formatting.",
   "이 메모를 지울까요? \"{text}\"": "Delete this memo? \"{text}\"",
   "이 문단 전체에 메모를 답니다.": "The memo is attached to the whole paragraph.",

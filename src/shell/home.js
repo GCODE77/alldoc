@@ -14,18 +14,19 @@ function el(tag, cls, text) {
   return e;
 }
 
-// 만들기 카드. ai: AI 도우미가 실제로 지원하는 글자 문서(txt, md, html)에만 배지를 단다.
+// 만들기 카드. ai: AI 도우미가 실제로 지원하는 문서(한글, 워드, 엑셀, PPT, txt, md, html)에만 배지를 단다.
 export const CARDS = [
-  { id: 'docx', kind: 'office', type: 'docx', title: N_('새 워드'), ext: '.docx' },
-  { id: 'xlsx', kind: 'office', type: 'xlsx', title: N_('새 엑셀'), ext: '.xlsx' },
-  { id: 'pptx', kind: 'tpl', type: 'pptx', title: N_('새 PPT'), ext: '.pptx' },
+  { id: 'docx', kind: 'office', type: 'docx', title: N_('새 워드'), ext: '.docx', ai: true },
+  { id: 'xlsx', kind: 'office', type: 'xlsx', title: N_('새 엑셀'), ext: '.xlsx', ai: true },
+  { id: 'pptx', kind: 'tpl', type: 'pptx', title: N_('새 PPT'), ext: '.pptx', ai: true },
   { id: 'md', kind: 'tpl', type: 'md', title: N_('마크다운'), ext: '.md', ai: true },
   { id: 'html', kind: 'tpl', type: 'html', title: N_('HTML'), ext: '.html', ai: true },
   { id: 'mm', kind: 'tpl', type: 'mm', title: N_('마인드맵'), ext: '.mm' },
   { id: 'drawio', kind: 'tpl', type: 'drawio', title: N_('다이어그램'), ext: '.drawio' },
   { id: 'excalidraw', kind: 'tpl', type: 'excalidraw', title: N_('화이트보드'), ext: '.excalidraw' },
-  { id: 'hwpx', kind: 'tpl', type: 'hwpx', title: N_('한글'), ext: '.hwpx' },
+  { id: 'hwpx', kind: 'tpl', type: 'hwpx', title: N_('한글'), ext: '.hwpx', ai: true },
   { id: 'txt', kind: 'tpl', type: 'txt', title: N_('텍스트'), ext: '.txt', ai: true },
+  { id: 'aiwrite', kind: 'aiwrite', icon: 'ai', title: N_('AI 글쓰기'), sub: N_('보고서·공문·회의록') },
   { id: 'pdftools', kind: 'pdftools', icon: 'tools', title: N_('PDF 도구'), sub: N_('병합·분할·정리') },
   { id: 'open', kind: 'open', title: N_('로컬 파일 열기'), ext: '.docx .xlsx .pptx .pdf .hwp .md .html …' },
 ];
@@ -47,6 +48,7 @@ export function mountHome(host, ctx) {
     const ic = el('span', 'ccard-ico');
     ic.setAttribute('aria-hidden', 'true');
     if (c.type) ic.appendChild(typeBadge(c.type));
+    else if (c.icon === 'ai') ic.textContent = '✨';
     else ic.appendChild(c.icon === 'tools' ? toolsIcon() : folderIcon());
     b.appendChild(ic);
     const tx = el('span', 'ccard-text');

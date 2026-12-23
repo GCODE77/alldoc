@@ -76,14 +76,14 @@ export function displayRect(view, rot, [ax, ay, bx, by]) {
 
 // 글 조각과 새 글 -> 저장 항목(save.js 의 'replace'). 36C: 회전된 글이면 rot 를 함께 넘긴다.
 // 39C: 기울어진, 거울 글(run.mat)은 여러 줄을 그대로 둔다(저장과 미리 보기 모두 줄마다 글자 아래 방향으로 내려 쓴다).
-// 다른 글은 저장처럼 줄바꿈을 공백으로 바꾼다.
+// 40B: 똑바른 글, 누운 글, 뒤집힌 글도 같은 줄 간격으로 여러 줄을 쓴다.
 export const REPLACE_LINE_HEIGHT = 1.3;
-export function replaceText(run, text) {
+export function replaceText(text) {
   const s = String(text == null ? '' : text);
-  return run && run.mat ? s.replace(/\r\n?/g, '\n') : s.replace(/[\r\n]+/g, ' ');
+  return s.replace(/\r\n?/g, '\n');
 }
 export function replaceItem(page, run, text) {
-  const it = { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, width: run.width, size: Math.round(run.size * 100) / 100, text: replaceText(run, text), orig: run.str };
+  const it = { type: 'replace', page, cover: run.cover.slice(), x: run.x, y: run.y, width: run.width, size: Math.round(run.size * 100) / 100, text: replaceText(text), orig: run.str };
   if (run.rot) it.rot = run.rot;
   if (run.mat) it.mat = run.mat.slice();
   return it;

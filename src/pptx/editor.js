@@ -3,6 +3,7 @@
 import { getAttr, localName, elChildren, textOf } from '../mindmap/xmlmini.js';
 import { child, userError, T, resolvePath } from './deck.js';
 import { renderSlide, prepareMedia, renderText, slideCtx } from './render.js';
+import { allTxBodies, applyItems, collectItems } from './aitext.js';
 import { parseTxBody, rebuild, commit, applyRunProps, allRange, setParaProp, paraLen, readPPr, newTxBody, changeRunCase } from './text.js';
 import { topShapes, shapeKind, effectiveXfrm, setXfrm, addTextBox, addShape, addPicture, addTable, removeShape, zOrder, alignPositions, boundsOf, setFill, setLine, canFill, exportShape, importShape, phOf, shapeName, shapeId } from './shapes.js';
 import { fillOf, lineOf } from './dml.js';
@@ -707,14 +708,6 @@ export function createEditor(host, deck, hooks) {
   }
 
   // ---------------------------------------------------------------- 글 명령 적용
-  function allTxBodies(el, out = []) {
-    const kind = shapeKind(el);
-    if (kind === 'sp' || kind === 'cxn') { const tb = child(el, 'txBody'); if (tb) out.push(tb); } else if (kind === 'tbl') {
-      const walk = (e) => { for (const c of e.children) { if (c.type !== 'el') continue; if (localName(c.name) === 'txBody') out.push(c); else walk(c); } };
-      walk(el);
-    } else if (kind === 'grp') for (const c of el.children) if (c.type === 'el' && ['sp', 'grpSp', 'graphicFrame'].includes(localName(c.name))) allTxBodies(c, out);
-    return out;
-  }
   // fnModel(model, range|null): 모델 하나에 적용
   async function applyText(fnModel, { needSel = false } = {}) {
     if (edit) {
@@ -999,6 +992,16 @@ export function createEditor(host, deck, hooks) {
         for (let pi = rng.from.p; pi <= rng.to.p; pi++) for (const it of m.paras[pi].items) if (it.rPr && it.k === 'r') { it.rPr.attrs = it.rPr.attrs.filter((a) => !['b', 'i', 'u', 'strike', 'sz', 'baseline'].includes(a.name)); it.rPr.children = []; it.rPr.selfClosing = true; }
         void allRange;
       });
+    },
+    // 43단계: AI 고치기(모든 슬라이드의 글). 한 번에 되돌릴 수 있다
+    aiItems() { if (edit) endEdit(true); return collectItems(deck); },
+    aiApply(res, before) {
+      if (edit) endEdit(true);
+      const back = deck.snapshot();
+      let r;
+      try { r = applyItems(collectItems(deck), res, before); } catch (e) { deck.restore(back); refresh({ all: true }); throw e; }
+      if (r.done) exec(() => {}, { all: true, sel: [] });
+      return r;
     },
     // 문단
     align: (a) => paraProps((p) => setParaProp(p, 'algn', a)),

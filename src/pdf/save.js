@@ -220,8 +220,14 @@ export async function applyEdits(pdfBytes, items, { fontBytes, subset = false, r
         }
       }
       if (!removed.has(it)) page.drawRectangle({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), color: rgb(1, 1, 1) });
-      const line = String(it.text).replace(/[\r\n]+/g, ' ');
-      if (line) page.drawText(line, { x: it.x, y: it.y, size: it.size, font, color: rgb(0, 0, 0), ...(normRot(it.rot) ? { rotate: degrees(normRot(it.rot)) } : {}) });
+      // 40B: 여러 줄이면 줄마다 글자 아래 방향으로 REPLACE_LINE_HEIGHT 줄 간격만큼 내린다
+      const rot = normRot(it.rot);
+      const { dn } = dirs(rot);
+      String(it.text).split(/\r\n?|\n/).forEach((line, i) => {
+        if (!line) return;
+        const k = i * it.size * REPLACE_LINE_HEIGHT;
+        page.drawText(line, { x: it.x + k * dn[0], y: it.y + k * dn[1], size: it.size, font, color: rgb(0, 0, 0), ...(rot ? { rotate: degrees(rot) } : {}) });
+      });
     } else if (it.type === 'image') {
       const img = it.format === 'jpg' ? await doc.embedJpg(it.bytes) : await doc.embedPng(it.bytes);
       if (Array.isArray(it.matrix) && it.matrix.length === 6) {

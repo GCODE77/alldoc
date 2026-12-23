@@ -406,6 +406,7 @@ async function openPdfTools() {
 // 새로 만들기: 홈의 카드(워드·엑셀은 officedocs, 나머지는 템플릿)를 고르면 새 탭(변경 있음)으로 연다
 async function createFromCard(card) {
   if (card.kind === 'open') { btnOpen.click(); return; }
+  if (card.kind === 'aiwrite') { ai.write(); return; }
   if (card.kind === 'pdftools') { openPdfTools().catch(() => {}); return; }
   try {
     const taken = T.tabs.map((x) => x.name);
@@ -835,6 +836,23 @@ const ai = initAi({
   hasUnsaved: () => anyDirty(T),
   // @ 참고 문서: 지금 탭 말고 글을 꺼낼 수 있는 열린 문서
   getRefDocs: () => { const a = activeTab(T); return T.tabs.filter((x) => x !== a && x.viewer && typeof x.viewer.getText === 'function').map((x) => ({ id: x.id, name: x.name, getText: () => x.viewer.getText() })); },
+  // 41단계 글쓰기 스킬: 지금 문서를 자료로 쓰기, 완성된 글을 새 탭으로 열기
+  getCurrentDoc: () => { const a = activeTab(T); const v = a && a.viewer; const f = v && (v.getText || v.readText); return f ? { name: a.name, getText: () => f.call(v) } : null; },
+  openDoc: async (base, ext, bytes, mime) => {
+    const taken = new Set(T.tabs.map((x) => x.name));
+    let name = base + '.' + ext;
+    for (let i = 2; taken.has(name); i++) name = base + ' (' + i + ').' + ext;
+    await requestOpen(new File([bytes], name, { type: mime }), { isNew: true });
+  },
+  // 42단계: 무료 AI 로그인, 채팅 사이트 열기, Claude 데스크톱용 플러그인 받기(PC 에서만)
+  openExternal: (u) => { if (isNative || isDesktop) Promise.resolve(nativeOpenExternal(u)).catch(() => showToast(t('브라우저를 열지 못했습니다.'), { kind: 'error' })); else window.open(u, '_blank', 'noopener,noreferrer'); },
+  appLogin: isNative || isDesktop,
+  savePlugin: isNative || /Android|iPhone|iPad/i.test(navigator.userAgent) ? null : async () => {
+    const r = await fetch('./plugin/alldoc-writer.mcpb');
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (!r.ok || b[0] !== 0x50 || b[1] !== 0x4b) throw new Error('plugin');
+    await deliver('alldoc-writer.mcpb', b, 'application/octet-stream');
+  },
   extendSettings: (sheet) => {
     const box = document.createElement('div');
     box.className = 'set-lib';

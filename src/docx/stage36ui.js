@@ -145,6 +145,28 @@ export function installStage36(ed, C, ctx) {
   const pgCss = document.createElement('style');
   ed.host.appendChild(pgCss);
   const px = (v) => Math.round(v * 100) / 100;
+  // 40C: 블록의 쪽 나눔 표시. 원문 pPr 과 스타일의 keepNext, pageBreakBefore, 문단 끝(또는 처음)의 쪽 나눔 칩
+  const flagCache = new Map();
+  function pageFlags(e) {
+    if (e.tagName !== 'P') return { keep: false, brk: false, after: false };
+    const id = e.getAttribute('data-pp') || '';
+    const sid = e.getAttribute('data-sid') || '';
+    const key = id + '|' + sid;
+    if (!flagCache.has(key)) {
+      let ppr = null;
+      try { if (id && raw(id)) ppr = parseXml(raw(id)).root; } catch { /* 표시 없이 다룬다 */ }
+      const f = (n) => !!(pkg.styles && pkg.styles.pageFlag(n, ppr, sid));
+      flagCache.set(key, { keep: f('keepNext'), brk: f('pageBreakBefore') });
+    }
+    const o = { ...flagCache.get(key), after: false };
+    const pbs = e.querySelectorAll('.dx-pb');
+    if (pbs.length) {
+      const text = (from, to) => { const g = document.createRange(); if (from) g.setStartAfter(from); else g.setStart(e, 0); if (to) g.setEndBefore(to); else g.setEnd(e, e.childNodes.length); return g.toString().replace(/\u200b/g, '').trim() || g.cloneContents().querySelector('img,[data-raw],[data-shp]'); };
+      if (!text(pbs[pbs.length - 1], null)) o.after = true; // 뒤에 글이 없다: 다음 블록이 새 쪽
+      else if (!text(null, pbs[0])) o.brk = true; // 앞에 글이 없다: 이 문단이 새 쪽
+    }
+    return o;
+  }
   function paginate() {
     for (const e of body.querySelectorAll('[dxpi]')) e.removeAttribute('dxpi');
     for (const e of body.querySelectorAll('[dxpw]')) e.removeAttribute('dxpw');
@@ -173,6 +195,7 @@ export function installStage36(ed, C, ctx) {
         base.push(e.tagName === 'P' ? ['padding-top', parseFloat(cs.paddingTop) || 0] : ['margin-top', parseFloat(cs.marginTop) || 0]);
       }
       const total = els.map(() => 0);
+      const flags = els.map(pageFlags);
       const mine = () => els.map((e, i) => {
         if (!(total[i] > 0)) return null;
         if (!e.hasAttribute('dxpi')) e.setAttribute('dxpi', String(bi++));
@@ -182,7 +205,11 @@ export function installStage36(ed, C, ctx) {
       for (let pass = 0; pass < 3; pass++) {
         pgCss.textContent = rules.concat(mine()).join('\n');
         const top0 = w0.getBoundingClientRect().top;
-        const pos = els.map((e) => { const r = e.getBoundingClientRect(); return { top: (r.top - top0) / scale, bottom: (r.bottom - top0) / scale }; });
+        const pos = els.map((e, i) => { const r = e.getBoundingClientRect(); 
+          // 40C: 문단은 안쪽 여백으로 밀어 상자 위쪽이 그대로다. 이미 민 만큼 더해야 같은 양을 거듭 밀지 않는다(39A 오류 수정)
+          const own = e.tagName === 'P' ? total[i] : 0;
+          return { top: (r.top - top0) / scale + own, bottom: (r.bottom - top0) / scale, keep: flags[i].keep, brk: flags[i].brk || (i > 0 && flags[i - 1].after) };
+        });
         const plan = planPages(pos, { H, T, B, gap: GAP });
         if (!plan.push.some((d) => d > 0.5)) break;
         plan.push.forEach((d, k) => { total[k] += d; });

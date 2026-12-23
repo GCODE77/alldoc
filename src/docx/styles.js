@@ -66,6 +66,21 @@ export function parseStyles(xml) {
     }
     return { p, f };
   };
+  // 40C: 쪽 나눔에 쓰는 켜고 끄는 문단 속성(keepNext, pageBreakBefore). 문단 자신의 pPr 이 먼저, 없으면 스타일 사슬.
+  m.pageFlag = (name, pPr, id) => {
+    const read = (el) => { const c = el && findChild(el, name); return c ? !/^(0|false|off)$/i.test(getAttr(c, 'w:val') || '') : null; };
+    const own = read(pPr);
+    if (own !== null) return own;
+    const seen = new Set();
+    let cur = id || m.defaultPara;
+    while (cur && m.byId.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      const v = read(m.byId.get(cur).pEl);
+      if (v !== null) return v;
+      cur = m.byId.get(cur).basedOn;
+    }
+    return false;
+  };
   m.numOf = (id) => {
     const r = m.resolve(id || m.defaultPara).p;
     return r.nid !== undefined ? { nid: r.nid, ilvl: r.ilvl || '0' } : null;

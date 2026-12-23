@@ -470,7 +470,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
         node = el('div', { class: 'pdf-item item-replace', title: it.planned === 'covered' ? t('고친 글(흰 상자로 덮음)') : t('고친 글(옛 글을 지움)') });
         const d = displayRect(pageInfos[i].view, pageInfos[i].rotate, it.cover);
         const sa = screenAngle(it.rot || 0, pageInfos[i].rotate);
-        const pm = it.mat || sa === 180 ? previewMatrix(pageInfos[i].view, pageInfos[i].rotate, it) : null;
+        const pm = it.mat || sa === 180 || it.text.includes('\n') ? previewMatrix(pageInfos[i].view, pageInfos[i].rotate, it) : null;
         if (pm) {
           // 38C 뒤집힌 글, 기울어진 글: 흰 바탕은 옛 글 경계 상자, 새 글은 저장과 같은 행렬로 기준점에 놓는다
           node.classList.add('item-replace-mat');
@@ -599,7 +599,7 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
           ? t('저장할 때 옛 글을 PDF에서 지우고 새 글을 씁니다.')
           : t('이 글은 PDF 안에서 안전하게 지울 수 없어(글꼴, 묶음 그림 안 글 등) 흰 상자로 덮고 새 글을 씁니다. 옛 글은 PDF 안에 남습니다.');
         if (prev) {
-          prev.text = replaceText(run, r);
+          prev.text = replaceText(r);
           prev.planned = planned;
           renderItems(i);
           changed();
@@ -1167,6 +1167,12 @@ export async function mountPdf(container, { name, bytes, setSaveEnabled, started
     },
     canSave: false,
     dynamicSave: true,
+    // 41단계: AI 글쓰기의 자료로 쓸 글(읽기 전용)
+    async readText() {
+      const out = [];
+      for (let i = 0; i < pageInfos.length; i++) { const x = await pageTextOf(i); out.push(typeof x === 'string' ? x : (x && x.text) || ''); }
+      return out.join('\n\n');
+    },
     async getSave() {
       if (mgr && mgr.changed()) return { bytes: await mgr.build(), mime: 'application/pdf' };
       const fontBytes = await getFontBytes();

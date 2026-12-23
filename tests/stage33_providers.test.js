@@ -9,12 +9,13 @@ const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.
 test('요청 모양: OpenAI, OpenRouter, Ollama, Gemini, Anthropic', () => {
   const base = { key: 'fake-key', model: 'mdl', text: '문서', instruction: '지시' };
   const o = buildRequest({ ...base, provider: 'openai' });
-  assert.equal(o.url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal(o.url, 'https://api.openai.com/v1/responses');
   assert.equal(o.init.headers.authorization, 'Bearer fake-key');
   const ob = JSON.parse(o.init.body);
   assert.equal(ob.model, 'mdl');
-  assert.equal(ob.messages[0].role, 'system');
-  assert.ok(ob.messages[1].content.includes('<document>\n문서\n</document>'));
+  assert.equal(ob.store, false, 'OpenAI 에 답을 보관하지 않게 한다');
+  assert.ok(ob.instructions.length > 0);
+  assert.ok(ob.input.includes('<document>\n문서\n</document>'));
   const r = buildRequest({ ...base, provider: 'openrouter' });
   assert.equal(r.url, 'https://openrouter.ai/api/v1/chat/completions');
   const l = buildRequest({ ...base, provider: 'ollama' });
@@ -30,7 +31,7 @@ test('요청 모양: OpenAI, OpenRouter, Ollama, Gemini, Anthropic', () => {
 });
 
 test('응답 읽기와 잘림 표시', () => {
-  assert.deepEqual(parseResponse('openai', { choices: [{ message: { content: 'A' }, finish_reason: 'length' }] }), { out: 'A', truncated: true });
+  assert.deepEqual(parseResponse('openai', { output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: 'A' }] }], incomplete_details: { reason: 'max_output_tokens' } }), { out: 'A', truncated: true });
   assert.deepEqual(parseResponse('openrouter', { choices: [{ message: { content: 'B' }, finish_reason: 'stop' }] }), { out: 'B', truncated: false });
   assert.deepEqual(parseResponse('ollama', { message: { content: 'C' }, done_reason: 'stop' }), { out: 'C', truncated: false });
   assert.deepEqual(parseResponse('gemini', { candidates: [{ content: { parts: [{ text: '생각', thought: true }, { text: 'D' }, { text: 'E' }] }, finishReason: 'MAX_TOKENS' }] }), { out: 'DE', truncated: true });
@@ -78,5 +79,5 @@ test('CSP: 승인한 공급자 주소만 connect-src 에 있다', () => {
   const v = fs.readFileSync('vite.config.js', 'utf8');
   const line = /"connect-src ([^"]+)"/.exec(v)[1];
   const hosts = line.split(/\s+/).filter((x) => /^https?:/.test(x));
-  assert.deepEqual(hosts.sort(), ['http://127.0.0.1:11434', 'http://localhost:11434', 'https://api.anthropic.com', 'https://api.openai.com', 'https://generativelanguage.googleapis.com', 'https://openrouter.ai'].sort());
+  assert.deepEqual(hosts.sort(), ['http://127.0.0.1:11434', 'http://localhost:11434', 'https://api.anthropic.com', 'https://api.meta.ai', 'https://api.openai.com', 'https://generativelanguage.googleapis.com', 'https://openrouter.ai'].sort());
 });

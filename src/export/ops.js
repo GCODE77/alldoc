@@ -3,6 +3,7 @@
 import { t, getLang } from '../common/i18n.js';
 import fontUrl from '../assets/fonts/NanumGothic-Regular.ttf?url';
 import { renderMarkdown } from '../md/mdsafe.js';
+import { makeEditedName } from '../common/fileio.js';
 import { exportName, finalizeSvg, buildHtmlDocument, htmlToTree, bodyNodes, htmlToMd, safeHtmlToMd, stripHtml, csvBytes } from './core.js';
 import { treeToPdf, textToTree, imagesToPdf } from './pdfdoc.js';
 import { svgToPng } from './raster.js';
@@ -168,6 +169,14 @@ export async function doExport(kind, tab, env) {
       else if (tab.type === 'docx') md = safeHtmlToMd(src.html);
       else throw new Error(t('이 문서는 마크다운으로 내보낼 수 없습니다.'));
       await env.deliver(exportName(tab.name, 'md'), enc(md), 'text/markdown;charset=utf-8', 'md');
+      return;
+    }
+    case 'hwp':
+    case 'hwpx': {
+      if (typeof tab.viewer.exportAs !== 'function') throw new Error(t('이 문서는 저장할 수 없습니다'));
+      const r = await tab.viewer.exportAs(kind);
+      if (!r) return; // 잃는 내용 안내에서 취소
+      await env.deliver(makeEditedName(exportName(tab.name, kind)), r.bytes, r.mime, kind);
       return;
     }
     case 'csv': {

@@ -1,6 +1,10 @@
 // 16단계 AI 도우미 화면: 설정 시트(켜기, 키, 모델), AI 도우미 창(아래 시트 / 넓은 화면은 옆 창), 보내기 전 확인, 미리보기(diff), 적용, 되돌리기, 스킬.
 // 문서 글은 사용자가 확인을 눌러야만 Anthropic 으로 간다. 키는 화면에 다시 보여 주지 않고 로그에도 남기지 않는다.
-import { AiError, MODELS, MAX_TOKENS, MAX_REFS, PROVIDERS, providerOf, createAiStore, createEditSession, diffLines, isTextEditable, runAi, scrub } from './aicore.js';
+import { AiError, MODELS, MAX_TOKENS, MAX_REFS, PROVIDERS, providerOf, buildCopyPrompt, createAiStore, createEditSession, diffLines, isTextEditable, listModels, runAi, scrub } from './aicore.js';
+import { mountCopyBox, mountWrite } from './aiwrite.js';
+import { CELL_SYSTEM, cellLines, parseCellAnswer } from './celledit.js';
+import { PARA_SYSTEM, numberParas, parseParaAnswer } from './paraedit.js';
+import { finishLogin, readCallback, startLogin } from './orlogin.js';
 import { askConfirm, showToast } from '../common/ui.js';
 import { t, getLang, getLangSetting, setLangSetting } from '../common/i18n.js';
 
@@ -22,14 +26,65 @@ function openStorage() {
 }
 
 // getRefDocs(): 지금 문서 말고 열린 다른 문서들 [{ id, name, getText }] (@ 로 참고 자료로 붙인다, 32단계)
-export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDocs = () => [] }) {
+export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDocs = () => [], getCurrentDoc = () => null, openDoc = async () => {}, openExternal = (u) => { window.open(u, '_blank', 'noopener,noreferrer'); }, appLogin = false, savePlugin = null }) {
   const store = createAiStore(openStorage());
   const btnAi = document.getElementById('btn-ai');
   const btnSettings = document.getElementById('btn-settings');
   let sessionSkip = false; // "이번 세션 동안 묻지 않기": 메모리에만 두고 저장하지 않는다
   const states = new WeakMap(); // 뷰어마다 { edit, pending, busy }
   let panel = null;
+  let write = null; // 새 글쓰기 화면(41단계)
+  let mode = 'edit'; // 'edit' 고치기 | 'write' 새 글쓰기
   let refIds = []; // @ 로 고른 참고 문서 id
+
+  // 한글, 워드, PPT 는 문단 번호, 엑셀은 칸 주소 방식으로 고친다(42~43단계). 나머지 글자 문서는 전체 글을 주고받는다.
+  const isParaDoc = (v) => !!(v && !isTextEditable(v) && ((typeof v.aiParas === 'function' && typeof v.aiApply === 'function') || typeof v.aiCells === 'function'));
+  function grab(v) {
+    if (typeof v.aiCells === 'function') {
+      const snap = v.aiCells();
+      const old = (ref) => { const x = snap.cells.get(ref); return x ? x.text : ''; };
+      return {
+        text: cellLines(snap),
+        system: CELL_SYSTEM,
+        cells: true,
+        parse: (a) => {
+          const r = parseCellAnswer(a, snap);
+          const ops = [...r.edits].flatMap(([ref, e]) => [...(old(ref) ? [{ t: 'del', s: ref + '  ' + old(ref) }] : []), ...(e.text ? [{ t: 'add', s: ref + '  ' + e.text }] : [])]);
+          return { ...r, n: r.edits.size, ops };
+        },
+        apply: (r) => v.aiApplyCells(r.edits, snap),
+      };
+    }
+    const paras = v.aiParas();
+    return {
+      text: numberParas(paras, v.aiMarks ? v.aiMarks() : null),
+      system: PARA_SYSTEM,
+      parse: (a) => {
+        const r = parseParaAnswer(a, paras);
+        let n = r.edits.size + r.dels.size;
+        const ops = [];
+        for (const i of [...new Set([...r.edits.keys(), ...r.adds.keys(), ...r.dels])].sort((x, y) => x - y)) {
+          ops.push({ t: r.edits.has(i) || r.dels.has(i) ? 'del' : 'same', s: paras[i] });
+          if (r.edits.has(i)) ops.push({ t: 'add', s: r.edits.get(i) });
+          for (const x of r.adds.get(i) || []) { ops.push({ t: 'add', s: x }); n++; }
+        }
+        return { ...r, n, ops };
+      },
+      apply: (r) => v.aiApply(r, paras),
+    };
+  }
+  const canEdit = (v) => isTextEditable(v) || isParaDoc(v);
+  // 문단 문서의 답을 미리보기로 바꾼다. 바뀐 문단만 견주어 보인다.
+  function setParaPending(v, g, answer, truncated) {
+    const res = g.parse(answer);
+    const { bad, n } = res;
+    if (!n) {
+      stateOf(v).pending = null;
+      return bad ? { msg: t('AI의 답을 문단 번호로 읽지 못했습니다. 다시 시도하거나 다른 AI로 해 주세요.'), bad: true } : { msg: t('AI가 고칠 곳이 없다고 답했습니다.') };
+    }
+    stateOf(v).pending = { g, res, truncated };
+    return { msg: (g.cells ? t('바뀌는 칸 {n}개입니다. 확인하고 적용하거나 버리세요.', { n }) : t('바뀌는 문단 {n}개입니다. 확인하고 적용하거나 버리세요.', { n })) + (bad ? ' ' + t('알아볼 수 없는 줄 {n}개는 뺐습니다.', { n: bad }) : '') };
+  }
 
   function stateOf(v) {
     let s = states.get(v);
@@ -45,8 +100,9 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       const ov = el('div', { id: 'ai-confirm', class: 'overlay', role: 'alertdialog', 'aria-label': t('AI 전송 확인') });
       const sheet = el('section', { class: 'sheet update-sheet' });
       const pv = providerOf(store.getProvider());
-      const msg = el('p', { id: 'ai-confirm-msg' }, t('이 문서 내용(약 {n}자)이 {name}({host})으로 전송됩니다. 보낼까요?', { n: chars.toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US'), name: pv.name, host: pv.host }));
+      const msg = el('p', { id: 'ai-confirm-msg' }, info.writing ? t('적은 내용과 자료(약 {n}자)가 {name}({host})으로 전송됩니다. 보낼까요?', { n: chars.toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US'), name: t(pv.name), host: pv.host }) : t('이 문서 내용(약 {n}자)이 {name}({host})으로 전송됩니다. 보낼까요?', { n: chars.toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US'), name: t(pv.name), host: pv.host }));
       const extra = [];
+      if (pv.free) extra.push(el('p', { id: 'ai-confirm-free' }, t('무료 AI 는 보낸 글을 AI 개선에 쓸 수 있습니다. 중요한 문서는 보내지 마세요.')));
       if (info.refs && info.refs.length) extra.push(el('p', { id: 'ai-confirm-refs' }, t('참고 문서도 함께 보냅니다: {names}', { names: info.refs.join(', ') })));
       if (info.hidden) extra.push(el('p', { id: 'ai-confirm-hidden' }, t('전화번호, 이메일 같은 개인정보 {n}개는 가려서 보내고, 결과에서 원래대로 되돌립니다.', { n: info.hidden })));
       if (info.skipped) extra.push(el('p', { id: 'ai-confirm-skipped' }, t('주의: 문서에 개인정보 표시와 같은 모양의 글이 있어 이번에는 개인정보를 가리지 못하고 그대로 보냅니다.')));
@@ -101,9 +157,51 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     const note = el('p', { class: 'tm' }, t('기본은 꺼져 있습니다. 켜고 공급자와 본인의 API 키를 고르면, 확인을 누를 때마다 현재 문서의 글이 그 공급자로 전송되어 편집 결과를 받아 옵니다. 비용은 본인 키로 청구됩니다. Ollama 는 이 컴퓨터 안에서만 동작합니다.'));
     const provLab = el('label', { for: 'ai-provider' }, t('AI 공급자'));
     const prov = el('select', { id: 'ai-provider' });
-    for (const p of PROVIDERS) prov.appendChild(el('option', { value: p.id }, p.id === 'ollama' ? t('Ollama (이 컴퓨터)') : p.name));
+    for (const p of PROVIDERS) prov.appendChild(el('option', { value: p.id }, t(p.name)));
     prov.value = store.getProvider();
     const provNote = el('p', { id: 'ai-provider-note', class: 'tm' });
+    const guide = el('div', { id: 'ai-guide', class: 'ai-guide' });
+    const test = el('button', { type: 'button', id: 'ai-test' }, t('연결 확인'));
+    const testState = el('p', { id: 'ai-test-state', class: 'tm', role: 'status' });
+    let testSeq = 0;
+    // 42단계: 무료로 시작 안내와 로그인으로 연결
+    const freeBox = el('div', { id: 'ai-free', class: 'ai-guide' });
+    const freeGo = el('button', { type: 'button', id: 'ai-free-go', class: 'primary' }, t('무료 AI 고르기'));
+    freeGo.addEventListener('click', () => { store.setProvider('orfree'); prov.value = 'orfree'; if (!on.checked) { on.checked = true; store.setEnabled(true); } key.value = ''; renderProvider(); refresh(); loginBtn.focus(); });
+    freeBox.append(el('strong', {}, t('돈을 내지 않고 쓰는 방법')), el('p', {}, t('1. 무료 AI: 로그인 한 번이면 이 앱에서 바로 씁니다(하루 50번까지, 2026년 12월 안내 기준).')), freeGo, el('p', {}, t('2. 챗GPT, Claude, Gemini 무료 계정: AI 창의 "복사해서 쓰기"에서 사이트를 바로 열어 씁니다. 키가 필요 없습니다.')));
+    if (savePlugin) {
+      const pl = el('button', { type: 'button', id: 'ai-plugin' }, t('Claude 플러그인 받기'));
+      pl.addEventListener('click', async () => { pl.disabled = true; try { await savePlugin(); } catch { showToast(t('플러그인 파일을 받지 못했습니다. 인터넷 연결을 확인해 주세요.'), { kind: 'error' }); } finally { pl.disabled = false; } });
+      freeBox.append(el('p', {}, t('3. Claude 플러그인(PC): Claude 데스크톱 앱에서 말로 시키면 한글, 워드 파일을 만들어 고른 폴더에 저장합니다. 받은 파일을 Claude 앱의 설정, 확장 프로그램 화면에 끌어 놓으세요.')), pl);
+    }
+    const loginBox = el('div', { id: 'ai-login', class: 'ai-guide' });
+    const loginBtn = el('button', { type: 'button', id: 'ai-login-go', class: 'primary' }, t('로그인으로 연결'));
+    const loginState = el('p', { id: 'ai-login-state', class: 'tm', role: 'status' });
+    const codeRow = el('div', { class: 'ai-row' });
+    const code = el('input', { type: 'text', id: 'ai-login-code', autocomplete: 'off', spellcheck: 'false', 'aria-label': t('로그인 뒤 나온 코드'), placeholder: t('로그인 뒤 나온 코드') });
+    const codeOk = el('button', { type: 'button', id: 'ai-login-ok' }, t('코드 확인'));
+    codeRow.append(code, codeOk);
+    codeRow.style.display = 'none';
+    loginBox.append(loginBtn, loginState, codeRow);
+    loginBtn.addEventListener('click', async () => {
+      try {
+        const url = await startLogin(openStorage(), { callback: appLogin ? '' : location.origin + location.pathname + '?orlogin=1' });
+        openExternal(url);
+        codeRow.style.display = appLogin ? '' : 'none';
+        loginState.textContent = appLogin ? t('브라우저에서 로그인하고, 나온 코드를 아래에 붙여 넣으세요.') : t('새 탭에서 로그인하고 허용을 누르면 연결됩니다. 새 탭이 안 열리면 팝업 차단을 풀어 주세요.');
+      } catch { loginState.textContent = t('로그인을 시작하지 못했습니다.'); }
+    });
+    codeOk.addEventListener('click', async () => {
+      codeOk.disabled = true;
+      try {
+        store.setKey(await finishLogin(openStorage(), { code: code.value, fetchImpl: (u, i) => window.fetch(u, i) }));
+        code.value = '';
+        codeRow.style.display = 'none';
+        showState();
+        refresh();
+        loginState.textContent = t('연결됐습니다. 이제 AI 도우미를 쓸 수 있습니다.');
+      } catch (e) { loginState.textContent = e instanceof AiError ? e.userMessage : t('키를 저장하지 못했습니다.'); } finally { codeOk.disabled = false; }
+    });
     const keyLab = el('label', { for: 'ai-key' });
     const key = el('input', { type: 'password', id: 'ai-key', autocomplete: 'off', spellcheck: 'false' });
     const keyState = el('p', { id: 'ai-key-state', class: 'tm', role: 'status' });
@@ -118,29 +216,40 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     krow.append(saveKey, clearKey);
     const modelLab = el('label', { for: 'ai-model' }, t('모델'));
     const modelBox = el('div', { id: 'ai-model-box' });
+    const found = {}; // 연결 확인으로 받은 모델 목록(공급자별)
     // 공급자에 맞춰 키 칸, 모델 칸(Anthropic 은 목록, 나머지는 직접 적기와 제안)을 다시 그린다
     const renderProvider = () => {
       const p = providerOf(store.getProvider());
-      keyLab.textContent = t('{name} API 키', { name: p.name });
+      keyLab.textContent = t('{name} API 키', { name: t(p.name) });
       key.placeholder = p.keyHint;
       // CSS 의 display 가 hidden 속성을 이기므로 style 로 숨긴다
       for (const x of [keyLab, key, krow]) { x.hidden = !p.needsKey; x.style.display = p.needsKey ? '' : 'none'; }
-      provNote.textContent = p.id === 'ollama'
-        ? t('Ollama 를 이 컴퓨터에서 켜고, 이 앱 주소를 OLLAMA_ORIGINS 에 허용해야 합니다. 안드로이드 앱에서는 쓸 수 없습니다.')
-        : t('보내는 곳: {host}', { host: p.host });
+      loginBox.style.display = p.login ? '' : 'none';
+      provNote.textContent = t('보내는 곳: {host}', { host: p.host });
+      const ol = el('ol');
+      for (const s of p.steps) ol.appendChild(el('li', {}, t(s)));
+      if (p.login) ol.appendChild(el('li', {}, t('키를 직접 만들었다면 아래 칸에 붙여 넣어도 됩니다.')));
+      else if (p.needsKey) ol.appendChild(el('li', {}, t('아래 칸에 키를 붙여 넣고 "키 저장", "연결 확인"을 차례로 누릅니다.')));
+      const link = el('a', { href: p.keyUrl, target: '_blank', rel: 'noopener noreferrer', class: 'ai-guide-link' }, p.needsKey ? t('키 만드는 곳 열기') : t('Ollama 받는 곳 열기'));
+      guide.replaceChildren(el('strong', {}, t('연결하는 순서')), ol, link);
+      testSeq++;
+      testState.textContent = '';
+      testState.classList.remove('ai-error');
+      test.disabled = false;
       showState();
       modelBox.replaceChildren();
       if (p.id === 'anthropic') {
         const sel = el('select', { id: 'ai-model' });
         for (const m of MODELS) sel.appendChild(el('option', { value: m.id }, m.label));
+        for (const m of new Set([...(found.anthropic || []), store.getModel()])) if (!MODELS.some((x) => x.id === m)) sel.appendChild(el('option', { value: m }, m));
         sel.value = store.getModel();
         sel.addEventListener('change', () => store.setModel(sel.value));
         modelBox.append(sel);
       } else {
         const list = el('datalist', { id: 'ai-model-list' });
-        for (const s of p.suggest) list.appendChild(el('option', { value: s }));
+        for (const s of found[p.id] || p.suggest) list.appendChild(el('option', { value: s }));
         const inp = el('input', { type: 'text', id: 'ai-model', list: 'ai-model-list', spellcheck: 'false', autocomplete: 'off', value: store.getModel(), style: 'width:100%;box-sizing:border-box' });
-        const mState = el('p', { id: 'ai-model-state', class: 'tm', role: 'status' }, t('모델 이름은 공급자 누리집에서 확인해 적어 주세요. 제안값은 예시입니다.'));
+        const mState = el('p', { id: 'ai-model-state', class: 'tm', role: 'status' }, t('"연결 확인"을 누르면 지금 쓸 수 있는 모델 목록을 받아 옵니다. 칸을 지우고 누르면 목록이 보입니다.'));
         inp.addEventListener('change', () => {
           try { store.setModel(inp.value); inp.value = store.getModel(); mState.textContent = t('모델을 저장했습니다: {m}', { m: store.getModel() }); }
           catch (e) { mState.textContent = e instanceof AiError ? e.userMessage : t('모델을 저장하지 못했습니다.'); }
@@ -148,8 +257,37 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
         modelBox.append(inp, list, mState);
       }
     };
+    const copyNote = el('p', { id: 'ai-copy-note', class: 'tm' }, t('피클과 어사이드는 다른 앱이 직접 부를 수 있는 공개 연결 주소를 찾지 못했습니다(2026년 12월 22일 확인). 이런 AI 나 구독만 있는 챗GPT, Claude, Gemini 는 AI 도우미 창의 "복사해서 쓰기"로 쓰세요. 키가 필요 없습니다.'));
     const risk = el('p', { class: 'tm' }, t('주의: 키는 이 기기의 앱 저장소(localStorage)에 암호화 없이 저장됩니다. 이 기기를 쓰는 다른 사람이나 악성 앱이 접근할 수 있으니 공용 기기에서는 쓰지 말고, 사용 한도를 낮게 둔 키를 쓰세요. 안드로이드 앱도 같은 방식입니다.'));
 
+    test.addEventListener('click', async () => {
+      const id = store.getProvider();
+      if (key.value.trim()) { saveKey.click(); if (key.value.trim()) return; } // 저장 전이면 먼저 저장, 틀린 키면 안내만
+      const seq = ++testSeq;
+      test.disabled = true;
+      testState.classList.remove('ai-error');
+      testState.textContent = t('연결을 확인하고 있습니다. 문서 글은 보내지 않습니다.');
+      let msg = '';
+      let bad = false;
+      try {
+        const list = await listModels({ store, fetchImpl: (u, i) => window.fetch(u, i) });
+        found[id] = list;
+        if (seq !== testSeq) return;
+        renderProvider(); // testSeq 가 바뀌므로 아래에서 바로 상태를 적는다
+        const cur = store.getModel();
+        if (!list.length) { msg = t('연결됐지만 쓸 수 있는 모델을 찾지 못했습니다.'); bad = true; }
+        else if (!list.includes(cur)) { msg = t('연결됐습니다. 다만 지금 모델 "{m}"은 목록에 없습니다. 모델 칸에서 다시 골라 주세요.', { m: cur }); bad = true; }
+        else msg = t('연결됐습니다. 쓸 수 있는 모델 {n}개, 지금 모델: {m}', { n: list.length, m: cur });
+        if (!store.isEnabled()) msg += ' ' + t('위의 "AI 도우미 사용"도 켜 주세요.');
+      } catch (e) {
+        if (seq !== testSeq) return;
+        bad = true;
+        msg = scrub(e instanceof AiError ? e.userMessage : t('연결을 확인하지 못했습니다.'), store.getKey());
+      }
+      test.disabled = false;
+      testState.textContent = msg;
+      testState.classList.toggle('ai-error', bad);
+    });
     on.addEventListener('change', () => { store.setEnabled(on.checked); refresh(); });
     saveKey.addEventListener('click', () => {
       try {
@@ -166,7 +304,7 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     prov.addEventListener('change', () => { store.setProvider(prov.value); key.value = ''; renderProvider(); refresh(); });
     close.addEventListener('click', () => ov.remove());
     ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
-    sheet.append(head, langBox, onLab, note, provLab, prov, provNote, keyLab, key, keyState, krow, modelLab, modelBox, risk);
+    sheet.append(head, langBox, onLab, note, freeBox, provLab, prov, provNote, guide, loginBox, keyLab, key, keyState, krow, test, testState, modelLab, modelBox, copyNote, risk);
     renderProvider();
     if (extendSettings) extendSettings(sheet);
     ov.appendChild(sheet);
@@ -193,6 +331,24 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     const headBtns = el('span', { class: 'ai-head-btns' });
     headBtns.append(dock, close);
     head.append(el('h2', {}, t('🤖 AI 도우미')), headBtns);
+    // 지금 쓰는 AI 바로 바꾸기(41단계)
+    const pick = el('div', { class: 'ai-row ai-pick' });
+    const pSel = el('select', { id: 'ai-panel-provider', 'aria-label': t('쓸 AI') });
+    for (const x of PROVIDERS) pSel.appendChild(el('option', { value: x.id }, t(x.name)));
+    pSel.addEventListener('change', () => { store.setProvider(pSel.value); renderPick(); });
+    const setBtn = el('button', { type: 'button', id: 'ai-panel-settings' }, t('연결 설정'));
+    setBtn.addEventListener('click', openSettings);
+    pick.append(pSel, setBtn);
+    const pickNote = el('p', { id: 'ai-pick-note', class: 'tm' });
+    const tabs = el('div', { class: 'ai-row ai-modes', role: 'tablist' });
+    for (const [id, label] of [['edit', t('고치기')], ['write', t('새 글쓰기')]]) {
+      const b = el('button', { type: 'button', role: 'tab', 'data-mode': id }, label);
+      b.addEventListener('click', () => { mode = id; renderMode(); });
+      tabs.appendChild(b);
+    }
+    const editBox = el('div', { id: 'ai-edit-box' });
+    const writeBox = el('div', { id: 'ai-write-box' });
+    const copyHost = el('div', { id: 'ai-copy-host' });
     const skills = el('div', { id: 'ai-skills', class: 'ai-skills' });
     const slash = el('div', { id: 'ai-slash', class: 'ai-slash', role: 'listbox', hidden: true });
     const prompt = el('textarea', { id: 'ai-prompt', rows: '3', placeholder: t('무엇을 할까요? (/ 스킬 목록, @ 다른 문서 붙이기)'), 'aria-label': t('AI에게 시킬 일') });
@@ -205,11 +361,14 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     const row = el('div', { class: 'ai-row' });
     const send = el('button', { type: 'button', id: 'ai-send', class: 'primary' }, t('보내기'));
     const saveSkill = el('button', { type: 'button', id: 'ai-save-skill' }, t('스킬로 저장'));
-    row.append(send, saveSkill);
+    const copyBtn = el('button', { type: 'button', id: 'ai-copy' }, t('복사해서 쓰기'));
+    copyBtn.addEventListener('click', () => doCopy());
+    row.append(send, copyBtn, saveSkill);
     const status = el('p', { id: 'ai-status', class: 'tm', role: 'status' });
     const result = el('div', { id: 'ai-result', class: 'ai-result' });
     const undoRow = el('div', { id: 'ai-undo-row', class: 'ai-row' });
-    p.append(head, skills, prompt, slash, refs, pLab, row, status, result, undoRow);
+    editBox.append(skills, prompt, slash, row, status, copyHost, result, undoRow);
+    p.append(head, pick, pickNote, tabs, refs, pLab, editBox, writeBox);
 
     close.addEventListener('click', () => { p.hidden = true; document.body.classList.remove('ai-open'); });
     prompt.addEventListener('input', () => renderSlash());
@@ -224,7 +383,57 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       catch (e) { setStatus(e instanceof AiError ? e.userMessage : t('스킬을 저장하지 못했습니다.')); }
     });
     document.body.appendChild(p);
+    write = mountWrite(writeBox, {
+      el,
+      store,
+      openExternal,
+      getCurrentDoc,
+      openDoc,
+      getRefs: pickedRefs,
+      onSkillsChanged: () => renderSkills(),
+      run: (o) => runAi({ store, fetchImpl: (u, i) => window.fetch(u, i), confirm: askSend, text: '', pseudo: store.isPseudo(), isOnline: () => navigator.onLine !== false, ...o }),
+    });
     return p;
+  }
+
+  function renderPick() {
+    const s = document.getElementById('ai-panel-provider');
+    if (!s) return;
+    s.value = store.getProvider();
+    document.getElementById('ai-pick-note').textContent = store.hasKey() ? t('모델: {m}', { m: store.getModel() }) : t('이 AI 는 아직 키가 없습니다. "연결 설정"에서 넣거나 "복사해서 쓰기"를 쓰세요.');
+  }
+  function renderMode() {
+    for (const b of document.querySelectorAll('.ai-modes button')) b.setAttribute('aria-selected', String(b.dataset.mode === mode));
+    document.getElementById('ai-edit-box').style.display = mode === 'edit' ? '' : 'none';
+    document.getElementById('ai-write-box').style.display = mode === 'write' ? '' : 'none';
+    if (mode === 'write') write.refresh();
+  }
+  // @ 로 고른 참고 문서의 글
+  function pickedRefs() {
+    return docsNow().filter((d) => refIds.includes(d.id)).map((d) => { let tx = ''; try { tx = String(d.getText() || ''); } catch { /* 못 꺼내면 빈 글 */ } return { name: d.name, text: tx }; });
+  }
+  // 고치기를 키 없이: 붙여 넣은 답도 같은 미리보기, 적용, 되돌리기를 거친다
+  function doCopy() {
+    const v = getViewer();
+    if (!canEdit(v)) return;
+    let paras = null;
+    try { if (isParaDoc(v)) paras = grab(v); } catch { setStatus(t('지금 문서의 글을 읽지 못했습니다.'), true); return; }
+    const before = paras ? paras.text : v.getText();
+    if (!before.trim()) { setStatus(t('문서가 비어 있습니다.'), true); return; }
+    setStatus('');
+    mountCopyBox({
+      el,
+      host: document.getElementById('ai-copy-host'),
+      say: setStatus,
+      openExternal,
+      getPrompt: () => buildCopyPrompt({ text: before, instruction: document.getElementById('ai-prompt').value, refs: pickedRefs(), pseudo: store.isPseudo(), ...(paras ? { system: paras.system } : {}) }),
+      onAnswer: (x) => {
+        if (paras) { const r = setParaPending(v, paras, x, false); if (getViewer() === v) { setStatus(r.msg, r.bad); renderResult(); } return; }
+        // 붙여 넣으면서 빠진 끝 줄바꿈은 원문대로 되돌린다
+        stateOf(v).pending = { before, after: x + (/\n*$/.exec(before)[0]), truncated: false };
+        if (getViewer() === v) { setStatus(t('AI가 보낸 결과를 확인하고 적용하거나 버리세요.')); renderResult(); }
+      },
+    });
   }
 
   function setStatus(msg, isError) {
@@ -317,13 +526,15 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     result.replaceChildren();
     undoRow.replaceChildren();
     const v = getViewer();
-    if (!isTextEditable(v)) return;
+    if (!canEdit(v)) return;
     const st = stateOf(v);
     if (st.pending) {
-      const { before, after, truncated } = st.pending;
+      const { g, res, truncated } = st.pending;
+      const { before, after } = st.pending;
       if (truncated) result.appendChild(el('p', { class: 'ai-error', role: 'alert' }, t('결과가 길이 제한({max} 토큰)에서 잘렸습니다. 문서가 길면 일부만 나눠 시키세요. 잘린 결과는 적용할 수 없습니다.', { max: MAX_TOKENS })));
       const diff = el('div', { id: 'ai-diff', class: 'ai-diff', 'aria-label': t('변경 미리보기') });
-      for (const op of diffLines(before, after)) {
+      const ops = res ? res.ops : diffLines(before, after);
+      for (const op of ops) {
         const line = el('div', { class: 'ai-d-' + op.t }, (op.t === 'add' ? '+ ' : op.t === 'del' ? '- ' : '  ') + op.s);
         diff.appendChild(line);
       }
@@ -332,6 +543,15 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
       const apply = el('button', { type: 'button', id: 'ai-apply', class: 'primary', disabled: !!truncated }, t('적용'));
       const drop = el('button', { type: 'button', id: 'ai-discard' }, t('버리기'));
       apply.addEventListener('click', async () => {
+        if (res) {
+          apply.disabled = true;
+          let r;
+          try { r = await g.apply(res); } catch { r = { done: 0, skipped: res.n }; }
+          st.pending = null;
+          setStatus((r.done ? (g.cells ? t('칸 {n}개를 고쳤습니다. 편집기의 되돌리기로 원래대로 돌릴 수 있습니다.', { n: r.done }) : t('문단 {n}개를 고쳤습니다. 편집기의 되돌리기로 원래대로 돌릴 수 있습니다.', { n: r.done })) : t('적용하지 못했습니다. 문서는 그대로입니다.')) + (r.skipped ? ' ' + (g.cells ? t('그 사이 바뀐 칸 {n}개는 건너뛰었습니다.', { n: r.skipped }) : t('그 사이 바뀌었거나 고칠 수 없는 문단 {n}개는 건너뛰었습니다.', { n: r.skipped })) : ''), !r.done);
+          renderResult();
+          return;
+        }
         if (v.getText() !== before && !(await askConfirm(t('AI에게 보낸 뒤 문서가 바뀌었습니다. 그래도 AI 결과로 바꿀까요?'), { okLabel: t('바꾸기'), title: t('문서가 바뀌었습니다') }))) return;
         st.edit.apply(after);
         st.pending = null;
@@ -351,15 +571,17 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
 
   async function doSend() {
     const v = getViewer();
-    if (!isTextEditable(v)) return;
+    if (!canEdit(v)) return;
     const st = stateOf(v);
     if (st.busy) return;
     const instruction = document.getElementById('ai-prompt').value;
-    const before = v.getText();
+    let paras = null;
+    try { if (isParaDoc(v)) paras = grab(v); } catch { setStatus(t('지금 문서의 글을 읽지 못했습니다.'), true); return; }
+    const before = paras ? paras.text : v.getText();
     st.busy = true;
     const send = document.getElementById('ai-send');
     send.disabled = true;
-    setStatus('');
+    setStatus(t('AI의 답을 기다리고 있습니다.'));
     try {
       const r = await runAi({
         store,
@@ -367,11 +589,15 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
         confirm: askSend,
         text: before,
         instruction,
-        refs: docsNow().filter((d) => refIds.includes(d.id)).map((d) => { let tx = ''; try { tx = String(d.getText() || ''); } catch { /* 못 꺼내면 빈 글 */ } return { name: d.name, text: tx }; }),
+        refs: pickedRefs(),
         pseudo: store.isPseudo(),
         isOnline: () => navigator.onLine !== false,
+        ...(paras ? { system: paras.system, paras: true } : {}),
       });
-      if (r.status === 'ok') {
+      if (r.status === 'ok' && paras) {
+        const x = setParaPending(v, paras, r.text, r.truncated);
+        if (getViewer() === v) setStatus(x.msg, x.bad);
+      } else if (r.status === 'ok') {
         st.pending = { before, after: r.text, truncated: r.truncated };
         if (getViewer() === v) setStatus(t('AI가 보낸 결과를 확인하고 적용하거나 버리세요.'));
       } else if (getViewer() === v) {
@@ -388,30 +614,49 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     }
   }
 
+  let copyViewer = null; // 복사 상자를 연 문서(탭을 옮기면 닫는다)
   function openPanel() {
     if (!panel) panel = buildPanel();
+    renderPick();
     renderSkills();
     renderRefs();
     panel.hidden = false;
     document.body.classList.add('ai-open');
+    if (!canEdit(getViewer())) mode = 'write';
+    renderMode();
     renderResult();
-    document.getElementById('ai-prompt').focus();
+    if (mode === 'edit') document.getElementById('ai-prompt').focus();
   }
 
+  let lastNoTab = false;
+  let lastViewer = null;
+  // 탭이 바뀌면 "지금 문서" 이름만 새로 그린다(상태 알림마다 다시 그리면 적던 칸의 초점이 사라진다)
+  function syncCurrentDoc(v) {
+    if (v === lastViewer) return;
+    lastViewer = v;
+    if (mode === 'write') write.refresh();
+  }
   // 탭이 바뀌거나 설정이 바뀔 때: 버튼 표시, 창 내용 갱신
   function refresh() {
     const enabled = store.isEnabled();
     btnAi.hidden = !enabled;
     const v = getViewer();
-    const ok = isTextEditable(v);
-    btnAi.disabled = !ok;
-    btnAi.title = ok ? '' : t('글자 문서(txt, 마크다운, HTML)를 연 탭에서만 쓸 수 있습니다.');
+    const ok = canEdit(v);
+    btnAi.disabled = false;
+    if (panel) {
+      renderPick();
+      if (copyViewer !== v) { copyViewer = v; document.getElementById('ai-copy-host').replaceChildren(); }
+    }
     if (panel && !panel.hidden) {
       if (!enabled) { panel.hidden = true; document.body.classList.remove('ai-open'); }
       else {
         const noTab = !ok;
         document.getElementById('ai-send').disabled = noTab || (v && stateOf(v).busy);
-        if (noTab) setStatus(t('이 탭의 문서는 AI 도우미를 지원하지 않습니다(txt, 마크다운, HTML만 가능).'));
+        document.getElementById('ai-copy').disabled = noTab;
+        if (noTab) setStatus(t('"고치기"는 한글, 워드, 엑셀, PPT, 텍스트, 마크다운, HTML 문서에서 됩니다. PDF 는 "새 글쓰기"에서 자료로 쓸 수 있습니다.'));
+        else if (lastNoTab) setStatus('');
+        lastNoTab = noTab;
+        syncCurrentDoc(v);
         renderResult();
       }
     }
@@ -424,9 +669,36 @@ export function initAi({ getViewer, hasUnsaved, extendSettings = null, getRefDoc
     refresh();
   }
 
+  // 홈의 "AI 글쓰기" 카드
+  function openWrite() {
+    mode = 'write';
+    if (!store.isEnabled()) { showToast(t('"AI 도우미 사용"을 먼저 켜 주세요. 키가 없어도 "복사해서 쓰기"로 쓸 수 있습니다.')); openSettings(); return; }
+    openPanel();
+    refresh();
+  }
+
+  // 웹: 로그인하고 돌아온 탭. 주소의 코드를 바로 지우고 키로 바꾼다.
+  const back = readCallback(location.search);
+  if (back) {
+    history.replaceState(history.state, '', location.pathname + location.hash);
+    finishLogin(openStorage(), { ...back, needState: true, fetchImpl: (u, i) => window.fetch(u, i) }).then((k) => {
+      if (!providerOf(store.getProvider()).login) store.setProvider('orfree');
+      store.setKey(k);
+      store.setEnabled(true);
+      refresh();
+      showToast(t('연결됐습니다. 이제 AI 도우미를 쓸 수 있습니다.'));
+    }).catch((e) => showToast(e instanceof AiError ? e.userMessage : t('키를 저장하지 못했습니다.'), { kind: 'error' }));
+  }
+  // 다른 탭에서 연결을 마치면 이 탭의 단추와 설정 화면도 바꾼다
+  window.addEventListener('storage', (e) => {
+    if (!e.key || !e.key.startsWith('alldoc.ai.')) return;
+    refresh();
+    if (e.key.startsWith('alldoc.ai.key') && e.newValue && document.getElementById('ai-settings')) openSettings();
+  });
+
   btnSettings.addEventListener('click', openSettings);
   btnAi.addEventListener('click', openPanel);
   window.addEventListener('alldoc:state', refresh);
   refresh();
-  return { refresh, store, ask, openPanel, openSettings };
+  return { refresh, store, ask, write: openWrite, openPanel, openSettings };
 }

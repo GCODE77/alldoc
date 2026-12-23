@@ -51,3 +51,9 @@ console.log('pdf.js 자산', files, '개', bytes, '바이트 -> public/pdfjs');
   }
   console.log('글자 인식 자산 5개', tb, '바이트 -> public/tesseract');
 }
+
+// 42C: Claude 데스크톱용 플러그인
+{
+  const { buildPlugin } = await import('./plugin.mjs');
+  console.log('플러그인', await buildPlugin(), '바이트 -> public/plugin');
+}

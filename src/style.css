@@ -429,6 +429,22 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .ai-error { color: #b91c1c; }
 .ai-diff { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; font-family: ui-monospace, monospace; font-size: 13px; margin-top: 8px; }
 .ai-diff div { white-space: pre-wrap; word-break: break-word; padding: 1px 6px; }
+.ai-guide { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+.ai-guide ol { margin: 6px 0; padding-left: 22px; }
+.ai-guide li { margin: 4px 0; }
+.ai-guide-link { display: inline-block; min-height: 44px; line-height: 44px; font-weight: 600; }
+.ai-pick select { flex: 1; min-width: 0; min-height: 44px; font: inherit; }
+.ai-modes button { flex: 1; }
+.ai-modes button[aria-selected='true'] { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 700; }
+.ai-write-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; margin: 8px 0; }
+.ai-write-skill { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; padding: 6px 4px; word-break: keep-all; overflow-wrap: anywhere; }
+.ai-write-skill[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); font-weight: 700; }
+#ai-write-form label[for] { display: block; margin-top: 8px; font-weight: 600; }
+#ai-write-form input[type='text'], #ai-write-form select { width: 100%; min-height: 44px; font: inherit; box-sizing: border-box; padding: 0 8px; }
+#ai-write-form textarea { margin-top: 0; }
+.ai-w-opt { flex: 1; min-width: 110px; }
+.ai-copy { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 8px; }
+.ai-copy p { margin: 4px 0; }
 .ai-d-add { background: #dcfce7; }
 .ai-d-del { background: #fee2e2; text-decoration: line-through; }
 @media (min-width: 900px) {
@@ -722,12 +738,6 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .pdf-item.item-replace-side { overflow: visible; }
 .pdf-replace-side-text { position: absolute; color: #000; white-space: pre; font-family: sans-serif; transform-origin: 50% 50%; }
 /* 37B: PPT 강조 효과와 직선 이동 경로 쇼 미리보기(transform 과 겹치지 않게 scale/rotate/translate 속성을 쓴다), 애니메이션 창 지연 입력 */
-.ps-anim-pulse { animation: psAnimPulse 0.5s ease-in-out alternate; }
-.ps-anim-spin { animation: psAnimSpin 2s linear; }
-.ps-anim-path { animation: psAnimPath 2s ease-in-out forwards; }
-@keyframes psAnimPulse { from { scale: 1; } to { scale: 1.2; } }
-@keyframes psAnimSpin { from { rotate: 0deg; } to { rotate: 360deg; } }
-@keyframes psAnimPath { from { translate: 0 0; } to { translate: var(--ps-mx, 0) var(--ps-my, 0); } }
 .ps-ap-lab { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
 .ps-ap-delay { width: 52px; font-size: 12px; }
 .ps-ap-color { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); }
@@ -749,8 +759,6 @@ textarea.src-editor[hidden], .src-preview[hidden] { display: none; }
 .dx-page.dx-multisect .dx-body > .dx-sheet[dxblank] { margin-top: calc(18px + var(--dxbh, 120px) + 18px); }
 
 /* 38B: PPT 호 이동 경로 쇼 미리보기(가운데에서 --ps-mb 만큼 솟았다가 끝점으로) */
-.ps-anim-arc { animation: psAnimArc 2s linear forwards; }
-@keyframes psAnimArc { 0% { translate: 0 0; } 25% { translate: calc(var(--ps-mx, 0px) * 0.16) calc(var(--ps-mb, 0px) * 0.75); } 50% { translate: calc(var(--ps-mx, 0px) * 0.5) var(--ps-mb, 0px); } 75% { translate: calc(var(--ps-mx, 0px) * 0.84) calc(var(--ps-mb, 0px) * 0.75); } 100% { translate: var(--ps-mx, 0px) var(--ps-my, 0px); } }
 .ps-ap-chk { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
 
 /* 39B: PPT 글자 범위 효과 쇼 미리보기(감싼 글자만 움직이도록 inline-block) */
