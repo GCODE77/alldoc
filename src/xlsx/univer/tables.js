@@ -1,5 +1,6 @@
 // 56단계: 엑셀의 "표"(DOM 없음). ExcelJS 는 표를 고치거나 옮기지 못하므로 XML 을 직접 읽어 Univer 표로 띄우고, 저장할 때 다시 쓴다.
 import JSZip from 'jszip';
+import { foldedRows } from './outline.js';
 import { decodeEntities, escapeAttr, escapeText } from '../../mindmap/xmlmini.js';
 import { readRels, resolvePart, sheetPaths } from '../chart/chartxml.js';
 
@@ -83,8 +84,8 @@ function viewOf(snap, sid, g, cols, format, table) {
     return n && n.pattern && n.pattern !== 'General' && format ? ['ko', 'en'].map((lang) => format(n.pattern, x.v, lang)) : [String(x.v)];
   };
   const rgb = (x, k) => { const a = argb((styleAt(x)[k] || {}).rgb); return a ? 'rgb(' + [2, 4, 6].map((i) => parseInt(a.slice(i, i + 2), 16)).join(',') + ')' : k === 'cl' ? 'rgb(0,0,0)' : null; };
-  const open = []; const shut = [];
-  for (let r = g.startRow + 1; r <= g.endRow; r++) (sh.rowData[r] && sh.rowData[r].hd ? shut : open).push(r);
+  const open = []; const shut = []; const folded = foldedRows(sh); // 67단계: 접어서 숨은 줄은 필터와 상관없다
+  for (let r = g.startRow + 1; r <= g.endRow; r++) if (!folded.has(r)) (sh.rowData[r] && sh.rowData[r].hd ? shut : open).push(r);
   if ((!open.length || !shut.length) && cols.some((q) => !q.values)) return null;
   const out = []; const pass = [];
   for (const q of cols) {
@@ -229,8 +230,8 @@ export function tablesToSnapshot(snap, tables, sidOf, colors, format) {
     });
     const listed = tb.columns.some((c) => c.values);
     if (listed && !tb.columns.some((c) => c.meta.fx && !c.meta.view)) {
-      const rows = snap.sheets[sid].rowData || {};
-      for (let r = tb.range.startRow + 1; r <= tb.range.endRow; r++) if (rows[r] && rows[r].hd) rows[r] = { ...rows[r], hd: 0 };
+      const rows = snap.sheets[sid].rowData || {}; const folded = foldedRows(snap.sheets[sid]);
+      for (let r = tb.range.startRow + 1; r <= tb.range.endRow; r++) if (rows[r] && rows[r].hd && !folded.has(r)) rows[r] = { ...rows[r], hd: 0 };
     }
     (data[sid] ||= { tables: [] }).tables.push({
       id: 'xltable' + (i + 1), name: tb.name, range: tb.range, options: { showHeader: true, showFooter: false, tableStyleId: st.name }, meta: { ...tb.meta, style: tb.style },
@@ -310,10 +311,10 @@ export function filtersToSnapshot(snap, found, sidOf) {
   for (const [sheet, cols] of found) {
     const f = data[sidOf(sheet)];
     if (!f) continue;
-    const rows = snap.sheets[sidOf(sheet)].rowData || {};
+    const rows = snap.sheets[sidOf(sheet)].rowData || {}; const folded = foldedRows(snap.sheets[sidOf(sheet)]);
     f.filterColumns = cols.map((c) => ({ ...c, colId: c.colId + f.ref.startColumn })); // 엑셀은 범위 안의 순서, Univer 는 시트의 열 번호
     f.cachedFilteredOut = [];
-    for (let r = f.ref.startRow + 1; r <= f.ref.endRow; r++) if (rows[r] && rows[r].hd) { f.cachedFilteredOut.push(r); rows[r] = { ...rows[r], hd: 0 }; }
+    for (let r = f.ref.startRow + 1; r <= f.ref.endRow; r++) if (rows[r] && rows[r].hd) { f.cachedFilteredOut.push(r); if (!folded.has(r)) rows[r] = { ...rows[r], hd: 0 }; }
   }
   res.data = JSON.stringify(data);
 }

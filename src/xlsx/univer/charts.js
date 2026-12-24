@@ -1,11 +1,13 @@
 // 45단계: 차트를 Univer 의 떠 있는 개체(그림 그리기 기능, Apache-2.0)로 시트 위에 보여 준다.
 // 차트 정보는 개체의 data.spec 에 있고, 행과 열이 늘거나 줄면 이 파일이 주소를 옮긴다. 옮긴 주소는 되돌리기에도 맞는다.
-import { ICommandService } from '@univerjs/core';
+import { CommandType, ICommandService } from '@univerjs/core';
+import { SheetInterceptorService } from '@univerjs/preset-sheets-core';
 import { createElement, useEffect, useRef } from 'react';
 import { IDrawingManagerService, ISheetDrawingService, InsertSheetDrawingCommand, RemoveSheetDrawingCommand } from '@univerjs/preset-sheets-drawing';
 import { drawShape } from '../chart/shapedraw.js';
 import { drawChart } from '../chart/chartdraw.js';
 import { readData, shiftRef } from '../chart/chartxml.js';
+import { opOf, shiftRange } from './refshift.js';
 
 export const CHART_KEY = 'AllDocChart';
 export const SHAPE_KEY = 'AllDocShape';
@@ -109,12 +111,44 @@ export function attachCharts({ univer, univerAPI, workbook }) {
 
   univerAPI.registerComponent('AllDocShapeIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round' }, createElement('path', { d: 'M2 2h7v7H2zM14 10.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0' })));
 
+  univerAPI.registerComponent('AllDocFoldIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }, createElement('path', { d: 'M2 5h6v6H2zM3.5 8h3M11 3h3M11 8h3M11 13h3' })));
+  univerAPI.registerComponent('AllDocGroupIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }, createElement('path', { d: 'M5 2H2v12h3M8 5h6M8 8h6M8 11h6' })));
+  univerAPI.registerComponent('AllDocUngroupIcon', () => createElement('svg', { width: '1em', height: '1em', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }, createElement('path', { d: 'M5 2H2v3M2 11v3h3M8 5h6M8 8h6M8 11h6M1 8h3' })));
+
   // 지운 줄에 걸쳐 있던 주소는 되돌릴 때 그대로 살아나야 하므로 지우기 전 주소를 적어 둔다
   const log = [];
   let undoing = false;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // 실행취소 명령은 facade 이벤트로 오지 않아 명령 서비스에서 직접 듣는다
   const cs = inj.get(ICommandService);
+  // 64단계: 칸을 당기고, 밀고, 옮길 때도 차트가 따라간다. 행과 열을 넣고 지우는 것은 아래에서 다룬다
+  const REFS = 'sheet.mutation.alldoc-chart-refs';
+  const holders = () => stores.flatMap((st) => Object.values(st.getDrawingDataForUnit(unitId) || {}).flatMap((s) => Object.values((s && s.data) || {}))).map((d) => ({ id: d && d.drawingId, s: d && d.data && (d.data.spec || (d.data.shape && d.data.shape.cell)) })).filter((x) => x.s && x.s.refs);
+  const sub2 = cs.registerCommand({ id: REFS, type: CommandType.MUTATION, handler: (_, p) => { if (p.unitId !== unitId) return true; for (const { id, s } of holders()) if (p.refs[id]) s.refs = p.refs[id]; return true; } });
+  const sub3 = inj.get(SheetInterceptorService).interceptCommand({
+    getMutations(cmd) {
+      const none = { redos: [], undos: [] };
+      if (!/^sheet\.command\.(?:(?:insert|delete)-range-move-|move-range$)/.test(cmd.id)) return none;
+      const op = opOf(cmd.id, cmd.params);
+      if (!op) return none;
+      const sid = op.fromSid || workbook.getActiveSheet().getSheetId();
+      const redo = {}; const undo = {};
+      for (const { id, s } of holders()) {
+        const next = s.refs.map((r) => {
+          if (r.text != null || r.dead) return r;
+          const g = { startRow: r.r0, endRow: r.r1, startColumn: r.c0, endColumn: r.c1 };
+          // 다른 시트로 옮길 때 옮겨 간 자리에 있던 참조는 그대로 둔다
+          if (r.sid !== sid) return r;
+          const q = shiftRange(op.toSid && op.toSid !== sid ? { ...op, to: { startRow: -1, endRow: -1, startColumn: -1, endColumn: -1 } } : op, g);
+          if (q === g) return op.toSid && op.toSid !== sid && op.kind === 'move' && r.r0 >= op.from.startRow && r.r1 <= op.from.endRow && r.c0 >= op.from.startColumn && r.c1 <= op.from.endColumn ? { ...r, sid: op.toSid } : r;
+          return q ? { ...r, r0: q.startRow, r1: q.endRow, c0: q.startColumn, c1: q.endColumn, sid: op.toSid || r.sid } : { ...r, dead: true };
+        });
+        if (next.some((r, i) => r !== s.refs[i])) { redo[id] = next; undo[id] = s.refs; }
+      }
+      const mut = (refs) => [{ id: REFS, params: { unitId, refs } }];
+      return Object.keys(redo).length ? { redos: mut(redo), undos: mut(undo) } : none;
+    },
+  });
   const sub0 = cs.beforeCommandExecuted((c) => { if (c.id === 'univer.command.undo') undoing = true; });
   const sub = cs.onCommandExecuted((cmd) => {
     if (cmd.id === 'univer.command.undo') undoing = false;
@@ -182,6 +216,6 @@ export function attachCharts({ univer, univerAPI, workbook }) {
       step();
       return this.insert(it.sid, spec, { transform, sheetTransform, axisAlignSheetTransform });
     },
-    dispose() { clearTimeout(timer); views.clear(); try { sub0.dispose(); sub.dispose(); } catch { /* 이미 정리됨 */ } },
+    dispose() { clearTimeout(timer); views.clear(); try { sub0.dispose(); sub2.dispose(); sub3.dispose(); sub.dispose(); } catch { /* 이미 정리됨 */ } },
   };
 }

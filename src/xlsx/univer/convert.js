@@ -3,9 +3,13 @@
 // 보존: 값, 수식(+캐시값), 글꼴·채움·테두리·정렬·줄바꿈·회전·표시 형식, 병합, 열 너비, 행 높이, 숨김 행·열·시트, 시트 색,
 //       틀 고정, 확대, 눈금선, 이름 정의, 하이퍼링크, 메모, 데이터 유효성, 조건부 서식(주요 종류), 자동 필터, 인쇄 설정(ExcelJS 가 다루는 만큼).
 // 못 하는 것(차트, 그림, 피벗, 슬라이서, 부분 서식 글자 등)은 lossy.js 가 원본 zip 을 보고 따로 알려 준다.
+import { applyKeep, extraOf, isEditName, styleExtra, withExtra, writeKeep } from './keep.js';
 import { okName, writeNames } from './names.js';
+import { clampRange, clampRefs } from './limits.js';
+import { writeLinks } from './links.js';
 import { planTables, tableRefs, writeFilters, writeTables } from './tables.js';
 import { MARK, iconRuleFromExcel, iconRuleToExcel, readCfvo, writeCfvo } from './iconset.js';
+import { writeValidations } from './validations.js';
 import { defaultColPx, digitWidth, pxToWidth, widthToPx, restoreOver, writeBaseFont } from './colwidth.js';
 import ExcelJS from 'exceljs';
 import { csvGuard } from '../../export/core.js';
@@ -16,6 +20,8 @@ const OFFICE_THEME = ['FFFFFF', '000000', 'E7E6E6', '44546A', '4472C4', 'ED7D31'
 const INDEXED = ['000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF', '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF', '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080', '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF', '000080', 'FF00FF', 'FFFF00', '00FFFF', '800080', '800000', '008080', '0000FF', '00CCFF', 'CCFFFF', 'CCFFCC', 'FFFF99', '99CCFF', 'FF99CC', 'CC99FF', 'FFCC99', '3366FF', '33CCCC', '99CC00', 'FFCC00', 'FF9900', 'FF6600', '666699', '969696', '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333'];
 const BORDER_STYLES = ['none', 'thin', 'hair', 'dotted', 'dashed', 'dashDot', 'dashDotDot', 'double', 'medium', 'mediumDashed', 'mediumDashDot', 'mediumDashDotDot', 'slantDashDot', 'thick'];
 const ERR_RE = /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|GETTING_DATA|SPILL!|CALC!)$/;
+// 69단계: 엑셀은 파일 속 오류값으로 옛 7가지만 받는다. #SPILL!, #CALC! 를 그대로 적으면 파일을 열지 못한다. 엑셀이 열면서 다시 계산한다
+const fileError = (e) => (/^#(?:SPILL|CALC)!$/.test(e) ? '#VALUE!' : e === '#GETTING_DATA' ? '#N/A' : e);
 const VT = { Null: 0, Merge: 1, Number: 2, String: 3, Date: 4, Hyperlink: 5, Formula: 6, SharedString: 7, RichText: 8, Boolean: 9, Error: 10 };
 
 // ---------- 주소/색 도우미 ----------
@@ -35,7 +41,9 @@ export function parseRef(ref) {
   const c2 = m[3] ? colIndex(m[3]) : c1; const r2 = m[4] ? Number(m[4]) - 1 : r1;
   return { startRow: Math.min(r1, r2), endRow: Math.max(r1, r2), startColumn: Math.min(c1, c2), endColumn: Math.max(c1, c2) };
 }
-export function rangeText(rg) {
+export function rangeText(range) {
+  const rg = clampRange(range);
+  if (!rg) return '';
   const a = addr(rg.startRow, rg.startColumn);
   return rg.startRow === rg.endRow && rg.startColumn === rg.endColumn ? a : a + ':' + addr(rg.endRow, rg.endColumn);
 }
@@ -191,7 +199,7 @@ function tsToFont(ts) {
 const SYSTEM_DATE = { 'mm-dd-yy': 'yyyy"-"mm"-"dd', 'm/d/yy "h":mm': 'yyyy"-"mm"-"dd h:mm' }; // 따옴표는 직접 정한 yyyy-mm-dd 와 구별하는 표시
 
 // ---------- 스타일: ExcelJS -> Univer ----------
-function excelStyleToUniver(st, theme) {
+function excelStyleToUniver(st, theme, middle = false) {
   if (!st) return null;
   const u = {};
   const f = st.font;
@@ -242,18 +250,20 @@ function excelStyleToUniver(st, theme) {
     if (a.indent) u.pd = { l: a.indent * 8 };
   }
   if (st.numFmt && st.numFmt !== 'General') u.n = { pattern: SYSTEM_DATE[st.numFmt] || st.numFmt };
+  if (middle && Object.keys(st).length && !u.vt) u.vt = 3; // 기본이 가운데인 파일에서 맞춤이 없는 칸은 아래쪽이다
   return Object.keys(u).length ? u : null;
 }
 
+const DOC = ['creator', 'title', 'subject', 'keywords', 'category', 'description', 'company', 'manager'];
 // ---------- 시트: ExcelJS -> Univer ----------
 // font: 통합 문서 기본 글꼴(colwidth.js readBaseFont). 열 너비 환산에 쓰고 저장 때 되돌린다
-export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } = {}) {
+export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null, dv = null, keep: own = null } = {}) {
   const digit = digitWidth(font);
   const theme = parseThemeColors(ex._themes && (ex._themes.theme1 || Object.values(ex._themes)[0]));
   const styles = {};
   const styleIds = new Map();
   const styleOf = (st) => {
-    const u = excelStyleToUniver(st, theme);
+    const u = excelStyleToUniver(st, theme, !!(own && own.middle));
     if (!u) return undefined;
     const key = JSON.stringify(u);
     let sid = styleIds.get(key);
@@ -277,13 +287,13 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
     let maxR = 0; let maxC = 0;
     // 배열 수식 범위: 덮인 칸의 저장값은 버린다(동적 배열로 다시 계산된다)
     const arraySlaves = new Set();
+    const colStyled = (c) => { const x = (ws._columns || [])[c]; return !!(x && x.style && Object.keys(x.style).some((k) => k !== 'alignment')); };
     ws.eachRow({ includeEmpty: false }, (row, rn) => {
       row.eachCell({ includeEmpty: false }, (cell, cn) => {
         const v = cell.value;
         if (cell.type === VT.Formula && v && v.shareType === 'array' && v.ref) {
           const rg = parseRef(v.ref);
           if (rg && (rg.endRow > rg.startRow || rg.endColumn > rg.startColumn)) {
-            lost.add('arrayFormula');
             for (let r = rg.startRow; r <= rg.endRow; r++) for (let c = rg.startColumn; c <= rg.endColumn; c++) if (r !== rg.startRow || c !== rg.startColumn) arraySlaves.add(r + ',' + c);
           }
         }
@@ -297,17 +307,27 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
         if (row.hidden) rd.hd = 1;
         rowData[r0] = rd;
       }
-      if (row.outlineLevel) lost.add('outline');
+      // ExcelJS 는 서식이 없는 줄에도 첫 서식을 붙여 준다
+      const plain = !row.style || Object.keys(row.style).every((k) => k === 'alignment' && own && own.middle && JSON.stringify(row.style.alignment) === '{"vertical":"middle"}');
+      const rs = plain ? undefined : styleOf(row.style);
+      if (rs) (rowData[r0] ||= {}).s = rs;
+      const rx = { ...(styleExtra(row.style, rs && styles[rs]) || {}), ...(row.outlineLevel ? { lv: row.outlineLevel } : {}) };
+      if (Object.keys(rx).length) (rowData[r0] ||= {}).custom = { xl: rx };
       row.eachCell({ includeEmpty: true }, (cell, cn) => {
         const c0 = cn - 1;
         const t = cell.type;
         const sidStyle = cell.style && Object.keys(cell.style).length ? styleOf(cell.style) : undefined;
-        if (t === VT.Null && !sidStyle) return;
+        const extra = styleExtra(cell.style, sidStyle && styles[sidStyle]);
+        if (t === VT.Null && !sidStyle && !extra) return;
         if (t === VT.Merge) {
-          if (sidStyle) { (cellData[r0] ||= {})[c0] = { s: sidStyle }; if (r0 + 1 > maxR) maxR = r0 + 1; if (c0 + 1 > maxC) maxC = c0 + 1; }
+          if (sidStyle || extra) { (cellData[r0] ||= {})[c0] = { ...(sidStyle ? { s: sidStyle } : {}), ...(extra ? { custom: { xl: extra } } : {}) }; if (r0 + 1 > maxR) maxR = r0 + 1; if (c0 + 1 > maxC) maxC = c0 + 1; }
           return;
         }
-        if (arraySlaves.has(r0 + ',' + c0)) return;
+        if (arraySlaves.has(r0 + ',' + c0)) {
+          // 값은 배열 수식이 채운다. 서식은 그 칸의 것이다
+          if (sidStyle || extra) (cellData[r0] ||= {})[c0] = { ...(sidStyle ? { s: sidStyle } : {}), ...(extra ? { custom: { xl: extra } } : {}) };
+          return;
+        }
         const out = {};
         const val = cell.value;
         switch (t) {
@@ -338,6 +358,11 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
           default: break;
         }
         if (sidStyle) out.s = sidStyle;
+        if (extra) out.custom = { xl: extra };
+        // 서식 있는 줄이나 열에 놓인 서식 없는 칸: 비워 두면 줄의 서식(날짜 등)을 물려받는다
+        if (!sidStyle && !extra && t !== VT.Null && (rs || colStyled(c0))) { styles.plain = PLAIN; out.s = 'plain'; out.custom = { xl: { plain: 1 } }; }
+        if (out.f && val.shareType === 'array') { const g = parseRef(val.ref) || { startRow: 0, endRow: 0, startColumn: 0, endColumn: 0 }; out.custom = { xl: { ...(extra || {}), arr: [g.endRow - g.startRow + 1, g.endColumn - g.startColumn + 1, out.f] } }; if (g.endRow > g.startRow || g.endColumn > g.startColumn) { delete out.v; delete out.t; } } // 값이 없어야 Univer 가 열 때 계산해 나머지 칸을 채운다
+        else if (out.f && (/[:[]/.test(bare(out.f)) || needsArray(out.f))) out.custom = { xl: { ...((out.custom || {}).xl || {}), one: out.f } };
         if (cell.note) {
           const text = typeof cell.note === 'string' ? cell.note : (cell.note.texts || []).map((x) => x.text).join('');
           if (text) (notes[sid] ||= []).push({ r: r0, c: c0, text });
@@ -359,7 +384,8 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
       if (col.hidden) cd.hd = 1;
       const cs = col.style && Object.keys(col.style).length ? styleOf(col.style) : undefined;
       if (cs) cd.s = cs;
-      if (col.outlineLevel) lost.add('outline');
+      const cx = { ...(styleExtra(col.style, cs && styles[cs]) || {}), ...(col.outlineLevel ? { lv: col.outlineLevel } : {}) };
+      if (Object.keys(cx).length) cd.custom = { xl: cx };
       if (Object.keys(cd).length) columnData[c - 1] = cd;
       if (col.width && c > maxC) maxC = c;
     }
@@ -391,11 +417,15 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
       const tl = view.topLeftCell ? parseRef(view.topLeftCell) : null;
       sh.freeze = { xSplit: view.xSplit || 0, ySplit: view.ySplit || 0, startRow: tl ? tl.startRow : (view.ySplit || 0), startColumn: tl ? tl.startColumn : (view.xSplit || 0) };
     } else if (view.state === 'split') lost.add('splitView');
-    if (ws.sheetProtection) lost.add('sheetProtection');
+    if (own && own.middle) sh.defaultStyle = { vt: 2 };
+    if (ws.sheetProtection && !own) lost.add('sheetProtection');
     if (ws.tables && Object.keys(ws.tables).length) lost.add('tables');
     // ExcelJS 가 읽고 쓸 수 있는 인쇄 설정은 시트의 custom 자리에 실어 두었다가 저장 때 되돌린다
     const keep = {};
     if (ws.pageSetup && Object.keys(ws.pageSetup).length) keep.pageSetup = JSON.parse(JSON.stringify(ws.pageSetup));
+    if (keep.pageSetup && !keep.pageSetup.useFirstPageNumber) delete keep.pageSetup.firstPageNumber; // ExcelJS 는 값이 있으면 늘 "사용"으로 적는다
+    if (ws.properties && ws.properties.defaultRowHeight) keep.rowH = ws.properties.defaultRowHeight;
+    if (ws.properties && ws.properties.outlineProperties) keep.outline = { ...ws.properties.outlineProperties };
     if (ws.headerFooter && Object.keys(ws.headerFooter).length) keep.headerFooter = JSON.parse(JSON.stringify(ws.headerFooter));
     if (Object.keys(keep).length) sh.custom = { xl: keep };
     if (ws.properties && ws.properties.defaultColWidth) sh.custom = { ...(sh.custom || {}), xlColW: sh.defaultColumnWidth };
@@ -403,7 +433,7 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
   });
 
   const resources = [];
-  const { dvData, dvLost } = convertValidations(ex, sheets);
+  const { dvData, dvLost } = dv ? ownValidations(ex, dv) : convertValidations(ex, sheets);
   if (dvLost) lost.add('dataValidation');
   if (dvData) resources.push({ name: 'SHEET_DATA_VALIDATION_PLUGIN', data: JSON.stringify(dvData) });
   const cfData = convertConditional(ex, sheets, theme, lost);
@@ -433,7 +463,38 @@ export function excelToSnapshot(ex, { name = 'book', id = 'wb1', font = null } =
     resources,
     custom: definedNames.length || font ? { ...(definedNames.length ? { xlNames: definedNames } : {}), ...(font ? { xlFont: font } : {}) } : undefined,
   };
+  const doc = {};
+  for (const k of DOC) if (typeof ex[k] === 'string' && ex[k]) doc[k] = ex[k];
+  if (ex.created instanceof Date && !Number.isNaN(ex.created.getTime())) doc.created = ex.created.toISOString();
+  snapshot.custom = { ...(snapshot.custom || {}), xlDoc: doc, ...(own && own.middle ? { xlMiddle: 1 } : {}) };
+  if (own) applyKeep(snapshot, own);
   return { snapshot, lost: [...lost], definedNames, cellCount: totalCells };
+}
+
+const safeText = (s) => String(s).replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_'); // 엑셀은 _x0041_ 꼴을 글자 번호로 읽는다
+const PLAIN = { n: { pattern: 'General' }, bl: 0, it: 0 };
+const shape = (f) => f.replace(/"(?:[^"]|"")*"|\$?[A-Z]{1,3}\$?\d+|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d+:\$?\d+/g, (m) => (m[0] === '"' ? m : '#'));
+// 배열 수식이 차지할 칸 수. arr: 파일에 있던 [행, 열, 수식], now: 지금 화면에서 채운 [행, 열] 또는 null
+export function arraySize(arr, formula, now) {
+  if (!arr) return null;
+  const [h, w, was] = arr;
+  if (!was || was === formula) return [h, w]; // 건드리지 않았으면 파일에 있던 그대로
+  if (shape(was) !== shape(formula)) return now && now[0] * now[1] > 1 ? now : /:/.test(formula) ? [1, 1] : null; // 앱에서 새로 쓴 수식
+  if (!now) return [1, 1];
+  return [now[0] === 1 && h > 1 && w > 1 ? h : now[0], now[1] === 1 && w > 1 && h > 1 ? w : now[1]]; // 한 줄 결과를 여러 줄에 되풀이한 배열은 그대로
+}
+
+// 69단계: 앱에서 새로 쓴 수식은 화면 엔진이 늘 배열로 계산한다. 보통 수식으로 적으면 엑셀은 =SUM(A1:A3*B1:B3) 를 #VALUE! 로 만든다
+const RANGE = '(?:\\$?[A-Z]{1,3}\\$?\\d+:\\$?[A-Z]{1,3}\\$?\\d+|\\$?[A-Z]{1,3}:\\$?[A-Z]{1,3}|\\$?\\d+:\\$?\\d+|(?<![\\p{L}\\p{N}_.$])(?!\\$?[A-Z]{1,3}\\$?\\d+(?![\\p{L}\\p{N}_.])|(?:TRUE|FALSE)(?![\\p{L}\\p{N}_.]))[\\p{L}_][\\p{L}\\p{N}_.]*(?:\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\]|(?![\\p{L}\\p{N}_.!(\\[:])))';
+const ONE_BY_ONE = 'ABS|ROUND|ROUNDUP|ROUNDDOWN|INT|TRUNC|MOD|SIGN|SQRT|POWER|EXP|LN|LOG|LOG10|LEN|LENB|LEFT|RIGHT|MID|FIND|SEARCH|SUBSTITUTE|REPLACE|TRIM|UPPER|LOWER|PROPER|VALUE|TEXT|YEAR|MONTH|DAY|WEEKDAY|HOUR|MINUTE|SECOND|DATE|DATEVALUE|IF|IFERROR|IFNA|NOT|ISNUMBER|ISTEXT|ISBLANK|ISERROR|ISNA|EXACT|CODE|CHAR';
+const NEEDS = new RegExp(RANGE + '\\s*[-+*/^&=<>]|[-+*/^&=<>]\\s*(?:(?:[\\p{L}\\p{N}_.]+|#)!)?' + RANGE + '|(?<![\\p{L}\\p{N}_.])(?:' + ONE_BY_ONE + ')\\((?:[^()]*,)?\\s*(?:(?:[\\p{L}\\p{N}_.]+|#)!)?' + RANGE, 'iu');
+const bare = (f) => String(f).replace(/^=/, '').replace(/"(?:[^"]|"")*"/g, '""').replace(/'(?:[^']|'')*'/g, '#');
+export const needsArray = (f) => { const s = bare(f).replace(/\[(?:@|#This Row|\[#This Row\])[^\]]*(?:\][^\]]*)?\]/gi, '()'); return NEEDS.test(s); };
+// one: 파일에 보통 수식으로 있던 것(그 뜻을 지킨다), now: 화면에서 채운 [행, 열] 또는 null
+export function typedSize(one, formula, now) {
+  if (one && shape(one) === shape(formula)) return null;
+  if (now && now[0] * now[1] > 1) return now;
+  return needsArray(formula) ? [1, 1] : null;
 }
 
 export function safeUrl(u) {
@@ -443,6 +504,20 @@ export function safeUrl(u) {
 
 // ---------- 데이터 유효성 ----------
 const DV_OP = { between: 'between', notBetween: 'notBetween', equal: 'equal', notEqual: 'notEqual', greaterThan: 'greaterThan', lessThan: 'lessThan', greaterThanOrEqual: 'greaterThanOrEqual', lessThanOrEqual: 'lessThanOrEqual' };
+// 64단계: readValidations 가 원본 XML 에서 읽은 규칙 -> 스냅숏
+function ownValidations(ex, dv) {
+  const data = {}; let n = 0; let dvLost = false;
+  const whole = (s) => { const m = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(s); return m ? { startRow: 0, endRow: 1048575, startColumn: colIndex(m[1]), endColumn: colIndex(m[2]) } : parseRef(s); };
+  ex.eachSheet((ws, idx) => {
+    for (const v of dv.get(ws.name) || []) {
+      const ranges = String(v.sqref).split(/\s+/).map(whole).filter(Boolean).sort((a, b) => a.startRow - b.startRow || a.startColumn - b.startColumn);
+      if (!ranges.length || !v.type || !v.formula1) { dvLost = true; continue; }
+      const { sqref, errorStyle, formula2, ...rest } = v;
+      (data['sheet' + idx] ||= []).push({ uid: 'dv' + n++, ranges, ...rest, formula2: formula2 || undefined, errorStyle: errorStyle === 'warning' ? 1 : errorStyle === 'information' ? 2 : 0 });
+    }
+  });
+  return { dvData: n ? data : null, dvLost };
+}
 function convertValidations(ex, sheets) {
   const data = {};
   let n = 0; let dvLost = false;
@@ -587,7 +662,7 @@ function convertFilters(ex, sheets) {
 }
 
 // ---------- Univer -> ExcelJS ----------
-function univerStyleToExcel(u) {
+function univerStyleToExcel(u, middle = false) {
   const st = {};
   const font = {};
   if (u.ff) font.name = u.ff;
@@ -614,7 +689,7 @@ function univerStyleToExcel(u) {
   const al = {};
   const h = { 1: 'left', 2: 'center', 3: 'right', 4: 'justify', 5: 'justify', 6: 'distributed' }[u.ht];
   if (h) al.horizontal = h;
-  const v = { 1: 'top', 2: 'middle', 3: 'bottom' }[u.vt];
+  const v = { 1: 'top', 2: 'middle', 3: 'bottom' }[u.vt || (middle ? 2 : 0)];
   if (v) al.vertical = v;
   if (u.tb === 3) al.wrapText = true;
   if (u.tr) {
@@ -639,18 +714,25 @@ function resourceOf(snap, name) {
 
 // snap: Univer IWorkbookData. opts.formulaOf(sheetId,r,c) -> 공유 수식 칸의 수식 글(없으면 null)
 // theme: 원본의 테마 XML(49단계). 도형과 차트의 테마 색이 저장 뒤에도 같게 한다
-export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = null, tables = [] } = {}) {
+export function snapshotToExcel(snap, { formulaOf, shownValue, arrayOf, creator = 'AllDoc', theme = null, tables = [], livePrint = false } = {}) {
   const ex = new ExcelJS.Workbook();
   ex.creator = creator;
   if (theme) ex._themes = { theme1: theme };
   ex.created = new Date();
+  const doc = (snap.custom && snap.custom.xlDoc) || {};
+  for (const k of DOC) if (doc[k]) ex[k] = doc[k];
+  if (doc.created) ex.created = new Date(doc.created);
+  const middle = !!(snap.custom && snap.custom.xlMiddle);
+  const uni = (s) => (typeof s === 'string' ? snap.styles && snap.styles[s] : s) || null;
+  // 서식 + 화면에 다 담지 못해 따로 둔 것
+  const fullStyle = (x) => { const st = x.s ? excelStyle(x.s) : null; const e = extraOf(x); return e ? withExtra(st || (middle ? { alignment: { vertical: 'middle' } } : null), uni(x.s), e) : st; };
   const styleCache = new Map();
   const excelStyle = (s) => {
     let key;
     let u;
     if (typeof s === 'string') { key = 'i:' + s; u = snap.styles && snap.styles[s]; } else { key = 'o:' + JSON.stringify(s); u = s; }
     if (!u) return null;
-    if (!styleCache.has(key)) styleCache.set(key, univerStyleToExcel(u));
+    if (!styleCache.has(key)) styleCache.set(key, univerStyleToExcel(u, middle));
     return styleCache.get(key);
   };
   const dvs = resourceOf(snap, 'SHEET_DATA_VALIDATION_PLUGIN') || {};
@@ -674,7 +756,7 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
     const sh = snap.sheets[sid];
     if (!sh) continue;
     const ws = ex.addWorksheet(sheetNameById[sid], {
-      state: sh.hidden ? 'hidden' : 'visible',
+      state: sh.hidden ? (sh.custom && sh.custom.xlKeep && sh.custom.xlKeep.veryHidden ? 'veryHidden' : 'hidden') : 'visible',
       properties: { tabColor: sh.tabColor && toArgb(sh.tabColor) ? { argb: toArgb(sh.tabColor) } : undefined },
     });
     // 열리는 파일의 기본 열 너비가 달랐으면 지킨다(CSV 와 새 시트의 화면용 너비는 적지 않는다)
@@ -689,24 +771,33 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
     // 열
     for (const [ci, cd] of Object.entries(sh.columnData || {})) {
       if (!cd) continue;
+      if (!cd.w && !cd.hd && !cd.s && !Object.keys(extraOf(cd) || {}).some((k) => k !== 'br' && k !== 'shut')) continue; // 쪽 나눔만 있는 열은 너비를 적지 않는다
       const col = ws.getColumn(Number(ci) + 1);
       if (cd.w && cd.w > 0) { const w = pxToWidth(cd.w, digit); col.width = w === 9 ? 9.0001 : w; } // ExcelJS 는 9 를 "정하지 않음"으로 본다
       if (cd.hd) col.hidden = true;
-      const cs = cd.s ? excelStyle(cd.s) : null;
-      if (cs) col.style = cs;
+      const cs = fullStyle(cd);
+      if (cs && Object.keys(cs).length) col.style = cs;
+      if ((extraOf(cd) || {}).lv) col.outlineLevel = extraOf(cd).lv;
     }
     // 행 높이, 숨김
     for (const [ri, rd] of Object.entries(sh.rowData || {})) {
       if (!rd) continue;
       const hasH = rd.h && rd.h > 0 && rd.ia !== 1;
-      if (!hasH && !rd.hd) continue;
+      const rx = extraOf(rd) || {};
+      const rs = fullStyle(rd);
+      if (!hasH && !rd.hd && !rx.lv && !rx.shut && !(rs && Object.keys(rs).length)) continue;
       const row = ws.getRow(Number(ri) + 1);
+      if (rx.lv) row.outlineLevel = rx.lv;
+      if (rs && Object.keys(rs).length) row.style = rs;
       if (hasH) row.height = pxToPt(rd.h);
-      else row.height = 15; // 셀이 없는 숨김 행은 높이가 없으면 ExcelJS 가 쓰지 않는다
+      else if (rd.hd || !Object.keys((sh.cellData || {})[ri] || {}).length) row.height = (sh.custom && sh.custom.xl && sh.custom.xl.rowH) || 15; // 셀이 없는 숨김 행은 높이가 없으면 ExcelJS 가 쓰지 않는다
       if (rd.hd) row.hidden = true;
     }
     // 셀
+    const lv = (m) => Object.values(m || {}).reduce((n, x) => Math.max(n, (extraOf(x) || {}).lv || 0), 0); // 줄이 많으면 펼쳐 넘길 수 없다
+    ws.properties.outlineLevelRow = lv(sh.rowData); ws.properties.outlineLevelCol = lv(sh.columnData);
     const sharedF = [];
+    const spills = []; const taken = new Set();
     for (const [ri, rowCells] of Object.entries(sh.cellData || {})) {
       for (const [ci, cell] of Object.entries(rowCells || {})) {
         if (!cell) continue;
@@ -725,23 +816,39 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
         let result;
         if (cell.t === 3) result = typeof val === 'string' ? /^true$/i.test(val) : !!val;
         else if (cell.t === 2 || typeof val === 'number') result = typeof val === 'string' ? Number(val) : val;
-        else if (val !== undefined && val !== null) result = String(val).replace(/\r/g, '\n');
+        else if (val !== undefined && val !== null) result = safeText(String(val).replace(/\r/g, '\n'));
         if (rich) {
           const link = rich.url && safeUrl(rich.url) ? rich.url : null;
-          if (link) xc.value = { text: rich.text, hyperlink: link };
-          else xc.value = { richText: rich.runs };
+          const tip = (extraOf(cell) || {}).tip;
+          if (link) xc.value = { text: safeText(rich.text), hyperlink: link, ...(tip && tip[0] === link ? { tooltip: tip[1] } : {}) };
+          else xc.value = { richText: rich.runs.map((x) => ({ ...x, text: safeText(x.text) })) };
         } else if (formula) {
-          const ft = tableRefs(addFnPrefix(String(formula).replace(/^=/, '')), tables, sid, r0, c0);
-          if (typeof result === 'string' && ERR_RE.test(result)) xc.value = { formula: ft, result: { error: result } };
+          const ft = tableRefs(clampRefs(addFnPrefix(String(formula).replace(/^=/, ''))), tables, sid, r0, c0);
+          if (typeof result === 'string' && ERR_RE.test(result)) xc.value = { formula: ft, result: { error: fileError(result) } };
           else xc.value = result === undefined || (typeof result === 'number' && !Number.isFinite(result)) ? { formula: ft } : { formula: ft, result };
+          // 배열 수식: 보통 수식으로 적으면 엑셀이 한 칸만 계산해 값이 달라진다
+          const now = arrayOf ? arrayOf(sid, r0, c0) : null; const ax = extraOf(cell) || {};
+          let arr = ax.arr ? arraySize(ax.arr, String(formula), now) : arrayOf ? typedSize(ax.one, String(formula), now) : null;
+          if (arr && !ax.arr && arr[0] * arr[1] > 1) { const [h, w] = arr; const hit = (g) => g.startRow < r0 + h && g.endRow >= r0 && g.startColumn < c0 + w && g.endColumn >= c0; if ((sh.mergeData || []).some(hit) || tables.some((x) => x.sid === sid && hit(x.range))) arr = [1, 1]; } // 엑셀은 병합한 칸과 표 안에 여러 칸 배열을 두지 못한다
+          if (arr) {
+            const [h, w] = arr; const free = [];
+            let ok = h * w <= MAX_CELLS;
+            for (let r = r0; ok && r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) { if (r === r0 && c === c0) continue; const x = ((sh.cellData || {})[r] || {})[c]; if (x && (x.f || x.si || x.p || (x.v != null && x.v !== '')) || taken.has(r + ',' + c)) { ok = false; break; } free.push([r, c]); }
+            if (ok) { for (const [r, c] of free) taken.add(r + ',' + c); xc.value = { ...xc.value, shareType: 'array', ref: h * w > 1 ? addr(r0, c0) + ':' + addr(r0 + h - 1, c0 + w - 1) : addr(r0, c0) }; for (const x of free) spills.push(x); }
+            else if (!ax.arr) xc.value = { ...xc.value, shareType: 'array', ref: addr(r0, c0) }; // 퍼질 자리가 막혔으면 첫 값만
+          }
         } else if (result !== undefined) {
-          if (typeof result === 'string' && ERR_RE.test(result)) xc.value = { error: result };
+          if (typeof result === 'string' && ERR_RE.test(result)) xc.value = { error: fileError(result) };
           else xc.value = result;
         }
-        const stl = cell.s ? excelStyle(cell.s) : null;
+        const own = (extraOf(cell) || {}).plain && (!cell.s || JSON.stringify(uni(cell.s)) === JSON.stringify(PLAIN));
+        const stl = own ? {} : fullStyle(cell);
         if (stl) xc.style = stl;
       }
     }
+    // 배열 수식이 채운 칸의 값(엑셀이 열면서 다시 계산한다)
+    if (spills.length) ex.calcProperties.fullCalcOnLoad = true;
+    for (const [r, c] of spills) { const v = shownValue ? shownValue(sid, r, c) : null; if (['number', 'string', 'boolean'].includes(typeof v) && v !== '' && !ERR_RE.test(v)) ws.getCell(r + 1, c + 1).value = v; }
     // 병합(덮인 칸 값은 지운 뒤 합친다)
     for (const m of sh.mergeData || []) {
       if (m.endRow < m.startRow || m.endColumn < m.startColumn) continue;
@@ -766,19 +873,18 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
           const f = String(dv.formula1 || '');
           return { ...base, type: 'list', formulae: [f.startsWith('=') ? f.slice(1) : '"' + f.replace(/"/g, '""') + '"'] };
         }
-        if (['whole', 'decimal', 'textLength', 'date'].includes(dv.type)) return { ...base, type: dv.type, operator: dv.operator || 'between', formulae: [dv.formula1, ...(dv.formula2 != null && dv.formula2 !== '' ? [dv.formula2] : [])].map((x) => (Number.isFinite(Number(x)) && x !== '' ? Number(x) : String(x))) };
+        if (['whole', 'decimal', 'textLength', 'date', 'time'].includes(dv.type)) return { ...base, type: dv.type, operator: dv.operator || 'between', formulae: [dv.formula1, ...(dv.formula2 != null && dv.formula2 !== '' ? [dv.formula2] : [])].map((x) => (Number.isFinite(Number(x)) && x !== '' ? Number(x) : String(x))) };
         if (dv.type === 'custom') return { ...base, type: 'custom', formulae: [String(dv.formula1 || '').replace(/^=/, '')] };
         return null;
       })();
       if (!mk) continue;
-      for (const rg of dv.ranges || []) {
-        if ((rg.endRow - rg.startRow + 1) * (rg.endColumn - rg.startColumn + 1) > 200000) continue;
-        for (let r = rg.startRow; r <= rg.endRow; r++) for (let c = rg.startColumn; c <= rg.endColumn; c++) ws.getCell(r + 1, c + 1).dataValidation = mk;
-      }
+      // 64단계: 여기서는 자리만 잡고, 내용은 writeValidations 가 적는다
+      const [at] = dv.ranges || [];
+      if (at) ws.getCell(at.startRow + 1, at.startColumn + 1).dataValidation = mk;
     }
     // 조건부 서식
     for (const cf of cfs[sid] || []) {
-      const ref = (cf.ranges || []).map(rangeText).join(' ');
+      const ref = (cf.ranges || []).map(rangeText).filter(Boolean).join(' ');
       if (!ref || !cf.rule) continue;
       const rule = cf.rule;
       const style = (() => {
@@ -797,7 +903,7 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
         const vals = Array.isArray(rule.value) ? rule.value : [rule.value];
         rl = { type: 'cellIs', operator: rule.operator, formulae: vals.map(String), priority: 1, style };
       } else if (rule.type === 'highlightCell' && rule.subType === 'formula') {
-        rl = { type: 'expression', formulae: [addFnPrefix(String(rule.value).replace(/^=/, ''))], priority: 1, style };
+        rl = { type: 'expression', formulae: [clampRefs(addFnPrefix(String(rule.value).replace(/^=/, '')))], priority: 1, style };
       } else if (rule.type === 'highlightCell' && rule.subType === 'text' && rule.operator === 'containsText') {
         const first = addr(cf.ranges[0].startRow, cf.ranges[0].startColumn);
         rl = { type: 'containsText', operator: 'containsText', text: String(rule.value), formulae: ['NOT(ISERROR(SEARCH("' + String(rule.value).replace(/"/g, '""') + '",' + first + ')))'], priority: 1, style };
@@ -822,6 +928,10 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
     // 인쇄 설정(원본에서 가져온 것)
     const keep = sh.custom && sh.custom.xl;
     if (keep && keep.pageSetup) { try { Object.assign(ws.pageSetup, keep.pageSetup); } catch { /* 무시 */ } }
+    if (livePrint) { ws.pageSetup.printArea = undefined; ws.pageSetup.printTitlesRow = undefined; ws.pageSetup.printTitlesColumn = undefined; }
+    if (!ws.pageSetup.paperSize && !(sh.custom && sh.custom.xlKeep && sh.custom.xlKeep.setup)) ws.pageSetup.paperSize = 9; // 적지 않으면 엑셀이 미국 편지지로 연다
+    if (keep && keep.rowH) ws.properties.defaultRowHeight = keep.rowH;
+    if (keep && keep.outline) ws.properties.outlineProperties = keep.outline;
     if (keep && keep.headerFooter) { try { Object.assign(ws.headerFooter, keep.headerFooter); } catch { /* 무시 */ } }
     void sharedF;
   }
@@ -829,14 +939,16 @@ export function snapshotToExcel(snap, { formulaOf, creator = 'AllDoc', theme = n
 }
 
 // 이름 정의: Univer 쪽 기록이 있으면 그것이 정본(사용자가 지웠거나 바꿨을 수 있다). kept 는 Univer 에 넣지 못해 따로 둔 것
-function namesOf(snap, kept = [], tables = []) {
+export function namesOf(snap, kept = [], tables = []) {
   const order = snap.sheetOrder || Object.keys(snap.sheets);
   const titles = order.map((id) => snap.sheets[id].name);
   const dnRes = resourceOf(snap, 'SHEET_DEFINED_NAME_PLUGIN');
   const all = [];
   const add = (n) => {
-    const one = { name: n.name, ref: tableRefs(addFnPrefix(String(n.ref).replace(/^=/, '').trim()), tables), hidden: !!n.hidden };
+    const one = { name: n.name, ref: tableRefs(clampRefs(addFnPrefix(String(n.ref).replace(/^=/, '').trim())), tables), hidden: !!n.hidden };
     if (n.sid) { one.index = order.indexOf(n.sid); if (one.index < 0) return; }
+    if (isEditName(one.name)) one.ref = one.ref.split(/,(?=(?:[^']*'[^']*')*[^']*$)/).filter((x) => !/#REF!/.test(x)).join(',');
+    if (/^_xlnm\./i.test(one.name)) { if (/#REF!/.test(one.ref)) return; one.hidden = false; }
     if (okName(one, titles, true) && !tables.some((t) => t.name.toLowerCase() === one.name.toLowerCase()) && !all.some((x) => x.name.toLowerCase() === one.name.toLowerCase() && x.index === one.index)) all.push(one);
   };
   if (dnRes && typeof dnRes === 'object') {
@@ -854,11 +966,15 @@ export async function snapshotToXlsxBytes(source, opts) {
   const ex = snapshotToExcel(snap, { ...opts, tables });
   let buf = new Uint8Array(await ex.xlsx.writeBuffer());
   if (ex.worksheets.some((ws) => (ws.conditionalFormattings || []).length)) buf = await restoreOver(buf);
-  buf = await writeNames(buf, namesOf(snap, opts && opts.names, tables));
+  const names = namesOf(snap, opts && opts.names, tables);
+  buf = await writeNames(buf, names.filter((n) => !isEditName(n.name)));
   const order = (snap.sheetOrder && snap.sheetOrder.length ? snap.sheetOrder : Object.keys(snap.sheets)).filter((id) => snap.sheets[id]);
   const wsOf = (sid) => ex.worksheets[order.indexOf(sid)];
+  buf = await writeValidations(buf, resourceOf(snap, 'SHEET_DATA_VALIDATION_PLUGIN'), (sid) => wsOf(sid) && wsOf(sid).name, rangeText);
   buf = await writeFilters(buf, snap, (sid) => wsOf(sid).name, opts && opts.filters);
   buf = await writeTables(buf, tables, (sid) => wsOf(sid).name, (sid, r, c) => { const x = wsOf(sid).getCell(r + 1, c + 1); return { f: x.formula || '', v: x.text == null ? '' : String(x.text) }; });
+  buf = await writeLinks(buf, snap, (sid) => wsOf(sid) && wsOf(sid).name);
+  buf = await writeKeep(buf, snap, (sid) => wsOf(sid).name, names);
   return writeBaseFont(buf, snap.custom && snap.custom.xlFont);
 }
 

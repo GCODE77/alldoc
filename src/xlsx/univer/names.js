@@ -50,7 +50,7 @@ export async function writeNames(bytes, list) {
   if (!f) return bytes;
   const xml = await f.async('string');
   const titles = [...xml.matchAll(/<sheet\b([^>]*)>/g)].map((m) => attr(m[1], 'name'));
-  const own = [...xml.matchAll(NAME)].filter((m) => /^_xlnm\./i.test(attr(m[1], 'name'))).map((m) => {
+  const own = [...xml.matchAll(NAME)].filter((m) => /^_xlnm\./i.test(attr(m[1], 'name')) && !list.some((n) => n.name === attr(m[1], 'name') && String(n.index) === attr(m[1], 'localSheetId'))).map((m) => {
     // ExcelJS 는 시트 이름 속 작은따옴표를 겹쳐 적지 않아 파일이 깨진다
     const nm = titles[attr(m[1], 'localSheetId')] || '';
     if (!nm.includes("'")) return m[0];

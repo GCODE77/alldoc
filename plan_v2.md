@@ -475,3 +475,24 @@
 
 ## 62단계: 엑셀 편집 동작 견주기 (오너 지시 2026-12-23 "이어서 나머지 진행")
 * 결과는 reports/stage62_edit_compare.md. 배포 전.
+
+## 63단계: 당겨 지우기 합계 오류 (오너 지시 2026-12-24 "배포하고 이어서 진행!")
+* 61~62단계는 v1.37.1 로 배포. 결과는 reports/stage63_shift_delete.md. 배포 전.
+
+## 64단계: 서식·입력 제한·차트 범위 (오너 지시 2026-12-24 "이어서 나머지 진행")
+* 결과는 reports/stage64_ranges_validation.md. 배포 전.
+
+## 65단계: 저장하면 사라지던 엑셀 설정 (오너 지시 2026-12-24 "이어서 작업해라")
+* 결과는 reports/stage65_keep_settings.md. 배포 전.
+
+## 66단계: 65단계에서 남긴 한계 (오너 지시 2026-12-24 "나머지 이어서 진행")
+* 결과는 reports/stage66_outline_time_edit_ranges.md. 배포 전.
+
+## 67단계: 행·열 묶기와 풀기 (오너 지시 2026-12-24 "이어서 진행")
+* 결과는 reports/stage67_group_ungroup.md. 배포 전.
+
+## 68단계: 쌓인 변경 재검토 (오너 지시 2026-12-24 "이어서 진행")
+* 결과는 reports/stage68_review_time_links.md. 배포 전.
+
+## 69단계: 68단계에서 남긴 한계 (오너 지시 2026-12-24 "이어서 작업")
+* 결과는 reports/stage69_typed_formulas.md. 배포 전.

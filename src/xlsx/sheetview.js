@@ -6,7 +6,9 @@ import { t, getLang } from '../common/i18n.js';
 import { formatSize } from '../common/fileio.js';
 import { askConfirm, showToast } from '../common/ui.js';
 import { sanitizeView } from '../common/autosave.js';
-import { excelToSnapshot, parseThemeColors, snapshotToXlsxBytes, sheetToRows, stripFnPrefix, MAX_CELLS } from './univer/convert.js';
+import { livePrint, readKeep } from './univer/keep.js';
+import { foldPlan, isShut, pickGroup, regroup, sideOf } from './univer/outline.js';
+import { excelToSnapshot, parseThemeColors, snapshotToXlsxBytes, sheetToRows, safeUrl, stripFnPrefix, MAX_CELLS } from './univer/convert.js';
 import { drawChart } from './chart/chartdraw.js';
 import { drawShape } from './chart/shapedraw.js';
 import { askShape, firstText, setShapeKind, setShapeText, styleShapeText, textOfLook } from './chart/shapetext.js';
@@ -16,6 +18,8 @@ import { dropFalseFlags, readBaseFont } from './univer/colwidth.js';
 import { csvToSnapshot, snapshotToCsvBytes, MAX_CSV_CELLS } from './univer/csv.js';
 import { scanLossy } from './univer/lossy.js';
 import { readNames } from './univer/names.js';
+import { applyLinks, splitLinks } from './univer/links.js';
+import { readValidations } from './univer/validations.js';
 import { filtersToSnapshot, planTables, readFilters, readTables, showKept, tablesToSnapshot } from './univer/tables.js';
 import { addCharts, blockOf, blockText, editSpec, readCharts, readData, specFromBlock, MAX_SERIES } from './chart/chartxml.js';
 import { chartPlace, freePlace, onScreen, placeOf } from './chart/place.js';
@@ -38,6 +42,7 @@ export function lossLabel(code, n) {
     case 'charts': return t('차트 {n}개', { n });
     case 'images': return t('그림 {n}개', { n });
     case 'shapes': return t('도형·글상자 {n}개', { n });
+    case 'cellLinks': return t('아주 넓은 범위에 걸린 링크의 일부');
     case 'links': return t('그림·도형의 링크 {n}개', { n });
     case 'pivots': return t('피벗 테이블 {n}개', { n });
     case 'slicers': return t('슬라이서/타임라인');
@@ -95,6 +100,7 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
   let lossy = [];
   const keptFilters = {}; // 58단계: 색, 날짜, 순위로 거른 조건(XML 그대로)
   let theme = null; // 원본의 테마 XML
+  let keep = null; // 65단계: 화면에 없는 설정(보호, 묶기, 페이지 나누기, 인쇄 영역)
   const hiddenItems = []; // 원본에서 숨겨 둔 그림과 도형. 화면에는 띄우지 않고 저장 때 돌려놓는다
   let csvMeta = null;
   if (isCsv) {
@@ -109,10 +115,11 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     }
   } else {
     const ex = new ExcelJS.Workbook();
-    let clean = bytes;
+    let clean = bytes; let apart = null;
     try {
       clean = await dropFalseFlags(bytes).catch(() => bytes);
-      await ex.xlsx.load(clean);
+      apart = await splitLinks(clean, safeUrl).catch(() => null); // 68단계: 숫자, 수식 칸의 링크는 따로 읽는다
+      await ex.xlsx.load(apart ? apart.bytes : clean);
     } catch (e) {
       const err = new Error('xlsx 읽기 실패: ' + ((e && e.message) || e));
       err.userMessage = t('엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.');
@@ -124,15 +131,18 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
       throw err;
     }
     let conv;
+    keep = await readKeep(bytes).catch(() => null);
     try {
-      conv = excelToSnapshot(ex, { name, font: await readBaseFont(bytes).catch(() => null) });
+      conv = excelToSnapshot(ex, { name, font: await readBaseFont(bytes).catch(() => null), dv: await readValidations(bytes).catch(() => null), keep });
     } catch (e) {
       const err = new Error('convert failed: ' + ((e && e.message) || e));
       err.userMessage = e && e.code === 'too_many_cells' ? t('셀이 너무 많아 열지 못했습니다(최대 {max}칸).', { max: MAX_CELLS.toLocaleString() }) : t('엑셀 파일을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.');
       throw err;
     }
     snapshot = conv.snapshot;
-    lossy = mergeLoss(await scanLossy(clean).catch(() => []), conv.lost);
+    if (apart) applyLinks(snapshot, apart.links);
+    lossy = mergeLoss(await scanLossy(clean).catch(() => []), conv.lost).filter((x) => x.code !== 'protection' || !keep);
+    if (apart && apart.cut) lossy.push({ code: 'cellLinks', n: 0 });
     // 45단계: 읽을 수 있는 차트는 시트 위에 띄우고 저장 때 다시 넣는다. 못 읽은 것만 사라지는 내용으로 알린다
     const sidOf = (nm) => { const s = Object.values(snapshot.sheets).find((x) => x.name.toLowerCase() === nm.toLowerCase()); return s && s.id; };
     const found = lossy.some((x) => x.code === 'charts') ? await readCharts(clean, sidOf).catch(() => []) : [];
@@ -203,6 +213,7 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
   }
   // 55단계: 값, 수식, 여러 범위, 시트 한정 이름까지 파일에서 직접 읽는다
   const definedNames = isCsv ? [] : await readNames(bytes).catch(() => ((snapshot.custom && snapshot.custom.xlNames) || []).map((n) => ({ ...n, sheet: '' })));
+  if (keep) definedNames.push(...keep.prints); // 65단계: 인쇄 영역과 인쇄 제목도 숨긴 이름으로 두어 행·열을 따라가게 한다
   const keptNames = [];
 
   // 화면 뼈대
@@ -291,6 +302,7 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     } catch { return null; }
   };
 
+  const shownValue = (sid, r, c) => { try { return workbook.getSheetBySheetId(sid).getRange(r, c).getValue(); } catch { return null; } };
   // 저장 전 경고(한 번만 묻는다): 잃는 내용, CSV 의 서식·수식·여러 시트
   async function confirmSave() {
     let items = lossy.map((x) => lossLabel(x.code, x.n));
@@ -419,6 +431,62 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
     menu('alldoc.insert-chart-menu', ['contextMenu.mainArea', 'contextMenu.others']);
     menu('alldoc.insert-shape', 'ribbon.insert.media', t('도형 넣기'), 'AllDocShapeIcon', shapeMenu);
     menu('alldoc.insert-shape-menu', ['contextMenu.mainArea', 'contextMenu.others'], t('도형 넣기'), 'AllDocShapeIcon', shapeMenu);
+  }
+
+  // 66·67단계: 묶은 행·열. mode: 'fold'(고른 칸의 묶음을, 근처에 없으면 시트의 묶음 전체를 접거나 편다) | 'group' | 'ungroup'
+  async function outlineMenu(mode) {
+    const sid = activeSheetId();
+    const fs = workbook.getSheetBySheetId(sid);
+    const sh = workbook.save().sheets[sid];
+    const g = workbook.getActiveRange();
+    const rows = sideOf(sh, true, (i) => fs.getSheet().getRowFiltered(i)); const cols = sideOf(sh, false);
+    if (mode !== 'group' && !rows.groups.length && !cols.groups.length) { showToast(t('이 시트에는 묶은 행이나 열이 없습니다.')); return; }
+    const pick = (s, a, n) => (g ? pickGroup(s.groups, a, a + n - 1) : null);
+    const wholeCols = g && g.getHeight() >= sh.rowCount;
+    const r = !wholeCols && pick(rows, g && g.getRow(), g && g.getHeight());
+    const c = !r && pick(cols, g && g.getColumn(), g && g.getWidth());
+    const jobs = []; // [쪽, 할 일]
+    if (mode === 'fold') {
+      const todo = r ? [[rows, [r]]] : c ? [[cols, [c]]] : [[rows, rows.groups], [cols, cols.groups]].filter((x) => x[1].length);
+      const shut = todo.some(([s, list]) => list.some((x) => !isShut(x, s.hidden, s.filtered)));
+      for (const [s, list] of todo) jobs.push([s, foldPlan(s.groups, list, shut, s)]); // 전체를 펼 때는 안쪽 묶음까지 모두 편다
+    } else {
+      if (!g) return;
+      const s = wholeCols || (mode === 'ungroup' && !r && c) ? cols : rows;
+      let [from, to] = s.isRow ? [g.getRow(), g.getRow() + g.getHeight() - 1] : [g.getColumn(), g.getColumn() + g.getWidth() - 1];
+      if (from === 0 && to >= (s.isRow ? sh.rowCount : sh.columnCount) - 1) { showToast(t('묶을 행이나 열을 골라 주세요.')); return; }
+      const own = s.isRow ? r : c;
+      if (mode === 'ungroup' && own && from === to) { from = own.start; to = own.end; } // 한 칸만 골랐으면 그 묶음 전체
+      const plan = regroup(s, from, to, mode === 'group');
+      if (plan.error) { showToast(plan.error === 'max' ? t('더는 겹쳐 묶을 수 없습니다(최대 7단계).') : t('고른 자리에 묶음이 없습니다.')); return; }
+      jobs.push([s, plan]);
+    }
+    await hostApi.batch(async (step) => {
+      const ids = { unitId: workbook.getId(), subUnitId: sid };
+      for (const [s, plan] of jobs) {
+        const data = {};
+        for (const i of new Set([...plan.marks.keys(), ...(plan.lv || new Map()).keys()])) {
+          if (i < 0 || i >= (s.isRow ? sh.rowCount : sh.columnCount)) continue;
+          const old = (s.map[i] || {}).custom || {}; const { shut: was, lv: n = 0, ...xl } = old.xl || {};
+          const shut = plan.marks.has(i) ? plan.marks.get(i) : !!was; const lv = plan.lv && plan.lv.has(i) ? plan.lv.get(i) : n;
+          if (!!was !== shut || lv !== n) data[i] = { custom: { ...old, xl: { ...xl, ...(lv ? { lv } : {}), ...(shut ? { shut: 1 } : {}) } } };
+        }
+        if (Object.keys(data).length) { await univerAPI.executeCommand(s.isRow ? 'sheet.command.set-row-data' : 'sheet.command.set-col-data', { ...ids, [s.isRow ? 'rowData' : 'columnData']: data }); step(); }
+        for (const [a, b] of plan.hide) { if (s.isRow) fs.hideRows(a, b - a + 1); else fs.hideColumns(a, b - a + 1); step(); }
+        for (const [a, b] of plan.show) { if (s.isRow) fs.showRows(a, b - a + 1); else fs.showColumns(a, b - a + 1); step(); }
+        // 파일에서 접힌 채 온 줄은 필터에 걸렸는지 알 수 없었다. 펴면 조건대로 다시 거른다
+        if (s.isRow && plan.show.length && fs.getFilter() && plan.show.some(([a, b]) => { for (let i = a; i <= b; i++) if (fs.getSheet().getRowFiltered(i)) return true; return false; })) { await univerAPI.executeCommand('sheet.command.re-calc-filter', ids); step(); }
+      }
+    });
+  }
+  if (!isCsv) {
+    const menu = (id, title, mode, path) => { try { univerAPI.createMenu({ id, title, tooltip: title, icon: mode === 'fold' ? 'AllDocFoldIcon' : mode === 'group' ? 'AllDocGroupIcon' : 'AllDocUngroupIcon', action: () => { outlineMenu(mode); } }).appendTo(path); } catch (e) { console.warn('outline menu', e); } };
+    for (const [mode, title] of [['group', t('행·열 묶기')], ['ungroup', t('묶음 풀기')], ['fold', t('묶은 행·열 접기/펴기')]]) {
+      menu('alldoc.' + mode, title, mode, 'ribbon.data.organization');
+      menu('alldoc.' + mode + '-row', title, mode, ['contextMenu.rowHeader', 'contextMenu.others']);
+      menu('alldoc.' + mode + '-col', title, mode, ['contextMenu.colHeader', 'contextMenu.others']);
+    }
+    menu('alldoc.fold-menu', t('묶은 행·열 접기/펴기'), 'fold', ['contextMenu.mainArea', 'contextMenu.others']);
   }
 
   // 43단계 AI 고치기: 지금 시트의 칸 읽기
@@ -587,7 +655,7 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
         const sid = (snap.sheetOrder && snap.sheetOrder[0]) || Object.keys(snap.sheets)[0];
         return { bytes: snapshotToCsvBytes(snap, sid, csvMeta), mime: kind === 'tsv' ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8' };
       }
-      const out = await snapshotToXlsxBytes(snap, { formulaOf, theme, names: keptNames, filters: keptFilters });
+      const out = await snapshotToXlsxBytes(snap, { formulaOf, shownValue, arrayOf: hostApi.arrayOf, livePrint: !!keep, theme, names: keptNames, filters: keptFilters });
       const nameOf = (sid) => (snap.sheets[sid] ? snap.sheets[sid].name : null);
       const charts = hostApi.charts.list().filter((x) => nameOf(x.sid)).map(({ sid, drawing: d }) => ({ sheet: nameOf(sid), from: d.sheetTransform.from, to: d.sheetTransform.to, size: [d.transform.width, d.transform.height], spec: d.data.spec }));
       const pics = hostApi.charts.images().filter((x) => nameOf(x.sid)).map(({ sid, drawing }) => ({ sid, im: fromDrawing(snap.sheets[sid], drawing) })).concat(hiddenItems.filter((x) => x.im && nameOf(x.sid))).map(({ sid, im }) => im && { ...im, sheet: nameOf(sid), link: im.keep.link, xml: (id, rid, lid) => picXml(im, id, rid, lid) }).filter(Boolean);
@@ -615,6 +683,7 @@ export async function mountSheets(container, { name, bytes, setSaveEnabled, star
       const rowData = { ...own.rowData };
       for (const r of Object.keys(own.cellData || {})) if (ws.isRowFiltered(Number(r))) rowData[r] = { ...rowData[r], hd: 1 };
       snap.sheets = { ...snap.sheets, [sid]: { ...own, rowData } };
+      if (keep) snap.sheets = livePrint(snap, sid, workbook.getDefinedNames().map((n) => ({ name: n.getName(), sid: n.getLocalSheetId(), ref: n.getFormulaOrRefString() })).concat(keptNames)).sheets;
       const plan = printPlan(snap, sid, floats);
       if (!plan || plan.tooBig) return null;
       const last = [plan.rows, plan.cols].map((x) => x[x.length - 1].i + 1);
